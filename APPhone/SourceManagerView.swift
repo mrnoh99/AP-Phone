@@ -9,6 +9,8 @@ struct SourceManagerView: View {
     @State private var errorText: String?
     @State private var renaming: (id: String, name: String)?
     @State private var renameText = ""
+    /// 삭제 확인 중인 소스(id, 이름, 연결 안 된 폴더인지)
+    @State private var deleting: (id: String, name: String, missing: Bool)?
 
     var body: some View {
         NavigationStack {
@@ -40,6 +42,12 @@ struct SourceManagerView: View {
                                 }
                                 .buttonStyle(.borderless)
                             }
+                            if s.kind != .localDocuments {
+                                Button { deleting = (s.id, s.displayName, false) } label: {
+                                    Image(systemName: "trash").foregroundStyle(.red)
+                                }
+                                .buttonStyle(.borderless)
+                            }
                         }
                     }
                     .onDelete { offsets in
@@ -55,6 +63,10 @@ struct SourceManagerView: View {
                                 Spacer()
                                 Button { renaming = (m.id, m.name); renameText = m.name } label: {
                                     Image(systemName: "pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                Button { deleting = (m.id, m.name, true) } label: {
+                                    Image(systemName: "trash").foregroundStyle(.red)
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -76,6 +88,18 @@ struct SourceManagerView: View {
                     renaming = nil
                 }
             } message: { Text("사무실/집 드라이브처럼 알아보기 쉬운 이름을 붙이세요.") }
+            .confirmationDialog(deleting.map { "'\($0.name)' 등록을 지울까요?" } ?? "",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("삭제", role: .destructive) {
+                    if let d = deleting {
+                        if d.missing { registry.forgetMissingFolder(id: d.id) }
+                        else if let s = registry.sources.first(where: { $0.id == d.id }) { registry.remove(s) }
+                    }
+                    deleting = nil
+                }
+                Button("취소", role: .cancel) { deleting = nil }
+            } message: { Text("드라이브의 파일은 지워지지 않고, 이 앱의 등록만 해제됩니다.") }
             .navigationTitle("음악 소스")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
