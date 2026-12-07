@@ -108,6 +108,7 @@
 		A66C2D7EA1B9617D7E741EBB /* MusicLibraryProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 867A18985949B6434FFECCD0 /* MusicLibraryProvider.swift */; };
 		A7047BECB6507BFC57FFCAF9 /* DSDDoPDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82C94B0AB05F27667298EE29 /* DSDDoPDecoder.swift */; };
 		ABCFA7A948DEEC05D7EE443A /* SMBFileSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ED044BB253EBE1800236901 /* SMBFileSource.swift */; };
+		AE0BEAF8D172828C6D67FE31 /* AudioSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B6DA5958E5790CFE7EE84ED /* AudioSessionCoordinator.swift */; };
 		AEBF5EFB83D5B50239E99626 /* APPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */; };
 		AECC8127BF8144F133EB98DA /* Playlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6073CB3D0E435173D04A8D8B /* Playlist.swift */; };
 		AFA09E1E02F985A080B85826 /* AlbumLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC639C192DCCF1E691927E /* AlbumLogic.swift */; };
@@ -251,6 +252,7 @@
 		770EFF6D0323267A01C09678 /* FolderBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderBrowserView.swift; sourceTree = "<group>"; };
 		7959724C0580CBC488D2E435 /* FolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPicker.swift; sourceTree = "<group>"; };
 		7AF640E5B45A616B47C62FA5 /* libRemoteKit.a */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = archive.ar; path = libRemoteKit.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B6DA5958E5790CFE7EE84ED /* AudioSessionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSessionCoordinator.swift; sourceTree = "<group>"; };
 		7D6B94619307C93C190516E1 /* dst_data.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dst_data.c; sourceTree = "<group>"; };
 		807A93337AB61FF20E2A18D0 /* QueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueLogic.swift; sourceTree = "<group>"; };
 		82C94B0AB05F27667298EE29 /* DSDDoPDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DSDDoPDecoder.swift; sourceTree = "<group>"; };
@@ -617,6 +619,7 @@
 				B4CA36A0674C2EE388CB7D5D /* AudioPlayer.swift */,
 				86AD885EE3008D36DD7D5B53 /* AudioPlayer+Metadata.swift */,
 				E6E7068A74A74F54B20D8327 /* AudioPlayer+System.swift */,
+				7B6DA5958E5790CFE7EE84ED /* AudioSessionCoordinator.swift */,
 				74A45ABDF13ADBEC379DB960 /* ByteSource.swift */,
 				DF94D7C01B8B74F395C1E1E6 /* DiagnosticsLog.swift */,
 				82C94B0AB05F27667298EE29 /* DSDDoPDecoder.swift */,
@@ -780,6 +783,7 @@
 				41755D47575E8DF101F1E01C /* AudioPlayer+System.swift in Sources */,
 				27C681BC777DE4779A80400F /* AudioPlayer.swift in Sources */,
 				23BF8921AA8C0647E093AA7E /* AudioRoutePickerButton.swift in Sources */,
+				AE0BEAF8D172828C6D67FE31 /* AudioSessionCoordinator.swift in Sources */,
 				C0F219D964C5E7C8203160BD /* BookmarkStore.swift in Sources */,
 				D57193FA2E09AA387E18D784 /* BoundedCache.swift in Sources */,
 				0623DDC491B277729FF32B06 /* ByteSource.swift in Sources */,
