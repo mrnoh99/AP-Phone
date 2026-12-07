@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// AP-Phone: 이 앱 안의 재생 엔진(플레이어)에 같은 기기 안에서 직접(127.0.0.1) 붙는 모드.
 /// 엔진 쪽(Sources)이 리스너 포트를 UserDefaults 에 적어 두고, 리모컨 쪽(RemoteKit)이 그 포트로 접속한다.
@@ -14,4 +15,10 @@ enum LocalLoopback {
         let p = UserDefaults.standard.integer(forKey: key)
         return p > 0 && p <= 65535 ? UInt16(p) : nil
     }
+}
+
+/// 앱(APPhone)이 RemoteKit 화면에 끼워 넣는 동작. RemoteKit 은 엔진 타입을 모르므로 뷰 생성만 받는다.
+public enum RemoteKitHooks {
+    /// 음악 소스(외장하드 폴더·SMB) 추가/삭제 화면. 설정돼 있으면 파일 탭에 "소스 추가·관리" 가 나타난다.
+    public static var manageSources: (() -> AnyView)?
 }

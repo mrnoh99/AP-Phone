@@ -30,6 +30,8 @@ struct APPhoneApp: App {
             remoteServer: RemoteControlServer(player: player, registry: registry,
                                               playlists: playlists, artwork: artwork),
             appleMusic: AppleMusicHost())
+        let reg = registry
+        RemoteKitHooks.manageSources = { AnyView(SourceManagerView().environmentObject(reg)) }
     }
 
     var body: some Scene {

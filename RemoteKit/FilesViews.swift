@@ -33,6 +33,7 @@ private struct FilesRootScreen: View {
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
     @State private var showPIN = false
+    @State private var showManageSources = false
     @State private var pin = ""
 
     private var statusColor: Color {
@@ -82,6 +83,14 @@ private struct FilesRootScreen: View {
             }
 
             if fw.isConnected {
+                if let manage = RemoteKitHooks.manageSources {
+                    Section {
+                        Button { showManageSources = true } label: {
+                            Label("소스 추가·관리 (외장하드·SMB)", systemImage: "externaldrive.badge.plus")
+                        }
+                    }
+                    .sheet(isPresented: $showManageSources, onDismiss: { fw.requestLibrary() }) { manage() }
+                }
                 Section("음악 소스") {
                     if let sources = fw.library?.sources, !sources.isEmpty {
                         ForEach(sources) { s in
@@ -92,7 +101,7 @@ private struct FilesRootScreen: View {
                     } else if fw.library == nil {
                         HStack { ProgressView(); Text("소스를 불러오는 중…").foregroundStyle(.secondary) }
                     } else {
-                        Text("AllPlayer 에 등록된 음악 소스가 없습니다. 아이패드의 AllPlayer 에서 SMB 공유나 폴더를 추가하세요.")
+                        Text(RemoteKitHooks.manageSources != nil ? "등록된 음악 소스가 없습니다. 위의 '소스 추가·관리'에서 외장하드 폴더나 SMB 공유를 추가하세요." : "AllPlayer 에 등록된 음악 소스가 없습니다. 아이패드의 AllPlayer 에서 SMB 공유나 폴더를 추가하세요.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
