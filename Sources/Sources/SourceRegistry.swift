@@ -195,13 +195,8 @@ final class SourceRegistry: ObservableObject {
         await withTaskGroup(of: (String, Bool).self) { group in
             for server in smb {
                 group.addTask {
-                    await withTaskGroup(of: Bool.self) { race in
-                        race.addTask { (try? await server.testConnection()) != nil }
-                        race.addTask { try? await Task.sleep(nanoseconds: 5_000_000_000); return false }
-                        let first = await race.next() ?? false
-                        race.cancelAll()
-                        return (server.id, first)
-                    }
+                    // 응답 없는 서버의 접속 시도는 취소해도 바로 끝나지 않는다 — 5초가 지나면 기다리지 않고 '안 닿음'으로 본다.
+                    (server.id, await Self.firstResult(timeout: 5) { (try? await server.testConnection()) != nil })
                 }
             }
             for await (id, ok) in group where !ok { down.insert(id) }
@@ -209,6 +204,23 @@ final class SourceRegistry: ObservableObject {
         if down != unreachableSMB {
             DiagnosticsLog.log("source", "SMB 도달 불가: \(down.isEmpty ? "없음" : down.sorted().joined(separator: ", "))")
             unreachableSMB = down
+        }
+    }
+
+    /// `operation` 의 결과와 제한 시간(초) 중 먼저 오는 쪽을 돌려준다. 시간이 먼저면 false.
+    /// (구조화된 작업 묶음은 끝나지 않는 자식을 기다리므로, 먼저 온 쪽이 한 번만 이어 받도록 직접 만든다)
+    nonisolated private static func firstResult(timeout: Double, _ operation: @escaping @Sendable () async -> Bool) async -> Bool {
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock(); private var done = false
+            func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+        }
+        let once = Once()
+        return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+            Task.detached { let ok = await operation(); if once.take() { cont.resume(returning: ok) } }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if once.take() { cont.resume(returning: false) }
+            }
         }
     }
 
