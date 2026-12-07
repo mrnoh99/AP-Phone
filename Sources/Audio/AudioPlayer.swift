@@ -986,11 +986,20 @@ final class AudioPlayer: NSObject, ObservableObject {
             } catch is CancellationError {
                 // ignored
             } catch {
+                // 공유 서버가 안 닿아서 실패했고 같은 구조의 다른 서버가 있으면, 그쪽으로 한 번 다시 시도한다.
+                if self.alternateRetryTrackID != track.id, self.registry.markUnreachableIfAlternativeExists(track.sourceID) {
+                    self.alternateRetryTrackID = track.id
+                    self.loadAndPlay(index: index)
+                    return
+                }
                 self.failedToLoad((error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
                                   trackIndex: index)
             }
         }
     }
+
+    /// 다른 서버로 다시 시도한 곡(같은 곡을 되풀이해 시도하지 않게)
+    private var alternateRetryTrackID: String?
 
     /// A track couldn't be opened. Either skip to the next one (with a short note) or, when
     /// skipping is off, there is nothing left to try, or every track in the queue has failed in a

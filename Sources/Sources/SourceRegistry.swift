@@ -168,7 +168,8 @@ final class SourceRegistry: ObservableObject {
 
     #if DEBUG
     /// 단위 테스트용: 영속 저장소를 거치지 않고 상태를 직접 지정한다.
-    func setStateForTesting(sources: [any FileSource], missing: [MissingFolder]) {
+    func setStateForTesting(sources: [any FileSource], missing: [MissingFolder], unreachable: Set<String> = []) {
+        self.unreachableSMB = unreachable
         self.sources = sources
         self.missingFolders = missing
     }
@@ -178,10 +179,66 @@ final class SourceRegistry: ObservableObject {
         sources.first { $0.id == id }
     }
 
+    // MARK: - SMB 서버 도달 여부와 같은 구조의 다른 서버로 대체 (집/사무실 디스크)
+
+    /// 지금 닿지 않는 것으로 확인된 SMB 서버(source id). 주기적 점검과 재생 실패로 갱신한다.
+    @Published private(set) var unreachableSMB: Set<String> = []
+
+    /// 모든 SMB 서버에 접속을 시도해(5초 제한) 닿는지 갱신한다. 서버가 하나뿐이면 대체할 곳이 없어 건너뛴다.
+    func refreshSMBReachability() async {
+        let smb = sources.compactMap { $0 as? SMBFileSource }
+        guard smb.count + sources.filter({ $0.kind == .localFolder }).count > 1, !smb.isEmpty else {
+            if !unreachableSMB.isEmpty { unreachableSMB = [] }
+            return
+        }
+        var down: Set<String> = []
+        await withTaskGroup(of: (String, Bool).self) { group in
+            for server in smb {
+                group.addTask {
+                    await withTaskGroup(of: Bool.self) { race in
+                        race.addTask { (try? await server.testConnection()) != nil }
+                        race.addTask { try? await Task.sleep(nanoseconds: 5_000_000_000); return false }
+                        let first = await race.next() ?? false
+                        race.cancelAll()
+                        return (server.id, first)
+                    }
+                }
+            }
+            for await (id, ok) in group where !ok { down.insert(id) }
+        }
+        if down != unreachableSMB {
+            DiagnosticsLog.log("source", "SMB 도달 불가: \(down.isEmpty ? "없음" : down.sorted().joined(separator: ", "))")
+            unreachableSMB = down
+        }
+    }
+
+    /// 재생 중 SMB 읽기가 실패했을 때: 대체할 서버가 있으면 이 서버를 닿지 않는 것으로 표시하고 true.
+    func markUnreachableIfAlternativeExists(_ id: String) -> Bool {
+        guard source(for: id)?.kind == .smb, !unreachableSMB.contains(id),
+              sources.contains(where: { $0.id != id && ($0.kind == .smb || $0.kind == .localFolder) }) else { return false }
+        unreachableSMB.insert(id)
+        DiagnosticsLog.log("source", "\(id) 읽기 실패 — 닿지 않는 것으로 표시하고 다른 서버를 시도")
+        return true
+    }
+
+    /// 닿지 않는 SMB 서버의 곡을, 연결된 다른 폴더(같은 경로에 파일이 있는 로컬) 또는 다른 SMB 서버(같은 구조라고 가정)에서 찾는다.
+    private func alternative(forUnreachable id: String, path: String) -> (any FileSource)? {
+        for s in sources where s.kind == .localFolder {
+            if let local = s as? LocalFileSource, local.hasFile(atPath: path) { return s }
+        }
+        return sources.first { $0.id != id && $0.kind == .smb && !unreachableSMB.contains($0.id) }
+    }
+
     /// 곡이 있던 폴더(드라이브)가 연결돼 있지 않으면, 연결된 다른 폴더에서 같은 경로의 파일을 찾아 그 소스를 돌려준다.
     /// (사무실/집 드라이브에 같은 음악이 같은 구조로 들어 있는 경우를 위한 자동 연결)
     func source(for id: String, path: String) -> (any FileSource)? {
-        if let s = source(for: id) { return s }
+        if let s = source(for: id) {
+            if s.kind == .smb, unreachableSMB.contains(id), let alt = alternative(forUnreachable: id, path: path) {
+                DiagnosticsLog.log("source", "'\(path)' — '\(s.displayName)' 에 닿지 않아 '\(alt.displayName)' 에서 재생")
+                return alt
+            }
+            return s
+        }
         guard missingFolders.contains(where: { $0.id == id }) else { return nil }
         for s in sources where s.kind == .localFolder {
             if let local = s as? LocalFileSource, local.hasFile(atPath: path) {

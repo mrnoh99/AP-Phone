@@ -71,6 +71,11 @@ struct APPhoneApp: App {
                 .onReceive(Timer.publish(every: 4, on: .main, in: .common).autoconnect()) { _ in
                     if scenePhase == .active { registry.refreshLocalFolders() }
                 }
+                // 집/사무실 SMB 서버 중 지금 닿는 쪽을 알아 둔다(곡이 있던 서버에 못 닿으면 다른 서버의 같은 경로로 재생)
+                .onReceive(Timer.publish(every: 20, on: .main, in: .common).autoconnect()) { _ in
+                    if scenePhase == .active { Task { await registry.refreshSMBReachability() } }
+                }
+                .task { await registry.refreshSMBReachability() }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background:
@@ -78,6 +83,7 @@ struct APPhoneApp: App {
                         appleMusic.setBackground(true)
                     case .active:
                         registry.refreshLocalFolders()
+                        Task { await registry.refreshSMBReachability() }
                         appleMusic.setBackground(false)
                         let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
                         appleMusic.onBecomeActive(awayFor: away)

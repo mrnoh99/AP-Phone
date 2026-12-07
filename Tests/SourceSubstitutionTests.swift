@@ -59,4 +59,43 @@ final class SourceSubstitutionTests: XCTestCase {
         XCTAssertNil(reg.source(for: "office", path: "A/b.flac"))
         XCTAssertFalse(reg.canSubstituteMissingFolders)
     }
+
+    // MARK: - SMB (집/사무실 서버)
+
+    private func smb(_ name: String) -> SMBFileSource {
+        SMBFileSource(config: SMBServerConfig(displayName: name, host: "\(name).invalid", share: "music"), password: "")
+    }
+
+    func testUnreachableSMBFallsBackToOtherSMB() {
+        let home = smb("home"), office = smb("office")
+        let reg = SourceRegistry()
+        reg.setStateForTesting(sources: [home, office], missing: [], unreachable: [home.id])
+        XCTAssertEqual(reg.source(for: home.id, path: "A/b.flac")?.id, office.id)
+        XCTAssertEqual(reg.source(for: office.id, path: "A/b.flac")?.id, office.id)
+    }
+
+    func testReachableSMBIsUsedAsIs() {
+        let home = smb("home"), office = smb("office")
+        let reg = SourceRegistry()
+        reg.setStateForTesting(sources: [home, office], missing: [], unreachable: [])
+        XCTAssertEqual(reg.source(for: home.id, path: "A/b.flac")?.id, home.id)
+    }
+
+    func testBothUnreachableKeepsOriginal() {
+        let home = smb("home"), office = smb("office")
+        let reg = SourceRegistry()
+        reg.setStateForTesting(sources: [home, office], missing: [], unreachable: [home.id, office.id])
+        XCTAssertEqual(reg.source(for: home.id, path: "A/b.flac")?.id, home.id)   // 갈 곳이 없으면 원래대로(오류는 재생 쪽에서)
+    }
+
+    func testMarkUnreachableNeedsAnAlternative() {
+        let only = smb("only")
+        let reg = SourceRegistry()
+        reg.setStateForTesting(sources: [only], missing: [])
+        XCTAssertFalse(reg.markUnreachableIfAlternativeExists(only.id))
+        let other = smb("other")
+        reg.setStateForTesting(sources: [only, other], missing: [])
+        XCTAssertTrue(reg.markUnreachableIfAlternativeExists(only.id))
+        XCTAssertEqual(reg.source(for: only.id, path: "x.flac")?.id, other.id)
+    }
 }
