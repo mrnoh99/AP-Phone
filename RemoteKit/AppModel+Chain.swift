@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// '이어서 재생 예정' 항목: 지금 재생 중인 엔진과 다른 엔진의 곡. 사용자는 곡이 어디서 오는지 구분하지 않고
-/// 그냥 대기열에 더하고 뺀다. 이 목록은 아이패드가 소유한다 — 현재 대기열이 끝나면 아이패드가 알아서 다른 엔진으로
-/// 이어 재생한다(곡 사이는 끊긴다). 리모컨은 아이패드가 보내는 목록을 보여 주고 편집 명령만 보낸다.
+/// 그냥 대기열에 더하고 뺀다. 이 목록은 이 폰가 소유한다 — 현재 대기열이 끝나면 이 폰가 알아서 다른 엔진으로
+/// 이어 재생한다(곡 사이는 끊긴다). 리모컨은 이 폰가 보내는 목록을 보여 주고 편집 명령만 보낸다.
 struct PendingItem: Identifiable {
-    var id: String = UUID().uuidString   // 아이패드가 정한 항목 id(보내기 전에는 임시 값)
+    var id: String = UUID().uuidString   // 이 폰가 정한 항목 id(보내기 전에는 임시 값)
     var file: FWRemoteQueueTrack?   // 외장하드 파일 곡
     var entry: QueueEntry?          // Apple Music 곡
 
@@ -19,7 +19,7 @@ struct PendingItem: Identifiable {
     var title: String { file?.title ?? entry?.title ?? "" }
     var subtitle: String? { entry?.artist }
 
-    /// 아이패드로 보내는 모양(id 는 아이패드가 새로 정한다)
+    /// 이 폰로 보내는 모양(id 는 이 폰가 새로 정한다)
     var wire: FWRemoteChainItem {
         if let f = file { return FWRemoteChainItem(file: f) }
         let e = entry ?? QueueEntry(id: "", title: "")
@@ -34,11 +34,11 @@ extension AppModel {
     var filesArePlayingNow: Bool { activeEngine == .files && fw.state?.isPlaying == true }
 
     /// 이어서 재생 예정에 더한다. next(다음에 재생)면 지금 곡 바로 다음, 아니면 맨 뒤.
-    /// 어디에 어떻게 끼워 넣을지(남은 곡을 옮기는 일 포함)는 아이패드가 정한다.
+    /// 어디에 어떻게 끼워 넣을지(남은 곡을 옮기는 일 포함)는 이 폰가 정한다.
     func addPending(_ items: [PendingItem], next: Bool, label: String) {
         guard !items.isEmpty else { return }
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다")
             return
         }
         fw.chainAdd(items.map(\.wire), placement: next ? "next" : "later")
@@ -53,11 +53,11 @@ extension AppModel {
         withAnimation { showNowPlaying = true }
     }
 
-    /// 예정 곡을 현재 대기열의 '다음에 재생' 자리로 옮긴다(지우고 바로 다음으로 다시 추가). 어느 자리에 넣을지는 아이패드가 정한다.
+    /// 예정 곡을 현재 대기열의 '다음에 재생' 자리로 옮긴다(지우고 바로 다음으로 다시 추가). 어느 자리에 넣을지는 이 폰가 정한다.
     func promotePending(at index: Int) {
         guard pendingChain.indices.contains(index) else { return }
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다")
             return
         }
         let item = pendingChain[index]

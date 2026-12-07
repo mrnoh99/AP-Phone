@@ -35,12 +35,12 @@ struct DiagnosticsView: View {
                 Section("앱 정보") {
                     row("이 기기", "v\(AppInfo.version) (\(AppInfo.build)) · 리모컨")
                     if let peer = net.peerBuild {
-                        row("아이패드 앱 빌드", peer)
+                        row("이 폰 앱 빌드", peer)
                     } else if net.isConnected {
-                        row("아이패드 앱 빌드", "확인 중…")
+                        row("이 폰 앱 빌드", "확인 중…")
                     }
                     if net.isConnected {
-                        Button("상대 기기(아이패드) 로그 가져오기") { app.sendCommand(.requestLog) }
+                        Button("상대 기기(이 폰) 로그 가져오기") { app.sendCommand(.requestLog) }
                     }
                 }
 

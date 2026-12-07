@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// 같은 LAN 에서 아이폰 ↔ 아이패드를 직접 잇는 TCP 전송 (Network.framework).
+/// 같은 LAN 에서 아이폰 ↔ 이 폰를 직접 잇는 TCP 전송 (Network.framework).
 ///
 /// Multipeer 보다 지연이 낮고 안정적이라 가능할 때 우선 사용하고, 안 되면 Multipeer 가 그대로 폴백한다.
 /// - 탐색: Bonjour(`_phonetopad._tcp`). 플레이어가 광고하고 리모컨이 찾는다. TXT 의 PIN 해시로 같은 PIN 끼리만 연결.

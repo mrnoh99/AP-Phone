@@ -13,7 +13,7 @@ enum AppleMusicBrowseMode {
     }
 }
 
-/// Apple Music 홈 / 새로운 음악 / 검색 탭 (MusicKit). 항목 탭 → 아이패드에서 store ID 로 재생.
+/// Apple Music 홈 / 새로운 음악 / 검색 탭 (MusicKit). 항목 탭 → 이 폰에서 store ID 로 재생.
 struct AppleMusicHomeView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
@@ -30,7 +30,7 @@ struct AppleMusicHomeView: View {
     @State private var lastLoadedAt: Date?
     @State private var searchTask: Task<Void, Never>?
     @State private var selectedPlaylist: Playlist?
-    /// 검색 탭의 범위: Apple Music 카탈로그 / 아이패드 외장하드(파일)
+    /// 검색 탭의 범위: Apple Music 카탈로그 / 이 폰 외장하드(파일)
     @State private var scope: SearchScope = .appleMusic
 
     private enum SearchScope: String, CaseIterable, Identifiable {
@@ -75,7 +75,7 @@ struct AppleMusicHomeView: View {
                 } else {
                     List {
                         if !net.isConnected {
-                            Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                            Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(sections) { section in
@@ -161,7 +161,7 @@ struct AppleMusicHomeView: View {
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
                 if !net.isConnected {
-                    Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                    Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
@@ -370,7 +370,7 @@ struct AppleMusicHomeView: View {
         }
     }
 
-    // MARK: - 재생(아이패드로 전송)
+    // MARK: - 재생(이 폰로 전송)
 
     /// 앨범 카드를 탭해 재생: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고, 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다
     /// (대기열을 지우지 않는다). 아무것도 재생 중이 아니거나 곡 목록을 못 받으면 앨범을 통째로 재생한다.
@@ -617,7 +617,7 @@ private struct CatalogSongRow: View {
     }
 }
 
-/// 플레이리스트 수록곡을 펼쳐 보여주고, 한 곡을 고르면 아이패드에서 재생한다(곡의 앨범을 store 큐로).
+/// 플레이리스트 수록곡을 펼쳐 보여주고, 한 곡을 고르면 이 폰에서 재생한다(곡의 앨범을 store 큐로).
 private struct PlaylistTracksSheet: View {
     let playlist: Playlist
     @ObservedObject var app: AppModel
@@ -645,7 +645,7 @@ private struct PlaylistTracksSheet: View {
                 } else {
                     List {
                         if !net.isConnected {
-                            Text("아이패드(플레이어)가 연결되면 탭해서 재생할 수 있습니다.")
+                            Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in

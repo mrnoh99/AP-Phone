@@ -3,7 +3,7 @@ import Network
 import Combine
 import Security
 
-// 아이패드의 FWPlayer(외장하드·파일 재생 앱)를 찾아 연결하고 조종한다.
+// 이 앱의 플레이어(외장하드·파일 재생 앱)를 찾아 연결하고 조종한다.
 // FWPlayerRemote 의 RemoteBrowser · RemoteSession · PairedPINStore 를 PhoneToPad 용으로 하나로 합친 것:
 // 같은 와이파이의 `_allplayer._tcp` 를 찾고, PIN 으로 인증하고(한 번 맞으면 키체인에 저장), 상태를 받고, 명령을 보낸다.
 // 화면(재생 화면·미니 플레이어)은 PhoneToPad 의 것을 그대로 쓰므로, 여기서는 연결과 데이터만 다룬다.
@@ -31,7 +31,7 @@ final class FWPlayerClient: ObservableObject {
         var text: String {
             switch self {
             case .idle: return "사용 안 함"
-            case .searching: return "아이패드의 AllPlayer를 찾는 중…"
+            case .searching: return "이 앱의 플레이어를 찾는 중…"
             case .connecting: return "AllPlayer에 연결 중…"
             case .awaitingPIN: return "PIN 입력이 필요합니다"
             case .authenticating: return "PIN 확인 중…"
@@ -47,7 +47,7 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var needsPINEntry = false
     @Published private(set) var authError: String?
     @Published private(set) var state: FWPlaybackState?
-    /// 아이패드가 소유한 '이어서 재생 예정' 목록(아이패드가 보낸 것을 그대로 보여 준다)
+    /// 이 폰가 소유한 '이어서 재생 예정' 목록(이 폰가 보낸 것을 그대로 보여 준다)
     @Published private(set) var chain: [FWRemoteChainItem] = []
     /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
     var onPlayerError: ((String) -> Void)?
@@ -55,7 +55,7 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var listings: [String: FWRemoteListing] = [:]
     /// 마지막 이름 검색 결과(외장하드 곡·폴더)
     @Published private(set) var searchResults: FWRemoteSearchResults?
-    /// 목록 행용 작은 커버(`sourceID::path` → JPEG). 아이패드의 AllPlayer 가 읽을 수 있는 로컬 파일만 온다.
+    /// 목록 행용 작은 커버(`sourceID::path` → JPEG). 이 앱의 플레이어 가 읽을 수 있는 로컬 파일만 온다.
     @Published private(set) var thumbByTrack: [String: Data] = [:]
     /// 이미 요청한 곡(응답이 없는 곡을 되풀이해 묻지 않는다) · 모아서 보낼 대기 목록
     private var thumbRequested: Set<String> = []
@@ -67,7 +67,7 @@ final class FWPlayerClient: ObservableObject {
     /// 방금 누른 즐겨찾기(소스+경로 → 켬/끔). FWPlayer 가 목록을 새로 보내 주면 그 값으로 대신한다.
     @Published private(set) var favoriteOverrides: [String: Bool] = [:]
 
-    /// 같은 기기의 FWPlayer 를 지켜보기만 할 때(아이패드 PhoneToPad): 이 이름의 플레이어에만 연결하고,
+    /// 같은 기기의 FWPlayer 를 지켜보기만 할 때(이 폰 PhoneToPad): 이 이름의 플레이어에만 연결하고,
     /// 저장된 PIN 이 없으면 `autoPIN`(FWPlayer 의 고정 PIN)으로 곧바로 인증한다. 리모컨 역할에서는 쓰지 않는다.
     var monitorPlayerName: String?
     var autoPIN: String?
@@ -390,13 +390,13 @@ final class FWPlayerClient: ObservableObject {
         connectWatchdogTask?.cancel()
         connectWatchdogTask = Task { [weak self] in
             // 취소되면(새 연결이 옛 감시를 걷어 낼 때) 깨어나자마자 끝낸다. 무시하면 곧바로 다시 연결하는 루프가 된다
-            // 아이패드가 곡을 불러오느라 바쁠 때는 인사가 4초보다 늦을 수 있다. 4초마다 계속 끊고 다시 붙으면 영영 못 붙으므로
+            // 이 폰가 곡을 불러오느라 바쁠 때는 인사가 4초보다 늦을 수 있다. 4초마다 계속 끊고 다시 붙으면 영영 못 붙으므로
             // 시도할수록 기다리는 시간을 늘린다(4→6→8…최대 14초).
             let wait = min(4 + 2 * max((self?.attempt ?? 1) - 1, 0), 14)
             do { try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000) } catch { return }
             await MainActor.run {
                 guard let self, !Task.isCancelled, self.status == .connecting, !self.isBackgrounded else { return }
-                AppLog.shared.add("AllPlayer", "4초 안에 응답이 없어 다시 연결(아이패드에서 AllPlayer 가 앞에 있는지 확인)")
+                AppLog.shared.add("AllPlayer", "4초 안에 응답이 없어 다시 연결(이 폰에서 AllPlayer 가 앞에 있는지 확인)")
                 self.reconnect()
             }
         }
@@ -674,7 +674,7 @@ final class FWPlayerClient: ObservableObject {
     func setChain(_ runs: [FWRemoteChainRun]) { send(.setChain(runs: runs)) }
     func chainAdd(_ items: [FWRemoteChainItem], placement: String) { send(.chainAdd(items: items, placement: placement)) }
     func chainPlayNow(_ items: [FWRemoteChainItem]) { send(.chainPlayNow(items: items)) }
-    /// 화면은 먼저 바꾸고(낙관적 갱신) 아이패드에 알린다. 아이패드가 보내는 목록이 곧 정답으로 덮어쓴다.
+    /// 화면은 먼저 바꾸고(낙관적 갱신) 이 폰에 알린다. 이 폰가 보내는 목록이 곧 정답으로 덮어쓴다.
     func chainRemove(_ ids: [String]) {
         let set = Set(ids)
         chain.removeAll { set.contains($0.id) }

@@ -30,7 +30,7 @@ struct QueueView: View {
         return min(max(from + steps, 1), max(managedRows.count - 1, 1))
     }
 
-    /// 대기열 항목의 앨범아트: 보관함 곡은 아이패드 썸네일, 스트리밍 곡은 곡 ID 로 받아 온 앨범아트
+    /// 대기열 항목의 앨범아트: 보관함 곡은 이 폰 썸네일, 스트리밍 곡은 곡 ID 로 받아 온 앨범아트
     private func leading(for e: QueueEntry) -> LibraryRow.Leading {
         e.id.hasPrefix(QueueLogic.storePrefix)
             ? .catalog(storeID: String(e.id.dropFirst(QueueLogic.storePrefix.count)), store: app.catalogArt)
@@ -367,8 +367,8 @@ struct QueueView: View {
 }
 
 /// 곡 행 오른쪽의 ⋯ 메뉴 (Apple Music 처럼): 재생 큐에 추가 / 플레이리스트에 추가 / 앨범으로 이동
-/// 아이패드·Mac 대기열 화면처럼, Apple Music 재생 중에도 파일(외장하드) 대기열을 함께 보여 준다.
-/// 아이패드가 파일 곡을 일시정지로 남겨 두고 있으면(Apple Music 으로 넘어온 경우) 그 곡이 맨 위에 흐리게 나온다.
+/// 이 폰·Mac 대기열 화면처럼, Apple Music 재생 중에도 파일(외장하드) 대기열을 함께 보여 준다.
+/// 이 폰가 파일 곡을 일시정지로 남겨 두고 있으면(Apple Music 으로 넘어온 경우) 그 곡이 맨 위에 흐리게 나온다.
 struct FilesQueueSection: View {
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
@@ -405,7 +405,7 @@ struct FilesQueueSection: View {
 }
 
 extension FWPlayerClient {
-    /// 아이패드 파일 대기열에 곡이 있는가
+    /// 이 폰 파일 대기열에 곡이 있는가
     var hasFileQueue: Bool { !(state?.queue.isEmpty ?? true) }
 }
 
@@ -634,7 +634,7 @@ private struct SaveQueueSheet: View {
                     Toggle("이미 재생한 곡 포함 (\(historyCount)곡)", isOn: $includeHistory)
                         .disabled(historyCount == 0)
                 } footer: {
-                    Text("재생 중인 곡부터 남은 대기열 \(queueCount)곡을 저장합니다. 총 \(total)곡이 아이패드 보관함에 새 플레이리스트로 만들어집니다.")
+                    Text("재생 중인 곡부터 남은 대기열 \(queueCount)곡을 저장합니다. 총 \(total)곡이 이 폰 보관함에 새 플레이리스트로 만들어집니다.")
                 }
             }
             .navigationTitle("플레이리스트로 저장")

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 지금 재생을 맡은 엔진: 아이패드 PhoneToPad 가 조종하는 Apple Music, 또는 아이패드 FWPlayer 가 재생하는 외장하드(파일).
+/// 지금 재생을 맡은 엔진: 이 폰 PhoneToPad 가 조종하는 Apple Music, 또는 이 폰 FWPlayer 가 재생하는 외장하드(파일).
 enum PlaybackEngine: String {
     case appleMusic
     case files
@@ -42,7 +42,7 @@ enum FWMapping {
         np.repeatMode = phoneToPadRepeat(fromFW: state.repeatMode)
         np.shuffleMode = state.isShuffled ? 1 : 0
         if let format = state.audioFormat, !format.isEmpty {
-            // FWPlayer 가 알려 준 음원 형식. 아이패드 오디오 세션 값이 아니므로 portType 으로 구별한다.
+            // FWPlayer 가 알려 준 음원 형식. 이 폰 오디오 세션 값이 아니므로 portType 으로 구별한다.
             np.output = AudioOutputInfo(portName: format, portType: "FWPlayer",
                                         sampleRate: sampleRate(fromFormat: format), channels: nil)
         }

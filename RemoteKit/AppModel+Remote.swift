@@ -11,11 +11,11 @@ extension AppModel {
         // 외장하드(파일) 재생 중이면 Apple Music 연결이 아니라 파일 재생 연결을 본다
         if activeEngine == .files {
             if fw.isConnected { return true }
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않아 명령을 보내지 못했습니다")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않아 명령을 보내지 못했습니다")
             return false
         }
         guard !multipeer.isConnected else { return true }
-        showToast("⚠️ 아이패드와 연결되어 있지 않아 명령을 보내지 못했습니다")
+        showToast("⚠️ 이 폰와 연결되어 있지 않아 명령을 보내지 못했습니다")
         return false
     }
 
@@ -93,7 +93,7 @@ extension AppModel {
     /// 해제한 척 화면만 바꾸면 실제 상태와 어긋나므로, 해제는 하지 않고 안내만 한다.
     func explainNoUnfavorite() {
         Haptics.light()
-        showToast("즐겨찾기 해제는 아이패드의 Music 앱에서 해 주세요")
+        showToast("즐겨찾기 해제는 이 폰의 Music 앱에서 해 주세요")
     }
 
     /// 곡 행 별 버튼: 목록·보관함 곡 번호까지 반영한 현재 상태를 뒤집는다.
@@ -187,9 +187,9 @@ extension AppModel {
         }
     }
 
-    /// 리모컨: 곡 하나를 아이패드 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
+    /// 리모컨: 곡 하나를 이 폰 재생 큐에 추가(다음 곡 / 맨 뒤). 결과 토스트는 플레이어의 ack 로 띄운다.
     func enqueue(itemID: String, title: String?, artist: String? = nil, storeID: String? = nil, next: Bool) {
-        // 아이패드 AllPlayer 와 연결돼 있으면 끼워 넣는 위치(엔진 대기열 / 예약 목록)를 아이패드가 정한다
+        // 이 폰 AllPlayer 와 연결돼 있으면 끼워 넣는 위치(엔진 대기열 / 예약 목록)를 이 폰가 정한다
         if fw.isConnected {
             let entry = QueueEntry(id: itemID, title: title ?? "", artist: artist, storeID: storeID)
             addPending([PendingItem(entry: entry)], next: next, label: title ?? "")
@@ -238,7 +238,7 @@ extension AppModel {
         case .enqueueNext:   showToast("다음에 재생: \(name)"); Haptics.success()
         case .enqueueLater:  showToast("맨 뒤에 추가: \(name)"); Haptics.success()
         case .setFavorite:
-            AppLog.shared.add("즐겨찾기", "아이패드 확인: \(name)" + (ack.message.map { " — \($0)" } ?? ""))
+            AppLog.shared.add("즐겨찾기", "이 폰 확인: \(name)" + (ack.message.map { " — \($0)" } ?? ""))
             showToast("⭐ " + name)
             Haptics.success()
             // '좋아하는 음악' 목록이 동기화되는 데 시간이 걸릴 수 있어 몇 초 간격으로 다시 확인한다

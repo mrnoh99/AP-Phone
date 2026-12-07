@@ -205,7 +205,7 @@ struct MiniPlayerBar: View {
     }
 }
 
-/// 라이브러리 탭: 아이패드(플레이어)의 음악 목록을 받아와 보여주고, 탭하면 아이패드에서 재생한다.
+/// 라이브러리 탭: 이 폰의 플레이어의 음악 목록을 받아와 보여주고, 탭하면 이 폰에서 재생한다.
 /// - 플레이리스트: Apple Music 의 폴더(트리) 구조 그대로
 /// - 앨범: 지금 재생 중인 곡이 속한 앨범의 수록곡(목차)
 struct MusicLibraryView: View {
@@ -445,7 +445,7 @@ struct CurrentAlbumRef: Hashable {}
 
 /// 앨범 화면(전체 앨범 보기 포함)이 보여줄 앨범을 직접 지정할 때의 값. nil 이면 지금 재생 중인 곡의 앨범.
 struct AlbumTarget: Equatable {
-    var id: String          // 아이패드 보관함의 앨범 persistentID
+    var id: String          // 이 폰 보관함의 앨범 persistentID
     var title: String
     var artist: String?
 }
@@ -798,7 +798,7 @@ private struct CurrentAlbumView: View {
     var body: some View {
         Group {
             if !net.isConnected && app.libraryLists[request] == nil {
-                LibraryPlaceholder(icon: "ipad", text: "아이패드(플레이어) 연결을 기다리는 중")
+                LibraryPlaceholder(icon: "ipad", text: "이 폰의 플레이어 연결을 기다리는 중")
             } else if !hasTrack {
                 LibraryPlaceholder(icon: "square.stack", text: "재생 중인 곡이 없습니다.")
             } else {

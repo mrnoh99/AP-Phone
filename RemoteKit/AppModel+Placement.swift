@@ -45,11 +45,11 @@ extension AppModel {
         }
     }
 
-    /// 폴더 전체(하위 폴더 포함)를 넣는다. 폴더 안 곡 목록은 아이패드가 펼치고, 어디에 어떻게 넣을지도 아이패드가 정한다.
+    /// 폴더 전체(하위 폴더 포함)를 넣는다. 폴더 안 곡 목록은 이 폰가 펼치고, 어디에 어떻게 넣을지도 이 폰가 정한다.
     func placeFolder(sourceID: String, path: String, directTracks: [FWRemoteQueueTrack],
                      _ placement: QueuePlacement, label: String) {
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다. 아이패드에서 AllPlayer를 켜 주세요")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다. 앱을 다시 실행해 주세요")
             return
         }
         Haptics.light()
@@ -81,7 +81,7 @@ extension AppModel {
             withAnimation { showNowPlaying = true }
             return
         }
-        // 아이패드 AllPlayer 와 연결이 없을 때(Apple Music 만 쓰는 경우)
+        // 이 폰 AllPlayer 와 연결이 없을 때(Apple Music 만 쓰는 경우)
         if hasCurrentTrack {
             playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true))
         } else {

@@ -258,7 +258,7 @@ enum FWRemoteCommand: Codable, Hashable {
     /// Replace the "play next, after the current queue" list. When the playing engine's queue finishes,
     /// the first run starts on its engine (files or Apple Music), then the next run, and so on. Empty clears it.
     case setChain(runs: [FWRemoteChainRun])
-    // 아이패드가 '이어서 재생 예정' 목록을 소유한다(리모컨은 보여 주고 편집 명령만 보낸다). 바뀔 때마다 `FWRemoteMessage.chain` 으로 방송된다.
+    // 이 폰가 '이어서 재생 예정' 목록을 소유한다(리모컨은 보여 주고 편집 명령만 보낸다). 바뀔 때마다 `FWRemoteMessage.chain` 으로 방송된다.
     // placement: "next"(지금 곡 바로 다음) / "later"(맨 뒤)
     case chainAdd(items: [FWRemoteChainItem], placement: String)
     /// 지금 재생: 맨 앞에 넣고, 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 민다
@@ -269,7 +269,7 @@ enum FWRemoteCommand: Codable, Hashable {
     case chainPlay(id: String, fromHere: Bool)
 }
 
-/// 아이패드가 소유한 예약 목록의 한 항목: `file` / `music` 중 하나만 있다. id 는 아이패드가 정한다.
+/// 이 폰가 소유한 예약 목록의 한 항목: `file` / `music` 중 하나만 있다. id 는 이 폰가 정한다.
 struct FWRemoteChainItem: Codable, Hashable, Identifiable {
     var id: String = ""
     var file: FWRemoteQueueTrack? = nil
@@ -361,6 +361,6 @@ enum FWRemoteMessage: Codable {
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)
     case thumbnails([FWRemoteThumbnail])
-    /// 아이패드가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
+    /// 이 폰가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
     case chain([FWRemoteChainItem])
 }

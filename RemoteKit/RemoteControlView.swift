@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 리모컨 모드(아이폰) — Apple Music 재생 화면과 동일한 UX.
-/// AirPlay 가 아니라 연결된 아이패드의 Music 앱으로 재생한다(USB DAC → SACD 30n 출력).
+/// AirPlay 가 아니라 연결된 이 폰의 Music 앱으로 재생한다(USB DAC → SACD 30n 출력).
 struct RemoteControlView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
@@ -25,7 +25,7 @@ struct RemoteControlView: View {
         return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
 
-    /// 지금 조종하는 엔진(Apple Music 은 아이패드 PhoneToPad, 외장하드 재생은 FWPlayer)과 연결돼 있는지
+    /// 지금 조종하는 엔진(Apple Music 은 이 폰 PhoneToPad, 외장하드 재생은 FWPlayer)과 연결돼 있는지
     private var linked: Bool { app.engineConnected(net) }
 
     private var statusColor: Color {
@@ -44,7 +44,7 @@ struct RemoteControlView: View {
                 .animation(.easeInOut(duration: 0.6), value: app.themeAccent)
 
             GeometryReader { geo in
-                // 아이패드 가로: 왼쪽 큰 앨범아트 + 오른쪽 컨트롤 (iPad Music 앱 레이아웃)
+                // 이 폰 가로: 왼쪽 큰 앨범아트 + 오른쪽 컨트롤 (iPad Music 앱 레이아웃)
                 if geo.size.width > 740 && geo.size.width > geo.size.height {
                     wideLayout(geo)
                 } else {
@@ -97,7 +97,7 @@ struct RemoteControlView: View {
 
     // MARK: - 레이아웃
 
-    /// 아이폰 · 아이패드 세로: 수직 (큰 아트 → 제목 → 진행바 → 컨트롤 → 하단)
+    /// 아이폰 · 이 폰 세로: 수직 (큰 아트 → 제목 → 진행바 → 컨트롤 → 하단)
     private func verticalLayout(_ geo: GeometryProxy) -> some View {
         let compact = geo.size.height < 740
         let artFull = max(150, min(geo.size.width - 56, geo.size.height * (compact ? 0.40 : 0.48)))
@@ -125,7 +125,7 @@ struct RemoteControlView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 아이패드 가로: 왼쪽 앨범아트 + 오른쪽 컨트롤 2단 (iPad Music 앱 느낌)
+    /// 이 폰 가로: 왼쪽 앨범아트 + 오른쪽 컨트롤 2단 (iPad Music 앱 느낌)
     private func wideLayout(_ geo: GeometryProxy) -> some View {
         let artSize = min(geo.size.height * 0.74, geo.size.width * 0.42)
 
@@ -172,7 +172,7 @@ struct RemoteControlView: View {
 
     // MARK: - 제목/아티스트 + ⋯
 
-    /// 곡 아래 형식 배지: 파일은 아이패드가 알려 준 "FLAC · 96 kHz", Apple Music 은 이름만
+    /// 곡 아래 형식 배지: 파일은 이 폰가 알려 준 "FLAC · 96 kHz", Apple Music 은 이름만
     private var formatBadgeText: String? {
         guard let np = app.nowPlaying, !np.title.isEmpty, np.title != "재생 중인 곡 없음" else { return nil }
         if app.activeEngine == .files {
@@ -304,7 +304,7 @@ struct RemoteControlView: View {
         .opacity(linked ? 1 : 0.4)
     }
 
-    // MARK: - 하단: 가사 / 출력(아이패드) / 대기열
+    // MARK: - 하단: 가사 / 출력(이 폰) / 대기열
 
     /// 지금 곡의 앨범으로 이동 (보관함의 앨범 화면)
     private var albumButton: some View {
@@ -349,14 +349,14 @@ struct RemoteControlView: View {
         .padding(.top, 2)
     }
 
-    /// 출력 경로 — AirPlay 가 아니라 "아이패드 Music → USB DAC(SACD 30n)" 임을 나타낸다.
+    /// 출력 경로 — AirPlay 가 아니라 "이 아이폰 Music → USB DAC(SACD 30n)" 임을 나타낸다.
     private var outputButton: some View {
         Menu {
             Text(linked
                  ? (app.activeEngine == .files
-                    ? "출력: 아이패드 FWPlayer(외장하드 파일) → USB DAC (Marantz SACD 30n)"
-                    : "출력: 아이패드 Music → USB DAC (Marantz SACD 30n)")
-                 : (app.activeEngine == .files ? "아이패드의 FWPlayer 연결 안 됨" : "아이패드(플레이어) 연결 안 됨"))
+                    ? "출력: 이 아이폰(외장하드 파일) → USB DAC (Marantz SACD 30n)"
+                    : "출력: 이 아이폰 Music → USB DAC (Marantz SACD 30n)")
+                 : (app.activeEngine == .files ? "이 앱의 플레이어 연결 안 됨" : "이 폰의 플레이어 연결 안 됨"))
             if linked {
                 ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0) }
             }

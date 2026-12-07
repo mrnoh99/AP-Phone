@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 보관함 탭의 앨범 · 아티스트 · 곡 목록 (아이패드 보관함 전체)
+// 보관함 탭의 앨범 · 아티스트 · 곡 목록 (이 폰 보관함 전체)
 
 /// 제목/부제 검색 (대소문자·로캘 무시)
 private func browseFilter(_ items: [LibraryItem], _ query: String) -> [LibraryItem] {

@@ -40,14 +40,14 @@ struct LibraryLoadState<Content: View>: View {
                     }
                 }
             } else if !net.isConnected {
-                LibraryPlaceholder(icon: "ipad", text: "아이패드(플레이어) 연결을 기다리는 중")
+                LibraryPlaceholder(icon: "ipad", text: "이 폰의 플레이어 연결을 기다리는 중")
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("목록을 받아오는 중…").font(.subheadline).foregroundStyle(.secondary)
-                    // 두 기기의 앱 빌드가 다르면(예: 아이폰만 새 빌드) 새 분류 요청을 아이패드가 해석하지 못해 응답이 오지 않는다
+                    // 두 기기의 앱 빌드가 다르면(예: 아이폰만 새 빌드) 새 분류 요청을 이 폰가 해석하지 못해 응답이 오지 않는다
                     if let peer = net.peerBuild, peer != AppInfo.build {
-                        Text("아이패드의 앱 빌드(\(peer))가 이 기기(\(AppInfo.build))와 달라 목록을 받지 못할 수 있습니다. 두 기기를 같은 빌드로 맞춰 주세요.")
+                        Text("이 폰의 앱 빌드(\(peer))가 이 기기(\(AppInfo.build))와 달라 목록을 받지 못할 수 있습니다. 두 기기를 같은 빌드로 맞춰 주세요.")
                             .font(.caption).foregroundStyle(.orange)
                             .multilineTextAlignment(.center).padding(.horizontal, 24)
                     }
@@ -103,15 +103,15 @@ struct LibraryPlaceholder: View {
     }
 }
 
-/// 플레이어(아이패드)와 리모컨의 build 가 다를 때 경고
+/// 플레이어(이 폰)와 리모컨의 build 가 다를 때 경고
 struct BuildMismatchBanner: View {
     let playerBuild: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-            Text("아이패드 앱이 너무 오래된 버전입니다(build \(playerBuild ?? "3 이하")).\n"
-                 + "아이패드의 AllPlayer 를 최신으로 다시 설치해야 앨범 목차 등이 동작합니다.")
+            Text("이 폰 앱이 너무 오래된 버전입니다(build \(playerBuild ?? "3 이하")).\n"
+                 + "이 앱의 플레이어 를 최신으로 다시 설치해야 앨범 목차 등이 동작합니다.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)

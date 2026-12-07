@@ -1,6 +1,6 @@
 import Foundation
 
-/// 리모컨(아이폰) → 플레이어(아이패드) 로 보내는 명령
+/// 리모컨(아이폰) → 플레이어(이 폰) 로 보내는 명령
 enum RemoteCommand: String, Codable {
     case play
     case pause
@@ -96,7 +96,7 @@ struct QueueEntry: Codable, Equatable, Identifiable {
     var id: String               // LibraryItem.id
     var title: String
     var artist: String? = nil
-    /// Apple Music 곡 ID — 아이패드 보관함에서 곡 번호로 못 찾을 때(플레이리스트에만 있는 곡) 스트리밍으로 대신 재생한다
+    /// Apple Music 곡 ID — 이 폰 보관함에서 곡 번호로 못 찾을 때(플레이리스트에만 있는 곡) 스트리밍으로 대신 재생한다
     var storeID: String? = nil
 }
 
@@ -108,7 +108,7 @@ struct QueueMessage: Codable, Equatable {
     var history: [QueueEntry]? = nil
 }
 
-/// 아이패드가 읽은 실제 오디오 출력(DAC) 정보
+/// 이 폰가 읽은 실제 오디오 출력(DAC) 정보
 struct AudioOutputInfo: Codable, Equatable {
     var portName: String?        // 예: "USB Audio DAC"
     var portType: String?        // 예: "USBAudio"
@@ -236,7 +236,7 @@ struct PlayLibraryRequest: Codable, Equatable {
     var shuffle: Bool? = nil     // true 셔플 켬 / false 셔플 끔 / nil 그대로
     /// 임의의 카탈로그 store ID 목록(플레이리스트 등)을 그대로 큐로 재생. itemID 가 있으면 그 곡부터.
     var storeIDs: [String]? = nil
-    /// storeIDs 와 같은 순서의 곡 제목, 그리고 아티스트 — 아이패드의 재생 대기열 목록에 이름을 표시하기 위해(선택)
+    /// storeIDs 와 같은 순서의 곡 제목, 그리고 아티스트 — 이 폰의 재생 대기열 목록에 이름을 표시하기 위해(선택)
     var storeTitles: [String]? = nil
     var storeArtist: String? = nil
     /// 이 항목들(보관함 곡 ID 또는 "store:ID")을 이 순서 그대로 재생 큐로 만든다 — '지금 재생'(한 곡)과
@@ -299,7 +299,7 @@ struct LibraryListMessage: Codable, Equatable {
     var detail: String? = nil
 }
 
-/// 플레이어(아이패드) → 리모컨(아이폰) 으로 보내는 현재 재생 상태
+/// 플레이어(이 폰) → 리모컨(아이폰) 으로 보내는 현재 재생 상태
 struct NowPlayingMessage: Codable, Equatable {
     var title: String
     var artist: String
@@ -326,7 +326,7 @@ struct NowPlayingMessage: Codable, Equatable {
     var albumID: String? = nil
     /// Apple Music 카탈로그 곡 ID (스트리밍 곡의 앨범 목차에서 현재 곡 표시용)
     var storeID: String? = nil
-    /// 아이패드의 실제 출력 경로/샘플레이트 (USB DAC 등)
+    /// 이 폰의 실제 출력 경로/샘플레이트 (USB DAC 등)
     var output: AudioOutputInfo? = nil
 }
 
@@ -463,7 +463,7 @@ extension NowPlayingMessage {
     /// 음질·출력 정보 문구(메뉴·상세 화면 표시용). 표시할 정보가 없으면 빈 배열.
     var outputLines: [String] {
         var lines: [String] = []
-        // 외장하드 파일 재생(FWPlayer): FWPlayer 가 알려 준 음원 형식. 아이패드 오디오 세션 값이 아니다.
+        // 외장하드 파일 재생(FWPlayer): FWPlayer 가 알려 준 음원 형식. 이 폰 오디오 세션 값이 아니다.
         if let out = output, out.portType == "FWPlayer" {
             if let format = out.portName, !format.isEmpty { lines.append("음원 형식(AllPlayer가 알려 준 값): \(format)") }
             if let c = catalog?.source, !c.isEmpty { lines.append("곡 정보: \(c)") }
@@ -477,7 +477,7 @@ extension NowPlayingMessage {
             lines.append(hint)
         }
         if !lines.isEmpty {
-            lines.append("※ 샘플레이트는 아이패드 오디오 세션 값, 제공 음질은 카탈로그 정보입니다. 실제 값은 DAC 표시를 확인하세요.")
+            lines.append("※ 샘플레이트는 이 폰 오디오 세션 값, 제공 음질은 카탈로그 정보입니다. 실제 값은 DAC 표시를 확인하세요.")
         }
         return lines
     }

@@ -3,7 +3,7 @@ import Combine
 import UIKit
 import CoreImage
 
-/// 전송 계층이 상대를 구분하는 역할. 이 앱은 항상 `.remote` 이고 `.player` 는 AllPlayer(아이패드)다.
+/// 전송 계층이 상대를 구분하는 역할. 이 앱은 항상 `.remote` 이고 `.player` 는 AllPlayer(이 폰)다.
 enum DeviceRole: String {
     case unset
     case player
@@ -20,7 +20,7 @@ enum RemoteTab: String, Hashable {
     case sacd
 }
 
-/// 아이패드가 알려 오는 재생 앱 구분(Classical 이면 마룬 테마)
+/// 이 폰가 알려 오는 재생 앱 구분(Classical 이면 마룬 테마)
 enum MusicAppSource: String {
     case music
     case classical
@@ -41,7 +41,7 @@ final class AppModel: ObservableObject {
     @Published var pendingChain: [PendingItem] = []
     /// 대기열에서 행을 끌어 옮기는 중(목록 스크롤을 잠근다)
     @Published var queueDragActive = false
-    /// 아이패드의 FWPlayer(외장하드 파일 재생)와의 연결
+    /// 이 앱의 플레이어(외장하드 파일 재생)와의 연결
     let fw = FWPlayerClient()
     /// 사용자가 엔진을 직접 바꾼 직후에는 옛 상태가 늦게 도착해 되돌리지 않도록 잠시 자동 전환을 막는다
     var engineGuardUntil = Date.distantPast
@@ -51,7 +51,7 @@ final class AppModel: ObservableObject {
     /// Apple Music Classical 브랜드 — 깊은 마룬
     static let classicalAccent = Color(red: 0.42, green: 0.07, blue: 0.17)
 
-    /// 지금 Classical 소스인지 — 아이패드가 알려 온 sourceApp 으로 판단
+    /// 지금 Classical 소스인지 — 이 폰가 알려 온 sourceApp 으로 판단
     var isClassical: Bool {
         return nowPlaying?.sourceApp == MusicAppSource.classical.rawValue
     }
@@ -238,7 +238,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 아이패드(AllPlayer) 탐색을 다시 켠다(이미 찾는 중이면 아무것도 하지 않는다).
+    /// 이 폰(AllPlayer) 탐색을 다시 켠다(이미 찾는 중이면 아무것도 하지 않는다).
     func resumeNetworkingIfNeeded() {
         fw.start()
         guard !multipeer.isActive else { return }
@@ -304,7 +304,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 var np = np
                 // 외장하드(파일)를 재생 중이면 Apple Music 쪽 정보로 화면을 덮어쓰지 않는다.
-                // 단, Apple Music 이 실제로 재생 중이라고 알려 오면(아이패드에서 직접 시작한 경우 등) 엔진을 되돌린다.
+                // 단, Apple Music 이 실제로 재생 중이라고 알려 오면(이 폰에서 직접 시작한 경우 등) 엔진을 되돌린다.
                 if self.activeEngine == .files {
                     guard np.isPlaying, Date() >= self.engineGuardUntil else { return }
                     self.activeEngine = .appleMusic
@@ -379,7 +379,7 @@ final class AppModel: ObservableObject {
         fw.$state
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
             .store(in: &cancellables)
-        // 예정 목록은 아이패드가 소유한다: 아이패드가 보낸 목록을 그대로 화면에 반영한다
+        // 예정 목록은 이 폰가 소유한다: 이 폰가 보낸 목록을 그대로 화면에 반영한다
         fw.$chain
             .sink { [weak self] items in
                 DispatchQueue.main.async { self?.pendingChain = items.map(PendingItem.init(item:)) }
@@ -516,7 +516,7 @@ final class AppModel: ObservableObject {
     /// 곡 행을 탭해 재생: 이미 재생 중인 곡이 있으면 그 곡을 대기열 맨 앞에 넣고, 듣던 곡(끝나지 않음)과 기존 대기열은
     /// 한 칸씩 뒤로 밀려 그 뒤에 이어진다(대기열이 지워지지 않는다).
     /// 대기열을 아는지는 이 기기(리모컨)가 판단하지 않는다 — 아이폰이 가진 대기열 사본은 앱을 켠 직후나 다시 연결한 직후에는
-    /// 비어 있어서, 그걸로 판단하면 대기열을 덮어쓰게 됐다. 순서를 아는지 모르는지는 아이패드가 정한다.
+    /// 비어 있어서, 그걸로 판단하면 대기열을 덮어쓰게 됐다. 순서를 아는지 모르는지는 이 폰가 정한다.
     /// 아무것도 재생 중이 아니면 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
     func playNow(_ item: LibraryItem, fromHere: () -> Void) {
         guard hasPlayingQueue else {
@@ -531,7 +531,7 @@ final class AppModel: ObservableObject {
     func playFromHistory(at index: Int) {
         guard index >= 0, index < appQueueHistory.count else { return }
         let entries = Array(appQueueHistory[index...])
-        appQueueHistory = Array(appQueueHistory[..<index])   // 화면은 먼저 바꾸고 아이패드가 확정한다
+        appQueueHistory = Array(appQueueHistory[..<index])   // 화면은 먼저 바꾸고 이 폰가 확정한다
         playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true, trimHistoryFrom: index))
     }
 
@@ -567,7 +567,7 @@ final class AppModel: ObservableObject {
         return min(p.duration, max(0, p.elapsed + extra))
     }
 
-    /// 캐시에 없는 앨범아트를 아이패드에 요청. 5초 안에 못 받으면 다음 곡 정보에서 다시 요청할 수 있게 푼다.
+    /// 캐시에 없는 앨범아트를 이 폰에 요청. 5초 안에 못 받으면 다음 곡 정보에서 다시 요청할 수 있게 푼다.
     private func requestArtwork(_ id: String) {
         guard !pendingArtwork.contains(id) else { return }
         pendingArtwork.insert(id)

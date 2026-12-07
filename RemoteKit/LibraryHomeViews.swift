@@ -24,7 +24,7 @@ struct LibraryHome: View {
         (.downloadedLibrary, "arrow.down.circle", "다운로드됨"),
     ]
 
-    /// 최근 추가를 마지막으로 새로 받은 시각 (너무 자주 아이패드에 요청하지 않도록)
+    /// 최근 추가를 마지막으로 새로 받은 시각 (너무 자주 이 폰에 요청하지 않도록)
     @State private var lastRecentFetch = Date.distantPast
 
     var body: some View {
@@ -35,7 +35,7 @@ struct LibraryHome: View {
                         .buttonStyle(.plain)
                     Divider().padding(.leading, 58)
                 }
-                // 외장하드(파일): 아이패드의 FWPlayer 가 읽는 SMB 공유·폴더
+                // 외장하드(파일): 이 앱의 플레이어 가 읽는 SMB 공유·폴더
                 NavigationLink(value: FilesRoute.root) { row(icon: "externaldrive.fill", title: "외장하드(파일)") }
                     .buttonStyle(.plain)
                 Divider().padding(.leading, 58)
@@ -99,7 +99,7 @@ struct LibraryHome: View {
         } else if let err = app.libraryLists[recentRequest]?.error {
             Text(err).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16)
         } else if !net.isConnected {
-            Text("아이패드(플레이어) 연결을 기다리는 중")
+            Text("이 폰의 플레이어 연결을 기다리는 중")
                 .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16)
         } else {
             HStack(spacing: 10) {
@@ -110,7 +110,7 @@ struct LibraryHome: View {
         }
     }
 
-    /// 처음이거나 2분이 지났을 때만 아이패드에 새로 요청한다(최근 추가 계산은 곡 수에 따라 몇 초 걸린다).
+    /// 처음이거나 2분이 지났을 때만 이 폰에 새로 요청한다(최근 추가 계산은 곡 수에 따라 몇 초 걸린다).
     private func loadRecentIfNeeded(force: Bool = false) {
         guard net.isConnected else { return }
         let stale = Date().timeIntervalSince(lastRecentFetch) > 120

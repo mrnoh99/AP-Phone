@@ -1,13 +1,13 @@
 import SwiftUI
 
-// 외장하드(파일) 재생 연동 — 아이패드의 FWPlayer 를 PhoneToPad 의 같은 화면에서 쓰게 하는 부분.
+// 외장하드(파일) 재생 연동 — 이 앱의 플레이어 를 PhoneToPad 의 같은 화면에서 쓰게 하는 부분.
 // 원칙: PhoneToPad 의 화면·동작이 기준이다. FWPlayer 의 상태를 PhoneToPad 가 이미 쓰는 구조(NowPlayingMessage, PlaybackPosition)로
 // 바꿔 넣으므로 미니 플레이어·재생 화면·버튼은 새로 만들지 않고 그대로 쓰며, 버튼 명령만 지금 재생 중인 엔진으로 보낸다.
 extension AppModel {
 
     // MARK: - 상태 → 화면
 
-    /// FWPlayer 상태가 바뀌었을 때. 파일 쪽이 실제로 재생 중이면(아이패드에서 직접 시작한 경우 포함) 화면을 파일로 전환한다.
+    /// FWPlayer 상태가 바뀌었을 때. 파일 쪽이 실제로 재생 중이면(이 폰에서 직접 시작한 경우 포함) 화면을 파일로 전환한다.
     func fwStateChanged() {
         guard let st = fw.state else { return }
         if st.isPlaying, activeEngine != .files, Date() >= engineGuardUntil {
@@ -39,14 +39,14 @@ extension AppModel {
         awaitingPlayback = false
     }
 
-    /// 지금 조종 중인 엔진과 연결돼 있는지(버튼 활성 여부). 파일 재생 중이면 FWPlayer, 아니면 아이패드 PhoneToPad.
+    /// 지금 조종 중인 엔진과 연결돼 있는지(버튼 활성 여부). 파일 재생 중이면 FWPlayer, 아니면 이 폰 PhoneToPad.
     func engineConnected(_ net: MultipeerService) -> Bool {
         activeEngine == .files ? fw.isConnected : net.isConnected
     }
 
     // MARK: - 버튼 명령 → 파일 엔진
 
-    /// 파일 재생 중에 재생 관련 명령을 FWPlayer 로 보낸다. 처리했으면 true(아이패드 PhoneToPad 로는 보내지 않는다).
+    /// 파일 재생 중에 재생 관련 명령을 FWPlayer 로 보낸다. 처리했으면 true(이 폰 PhoneToPad 로는 보내지 않는다).
     func routeToFiles(_ c: RemoteCommand) -> Bool {
         switch c {
         case .play, .pause, .playPause, .next, .prev, .toggleShuffle, .toggleRepeat, .volumeUp, .volumeDown:
@@ -79,7 +79,7 @@ extension AppModel {
 
     /// 외장하드 재생을 시작하기 전: Apple Music 이 재생 중이면 멈추고 화면을 파일로 바꾼다.
     /// 두 앱은 같은 USB DAC 로 동시에 소리를 낼 수 없다.
-    /// 엔진이 Apple Music 에서 파일로 막 바뀌었으면 true — 아이패드 PhoneToPad 가 무음 오디오를 끌 시간을 주려고 호출한 쪽이 잠시 기다린다.
+    /// 엔진이 Apple Music 에서 파일로 막 바뀌었으면 true — 이 폰 PhoneToPad 가 무음 오디오를 끌 시간을 주려고 호출한 쪽이 잠시 기다린다.
     @discardableResult
     func prepareFilesEngine() -> Bool {
         let switched = activeEngine != .files
@@ -109,11 +109,11 @@ extension AppModel {
     func playFiles(_ tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil) {
         guard !tracks.isEmpty else { return }
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다. 아이패드에서 AllPlayer를 켜 주세요")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다. 앱을 다시 실행해 주세요")
             return
         }
         Haptics.light()
-        let wait = prepareFilesEngine() ? 0.7 : 0   // 엔진이 막 바뀌었으면 아이패드가 무음 오디오를 끌 때까지 잠깐 기다린다
+        let wait = prepareFilesEngine() ? 0.7 : 0   // 엔진이 막 바뀌었으면 이 폰가 무음 오디오를 끌 때까지 잠깐 기다린다
         let start = min(max(0, startAt), tracks.count - 1)
         if wait > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fw.setQueue(tracks, startAt: start, playlistID: playlistID) }
@@ -124,11 +124,11 @@ extension AppModel {
     }
 
     /// 파일 곡을 '지금 재생': 재생 중인 대기열을 지우지 않고 새 곡을 맨 앞(지금 곡 자리)에 넣는다.
-    /// 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 밀린다(Apple Music 이 재생 중이어도 같다). 순서 처리는 아이패드가 한다.
+    /// 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 밀린다(Apple Music 이 재생 중이어도 같다). 순서 처리는 이 폰가 한다.
     func playFilesNow(_ tracks: [FWRemoteQueueTrack]) {
         guard !tracks.isEmpty else { return }
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다. 아이패드에서 AllPlayer를 켜 주세요")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다. 앱을 다시 실행해 주세요")
             return
         }
         let hadQueue = hasPlayingQueue
@@ -141,7 +141,7 @@ extension AppModel {
 
     func playFolderFiles(sourceID: String, path: String) {
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다. 아이패드에서 AllPlayer를 켜 주세요")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다. 앱을 다시 실행해 주세요")
             return
         }
         Haptics.light()
@@ -154,7 +154,7 @@ extension AppModel {
         withAnimation { showNowPlaying = true }
     }
 
-    /// 다음에 재생 / 대기열에 추가(파일). 끼워 넣는 위치(엔진 대기열 / 예약 목록)는 아이패드가 정한다.
+    /// 다음에 재생 / 대기열에 추가(파일). 끼워 넣는 위치(엔진 대기열 / 예약 목록)는 이 폰가 정한다.
     func queueFiles(_ tracks: [FWRemoteQueueTrack], next: Bool, label: String) {
         addPending(tracks.map { PendingItem(file: $0) }, next: next, label: label)
     }
@@ -162,7 +162,7 @@ extension AppModel {
     /// 파일 곡을 FWPlayer 플레이리스트에 추가
     func addFilesToPlaylist(_ playlist: FWRemotePlaylist, tracks: [FWRemoteQueueTrack]) {
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다")
             return
         }
         fw.addToPlaylist(playlist.id, tracks: tracks)
@@ -175,7 +175,7 @@ extension AppModel {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         guard fw.isConnected else {
-            showToast("⚠️ 아이패드의 AllPlayer와 연결되어 있지 않습니다")
+            showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다")
             return
         }
         fw.createPlaylist(name: name, tracks: tracks)

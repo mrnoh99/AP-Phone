@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 보관함 > 외장하드(파일): 아이패드의 FWPlayer 가 읽을 수 있는 음악 소스(SMB 공유·외장하드 폴더)를 PhoneToPad 의 보관함 모양으로 탐색하고 재생한다.
+// 보관함 > 외장하드(파일): 이 앱의 플레이어 가 읽을 수 있는 음악 소스(SMB 공유·외장하드 폴더)를 PhoneToPad 의 보관함 모양으로 탐색하고 재생한다.
 // 목록은 폴더 단위다 — FWPlayer 는 목록에 파일 이름·폴더·크기만 보내므로 앨범/아티스트 정보는 재생을 시작한 곡에 대해서만 나온다.
 
 /// 보관함 안에서 외장하드 화면으로 이동하는 길
@@ -78,7 +78,7 @@ private struct FilesRootScreen: View {
                 }
             } footer: {
                 if !fw.isConnected {
-                    Text("아이패드에서 AllPlayer 를 켜 두세요. 처음 연결할 때는 AllPlayer 화면에 나온 PIN 을 입력합니다. 같은 와이파이여야 합니다.")
+                    Text("이 앱의 재생 엔진에 자동으로 연결됩니다.")
                 }
             }
 
@@ -101,7 +101,7 @@ private struct FilesRootScreen: View {
                     } else if fw.library == nil {
                         HStack { ProgressView(); Text("소스를 불러오는 중…").foregroundStyle(.secondary) }
                     } else {
-                        Text(RemoteKitHooks.manageSources != nil ? "등록된 음악 소스가 없습니다. 위의 '소스 추가·관리'에서 외장하드 폴더나 SMB 공유를 추가하세요." : "AllPlayer 에 등록된 음악 소스가 없습니다. 아이패드의 AllPlayer 에서 SMB 공유나 폴더를 추가하세요.")
+                        Text(RemoteKitHooks.manageSources != nil ? "등록된 음악 소스가 없습니다. 위의 '소스 추가·관리'에서 외장하드 폴더나 SMB 공유를 추가하세요." : "AllPlayer 에 등록된 음악 소스가 없습니다. 이 앱에서 SMB 공유나 폴더를 추가하세요.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -136,7 +136,7 @@ private struct FilesRootScreen: View {
             Button("연결") { fw.authenticate(with: pin.trimmingCharacters(in: .whitespaces)) }
             Button("취소", role: .cancel) {}
         } message: {
-            Text(fw.authError ?? "아이패드의 AllPlayer 화면에 표시된 PIN 을 입력하세요.")
+            Text(fw.authError ?? "PIN 을 입력하세요.")
         }
     }
 }
@@ -301,7 +301,7 @@ private struct FileSongRow<MenuItems: View>: View {
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
 
-    /// 재생 중인 곡의 큰 커버, 없으면 아이패드가 보내 준 목록용 작은 커버
+    /// 재생 중인 곡의 큰 커버, 없으면 이 폰가 보내 준 목록용 작은 커버
     private var shownArt: Data? {
         art ?? track.flatMap { fw.thumbByTrack[FWPlayerClient.thumbID($0)] }
     }
@@ -817,7 +817,7 @@ struct FilesQueueView: View {
 
 // MARK: - 외장하드 이름 검색 (검색 탭)
 
-/// 검색 탭의 "외장하드" 범위: 아이패드 AllPlayer 의 모든 소스에서 폴더·파일 이름으로 찾는다.
+/// 검색 탭의 "외장하드" 범위: 이 폰 AllPlayer 의 모든 소스에서 폴더·파일 이름으로 찾는다.
 struct FilesSearchView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
@@ -828,7 +828,7 @@ struct FilesSearchView: View {
     var body: some View {
         Group {
             if !fw.isConnected {
-                LibraryPlaceholder(icon: "externaldrive", text: "아이패드의 AllPlayer 와 연결되면 외장하드 음악을 찾을 수 있습니다. (\(fw.status.text))")
+                LibraryPlaceholder(icon: "externaldrive", text: "이 앱의 플레이어가 준비되면 외장하드 음악을 찾을 수 있습니다. (\(fw.status.text))")
             } else if trimmed.isEmpty {
                 LibraryPlaceholder(icon: "magnifyingglass", text: "찾을 곡·폴더 이름을 입력하세요.")
             } else if let r = fw.searchResults, r.query == trimmed {
@@ -881,7 +881,7 @@ struct FilesSearchView: View {
 }
 
 
-/// 파일 대기열(재생 중인 곡부터)을 아이패드 AllPlayer 의 새 플레이리스트로 저장하는 시트
+/// 파일 대기열(재생 중인 곡부터)을 이 폰 AllPlayer 의 새 플레이리스트로 저장하는 시트
 private struct SaveFilesQueueSheet: View {
     @ObservedObject var fw: FWPlayerClient
     let tracks: [FWRemoteTrack]
@@ -900,7 +900,7 @@ private struct SaveFilesQueueSheet: View {
                     Toggle("이미 재생한 곡 포함 (\(current)곡)", isOn: $includePlayed)
                         .disabled(current == 0)
                 } footer: {
-                    Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 아이패드에 새 플레이리스트로 만들어집니다.")
+                    Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 이 폰에 새 플레이리스트로 만들어집니다.")
                 }
             }
             .navigationTitle("플레이리스트로 저장")
