@@ -1,0 +1,617 @@
+import SwiftUI
+import Combine
+import UIKit
+import CoreImage
+
+/// 전송 계층이 상대를 구분하는 역할. 이 앱은 항상 `.remote` 이고 `.player` 는 AllPlayer(아이패드)다.
+enum DeviceRole: String {
+    case unset
+    case player
+    case remote
+}
+
+/// 리모컨 화면의 탭
+enum RemoteTab: String, Hashable {
+    case home
+    case new        // 새로운 음악
+    case library    // 보관함
+    case search
+    /// Marantz SACD 30n 리모컨 (SACD30nKit)
+    case sacd
+}
+
+/// 아이패드가 알려 오는 재생 앱 구분(Classical 이면 마룬 테마)
+enum MusicAppSource: String {
+    case music
+    case classical
+}
+
+/// 앱 전역 상태 + 네트워크/음악/볼륨 컨트롤러를 연결한다.
+final class AppModel: ObservableObject {
+
+    /// 두 기기에 같은 값을 입력하면 그 코드끼리만 연결되는 페어링 코드(PIN). 비우면 같은 앱끼리 연결.
+    @Published var pairingCode: String {
+        didSet { UserDefaults.standard.set(pairingCode, forKey: "pairingCode") }
+    }
+    /// 리모컨 측에서 표시할, 플레이어가 보내온 현재 곡 정보
+    @Published var nowPlaying: NowPlayingMessage?
+    /// 지금 재생을 맡은 엔진. 재생 화면·미니 플레이어는 이쪽의 정보를 보여 주고 버튼도 이쪽으로 간다.
+    @Published var activeEngine: PlaybackEngine = .appleMusic
+    /// 지금 재생 중인 엔진과 다른 엔진의 곡을 대기열에 더하면 여기에 쌓인다(그 엔진의 대기열이 끝나면 이어서 재생).
+    @Published var pendingChain: [PendingItem] = []
+    /// 대기열에서 행을 끌어 옮기는 중(목록 스크롤을 잠근다)
+    @Published var queueDragActive = false
+    /// 아이패드의 FWPlayer(외장하드 파일 재생)와의 연결
+    let fw = FWPlayerClient()
+    /// 사용자가 엔진을 직접 바꾼 직후에는 옛 상태가 늦게 도착해 되돌리지 않도록 잠시 자동 전환을 막는다
+    var engineGuardUntil = Date.distantPast
+    /// 현재 앨범아트에서 추출한 포인트 컬러(곡이 바뀌면 액센트가 바뀜). 아트 없으면 흰색.
+    @Published var accent: Color = .white
+
+    /// Apple Music Classical 브랜드 — 깊은 마룬
+    static let classicalAccent = Color(red: 0.42, green: 0.07, blue: 0.17)
+
+    /// 지금 Classical 소스인지 — 아이패드가 알려 온 sourceApp 으로 판단
+    var isClassical: Bool {
+        return nowPlaying?.sourceApp == MusicAppSource.classical.rawValue
+    }
+
+    /// 화면 테마 색 — Classical 이면 마룬, 아니면 앨범아트 포인트 컬러
+    var themeAccent: Color { isClassical ? Self.classicalAccent : accent }
+    /// 리모컨 측 진행 위치(플레이어가 1초마다 보내옴) + 받은 시각(로컬 보간용)
+    @Published var playback: PlaybackPosition?
+    var playbackReceivedAt = Date()
+    /// 화면이 안 보이는 동안 true. 위치 값 같은 초당 갱신을 멈춰 백그라운드 CPU 사용을 줄인다.
+    private(set) var isInBackgroundUI = false
+    func setBackgroundUI(_ on: Bool) {
+        isInBackgroundUI = on
+        fw.isBackgroundUI = on
+    }
+
+    /// 리모컨: 현재 곡 가사 (없으면 nil) / 조회 중 여부
+    @Published var lyrics: Lyrics?
+    @Published var lyricsLoading = false
+    private var lyricsKey: String?
+
+    /// 리모컨: 현재 선택된 탭 (홈 / 새로운 음악 / 보관함 / 검색 / 리모콘)
+    /// 마지막으로 보던 탭을 기억해 다시 켤 때 복원한다.
+    @Published var remoteTab: RemoteTab = RemoteTab(rawValue: UserDefaults.standard.string(forKey: "remoteTab") ?? "") ?? .home {
+        didSet { UserDefaults.standard.set(remoteTab.rawValue, forKey: "remoteTab") }
+    }
+    /// 재생 화면(Now Playing)을 미니플레이어에서 펼쳐 전체화면으로 표시 중인지
+    @Published var showNowPlaying = false
+    /// 리모컨: 플레이어에게 받은 라이브러리 목록 (요청별 캐시)
+    @Published var libraryLists: [LibraryRequest: LibraryListMessage] = [:]
+    /// 리모컨: 응답을 기다리는 요청
+    @Published var libraryLoading: Set<LibraryRequest> = []
+    /// 요청별 토큰: 이전 요청의 타임아웃이 새 요청의 로딩 표시를 지우지 않도록 구분한다.
+    private var libraryLoadingTokens: [LibraryRequest: UUID] = [:]
+    /// 리모컨: 라이브러리에서 재생을 요청한 뒤 새 곡 정보가 올 때까지 true (Now Playing 에 '준비 중' 표시)
+    @Published var awaitingPlayback = false
+    private var awaitingFromTitle: String?
+    private var awaitingToken: UUID?
+    /// 리모컨: "다음에 재생/맨 뒤에 추가" 확인 토스트(잠깐 표시)
+    @Published var enqueueToast: String?
+    var enqueueToastToken: UUID?
+    /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
+    private let remoteArtwork = BoundedCache<String, Data>(capacity: 30)
+    private var pendingArtwork: Set<String> = []
+    /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
+    var optimisticPlayUntil = Date.distantPast
+    var optimisticPlaying = false
+    var lastNowPlayingAt = Date.distantPast
+    /// 리모컨: 곡별 즐겨찾기(별표) 상태 (카탈로그 곡 ID → 즐겨찾기 여부). 플레이어가 알려 준 값.
+    /// 이 앱이 방금 바꾼 즐겨찾기 값(서버 목록이 동기화되기 전까지 우선한다)
+    @Published var favorites: [String: Bool] = [:] { didSet { favoritesRevision &+= 1 } }
+    /// '좋아하는 음악' 목록에 있는 곡들의 카탈로그 ID (플레이어가 알려 준 값)
+    @Published var favoriteSet: Set<String> = [] { didSet { favoritesRevision &+= 1 } }
+    /// 같은 목록의 보관함 곡 번호(persistentID) — 곡 ID 가 비어 있는 곡도 별을 표시하기 위해
+    @Published var favoriteItemSet: Set<String> = [] { didSet { favoritesRevision &+= 1 } }
+    /// 별표 표시가 바뀔 때마다 올라가는 번호 — 곡 목록이 이 값이 바뀔 때만 다시 그려지게 한다
+    @Published var favoritesRevision = 0
+    /// '좋아하는 음악' 목록을 한 번이라도 받았는지(받기 전에는 별표 상태를 모른다)
+    var favoriteSetLoaded = false
+    var favoriteOverrideTimes: [String: Date] = [:]
+    var lastFavoriteSetRequest = Date.distantPast
+    /// 리모컨: 상대(플레이어)에게서 받은 최근 진단 로그
+    @Published var peerLog: [String] = []
+    /// 목록 요청 시각 (응답까지 걸린 시간을 진단 로그에 남기기 위함)
+    private var libraryRequestedAt: [LibraryRequest: Date] = [:]
+    /// 리모컨: 가장 최근에 '플레이리스트에 추가'를 보낸 플레이리스트 (성공 응답 때 그 목록을 갱신)
+    var lastAddedPlaylistID: String?
+    /// 리모컨: 목록 썸네일 지연 로딩
+    let thumbs = ThumbStore()
+    /// 스트리밍(보관함에 없는) 곡의 앨범아트 — 곡 ID 로 Apple 서버에서 직접 받는다
+    let catalogArt = CatalogArtStore()
+    /// 리모컨: 컬렉션별 '내 순서' (키 "category:id" → 곡 ID 순서). 이 앱 안에서만 유효하며 Music 앱 자체의 순서는 바뀌지 않는다.
+    @Published var customOrders: [String: [String]] = {
+        guard let d = UserDefaults.standard.data(forKey: "customOrders"),
+              let v = try? JSONDecoder().decode([String: [String]].self, from: d) else { return [:] }
+        return v
+    }()
+    /// 리모컨: 플레이어가 알려 준, 이 앱이 관리하는 재생 대기열
+    @Published var appQueue: [QueueEntry] = []
+    /// 이미 재생한 곡(오래된 것부터) — 대기열 화면에 함께 보여 준다
+    @Published var appQueueHistory: [QueueEntry] = []
+    /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
+    @Published var pendingAlbumNav: LibraryCollectionRef?
+    /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
+    @Published var pendingCurrentAlbumNav = false
+    /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
+    @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
+        guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }
+        return try? JSONDecoder().decode(LibraryCollectionRef.self, from: data)
+    }() {
+        didSet {
+            if let ref = lastOpenedPlaylist, let data = try? JSONEncoder().encode(ref) {
+                UserDefaults.standard.set(data, forKey: "lastOpenedPlaylist")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "lastOpenedPlaylist")
+            }
+        }
+    }
+    /// 리모컨: 현재 앨범 목차를 마지막으로 요청한 앨범 키 (앨범이 바뀔 때만 다시 요청)
+    var fetchedAlbumKey: String?
+
+    /// 현재 곡의 앨범 식별 키(앨범명 + 앨범 아티스트)
+    var currentAlbumKey: String? {
+        guard let np = nowPlaying, !np.title.isEmpty else { return nil }
+        let artist = (np.albumArtist?.isEmpty == false ? np.albumArtist : nil) ?? np.artist
+        return "\(np.album)|\(artist)".lowercased()
+    }
+
+    let multipeer = MultipeerService()
+
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        pairingCode = UserDefaults.standard.string(forKey: "pairingCode") ?? ""
+        loadCachedLists()
+        wire()
+        resumeNetworkingIfNeeded()
+        startConnectionWatchdog()
+    }
+
+    private var connectionWatchdog: Timer?
+
+    /// 20초마다 연결 상태를 보고, 끊겨 있으면 파일용(AllPlayer)·Apple Music 연결을 다시 시도한다.
+    /// 백그라운드(무음 오디오로 살아 있는 동안)에서도 돈다 — 그렇지 않으면 앱을 다시 열어야 붙는다.
+    private func startConnectionWatchdog() {
+        connectionWatchdog?.invalidate()
+        let t = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            BackgroundKeepAlive.shared.ensureRunning()
+            if !self.fw.isConnected { self.fw.healIfDisconnected() }
+            if !self.multipeer.isConnected { self.multipeer.wakeUp() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        connectionWatchdog = t
+    }
+
+    // MARK: - 플레이리스트 목록 디스크 캐시 (리모컨: 오프라인에서도 마지막 목록 표시)
+
+    /// 디스크에서 불러온 뒤 아직 플레이어에게 새로 받지 않은 요청 — 연결되면 다시 받아 갱신한다.
+    private var staleCachedRequests: Set<LibraryRequest> = []
+    private static func cacheURL(_ category: LibraryCategory) -> URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("library.\(category.rawValue).cache.json")
+    }
+
+    /// 홈 '최근 추가' 그리드 전용 캐시 파일
+    private static var homeRecentCacheURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("library.home.recent.cache.json")
+    }
+
+    /// 마지막으로 받은 전체 목록(플레이리스트·앨범·아티스트·곡)을 디스크에서 불러온다.
+    private func loadCachedLists() {
+        for cat in LibraryCategory.browsable {
+            let req = LibraryRequest(category: cat)
+            guard let url = Self.cacheURL(cat), let data = try? Data(contentsOf: url),
+                  let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
+                  list.request == req, list.error == nil, !list.items.isEmpty else { continue }
+            libraryLists[req] = list
+            staleCachedRequests.insert(req)
+        }
+        // 홈 '최근 추가': 앱을 켜면 이전 결과를 바로 보여 주고, 연결되면 새로 받아 갱신한다
+        if let url = Self.homeRecentCacheURL, let data = try? Data(contentsOf: url),
+           let list = try? JSONDecoder().decode(LibraryListMessage.self, from: data),
+           list.request == .homeRecent, list.error == nil, !list.items.isEmpty {
+            libraryLists[.homeRecent] = list
+            staleCachedRequests.insert(.homeRecent)
+        }
+    }
+
+    private func saveCachedList(_ list: LibraryListMessage) {
+        let req = list.request
+        if req == .homeRecent, list.error == nil, !list.items.isEmpty, let url = Self.homeRecentCacheURL {
+            DispatchQueue.global(qos: .utility).async {
+                if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+            }
+            return
+        }
+        guard req.collectionID == nil, req.current != true, req.sort == nil, req.limit == nil,
+              LibraryCategory.browsable.contains(req.category),
+              list.error == nil, !list.items.isEmpty, let url = Self.cacheURL(req.category) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            if let data = try? JSONEncoder().encode(list) { try? data.write(to: url, options: .atomic) }
+        }
+    }
+
+    /// 아이패드(AllPlayer) 탐색을 다시 켠다(이미 찾는 중이면 아무것도 하지 않는다).
+    func resumeNetworkingIfNeeded() {
+        fw.start()
+        guard !multipeer.isActive else { return }
+        multipeer.start(role: .remote, code: pairingCode)
+    }
+
+    /// 화면 켜짐·포그라운드 복귀 시 연결·곡정보를 복구한다.
+    /// - Parameter awayFor: 백그라운드에 있던 시간(초). 몇 초 넘게 멈췄다 오면 LAN 연결을 새로 만든다.
+    func onBecomeActive(awayFor: TimeInterval = 0) {
+        resumeNetworkingIfNeeded()
+        if awayFor > 3 { multipeer.refreshLANAfterBackground() }
+        multipeer.wakeUp()
+        fw.appDidBecomeActive()
+        // wakeUp 이 비동기라 연결 확인을 잠시 뒤에 한다
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.multipeer.isConnected else { return }
+            self.sendCommand(.syncNowPlaying)
+            self.thumbs.resendMissing()   // 끊긴 동안 못 받은 썸네일 재요청
+            self.requestFavoriteSet(force: true)   // 곡 목록의 별표 표시용
+        }
+    }
+
+    private func wire() {
+        // 리모컨: 명령 결과(ack) / 썸네일 / 대기열 수신
+        thumbs.send = { [weak self] ids in
+            self?.multipeer.send(Packet(command: CommandMessage(command: .requestThumbs, thumbIDs: ids)))
+        }
+        multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
+        multipeer.onQueue = { [weak self] q in
+            self?.appQueue = q.entries
+            self?.appQueueHistory = q.history ?? []
+        }
+        multipeer.onAck = { [weak self] ack in self?.handleAck(ack) }
+        multipeer.onLog = { [weak self] lines in DispatchQueue.main.async { self?.peerLog = lines } }
+        multipeer.onFavoriteSet = { [weak self] msg in
+            DispatchQueue.main.async {
+                self?.applyFavoriteSet(Set(msg.storeIDs), items: Set(msg.itemIDs), name: msg.playlistName)
+            }
+        }
+        multipeer.onFavorite = { [weak self] state in
+            DispatchQueue.main.async {
+                guard let self, let loved = state.loved else { return }
+                self.favorites[state.storeID] = loved
+                self.favoriteOverrideTimes[state.storeID] = Date()
+            }
+        }
+        multipeer.onArtwork = { [weak self] a in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.pendingArtwork.remove(a.id)
+                guard let d = a.jpeg, !d.isEmpty else { return }
+                self.remoteArtwork.set(d, for: a.id)
+                if var np = self.nowPlaying, np.artworkID == a.id, np.artworkJPEG == nil {
+                    np.artworkJPEG = d
+                    self.nowPlaying = np
+                    self.updateAccent(from: d)
+                }
+            }
+        }
+        // 플레이어 곡정보 수신 → 리모컨 표시 + 포인트 컬러 갱신
+        multipeer.onNowPlaying = { [weak self] np in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                var np = np
+                // 외장하드(파일)를 재생 중이면 Apple Music 쪽 정보로 화면을 덮어쓰지 않는다.
+                // 단, Apple Music 이 실제로 재생 중이라고 알려 오면(아이패드에서 직접 시작한 경우 등) 엔진을 되돌린다.
+                if self.activeEngine == .files {
+                    guard np.isPlaying, Date() >= self.engineGuardUntil else { return }
+                    self.activeEngine = .appleMusic
+                }
+                if Date() < self.optimisticPlayUntil { np.isPlaying = self.optimisticPlaying }
+                self.lastNowPlayingAt = Date()
+                // 앨범아트는 해시로 온다: 캐시에 있으면 즉시 채우고, 없으면 따로 요청(도착하면 채움)
+                var artPending = false
+                if np.artworkJPEG == nil, let id = np.artworkID {
+                    if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
+                    else { artPending = true; self.requestArtwork(id) }
+                } else if let d = np.artworkJPEG, let id = np.artworkID {
+                    self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
+                }
+                self.nowPlaying = np
+                if !artPending { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
+                self.updateLyrics(for: np)
+                if self.awaitingPlayback, np.title != self.awaitingFromTitle {
+                    self.awaitingPlayback = false
+                }
+            }
+        }
+        // 리모컨: 진행 위치 수신 → 보간용 기준값 저장
+        multipeer.onPosition = { [weak self] pos in
+            DispatchQueue.main.async {
+                guard let self, self.activeEngine == .appleMusic, !self.isInBackgroundUI else { return }
+                var pos = pos
+                if Date() < self.optimisticPlayUntil { pos.isPlaying = self.optimisticPlaying }
+                self.playback = pos
+                self.playbackReceivedAt = Date()
+            }
+        }
+        // 리모컨: 라이브러리 목록 수신
+        multipeer.onLibrary = { [weak self] list in
+            guard let self else { return }
+            self.libraryLists[list.request] = list
+            if let t0 = self.libraryRequestedAt.removeValue(forKey: list.request) {
+                AppLog.shared.add("목록", "\(list.request.category.rawValue) \(list.items.count)개 · 응답까지 "
+                                  + String(format: "%.1f초", Date().timeIntervalSince(t0)))
+            }
+            // 곡 목록을 전부 받았으면, 저장된 '내 순서'에서 삭제된 곡을 걷어낸다
+            if let cid = list.request.collectionID, list.error == nil, list.totalCount == list.items.count {
+                let key = self.orderKey(list.request.category, cid)
+                if let order = self.customOrders[key] {
+                    let pruned = CustomOrder.prune(order, keeping: Set(list.items.map { $0.id }))
+                    if pruned.count != order.count {
+                        if pruned.isEmpty { self.resetOrder(key: key) } else { self.setOrder(pruned, key: key) }
+                    }
+                }
+            }
+            self.staleCachedRequests.remove(list.request)
+            self.saveCachedList(list)
+            self.libraryLoading.remove(list.request)
+            self.libraryLoadingTokens[list.request] = nil
+            // '현재' 요청의 결과는 찾아낸 컬렉션 ID 로도 캐시해 상세 화면이 바로 쓰게 한다.
+            if list.request.current == true, let cid = list.collectionID, list.error == nil {
+                var concrete = list
+                concrete.request = LibraryRequest(category: list.request.category, collectionID: cid)
+                self.libraryLists[concrete.request] = concrete
+            }
+        }
+        wireFilesBridge()
+    }
+
+    /// FWPlayer 의 상태·앨범아트가 바뀌면 파일 재생 중인 화면을 갱신한다(@Published 는 값이 바뀌기 직전에 알리므로 한 박자 뒤에 읽는다)
+    private func wireFilesBridge() {
+        // AllPlayer 의 PIN 은 모든 기기에서 4822 로 고정이다 — 새로 설치한 리모컨도 PIN 입력 없이 바로 연결한다.
+        fw.autoPIN = "4822"
+        fw.onPlayerError = { [weak self] message in
+            DispatchQueue.main.async { self?.showToast("⚠️ AllPlayer 재생 오류: \(message)") }
+        }
+        fw.$state
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
+            .store(in: &cancellables)
+        // 예정 목록은 아이패드가 소유한다: 아이패드가 보낸 목록을 그대로 화면에 반영한다
+        fw.$chain
+            .sink { [weak self] items in
+                DispatchQueue.main.async { self?.pendingChain = items.map(PendingItem.init(item:)) }
+            }
+            .store(in: &cancellables)
+        fw.$artworkByTrack
+            .dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.applyFilesNowPlayingIfActive() } }
+            .store(in: &cancellables)
+        fw.$status
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
+        fw.$catalogByTrack
+            .dropFirst()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.applyFilesNowPlayingIfActive() } }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - 리모컨 → 명령 전송
+    private static let userCommands: Set<RemoteCommand> =
+        [.play, .pause, .playPause, .next, .prev, .toggleRepeat, .toggleShuffle]
+    func sendCommand(_ c: RemoteCommand) {
+        // 외장하드(파일)를 재생 중이면 재생 관련 명령은 FWPlayer 로 보낸다
+        if activeEngine == .files, routeToFiles(c) { return }
+        // 연결이 없으면 조용히 사라지지 않고 바로 알린다(재생·이동·반복·셔플 같은 사용자 조작만)
+        if Self.userCommands.contains(c) {
+            guard requireConnection() else { return }
+            Haptics.light()
+        }
+        multipeer.send(Packet(command: CommandMessage(command: c, volume: nil),
+                              nowPlaying: nil))
+    }
+
+    /// final == false: 드래그 중간값(unreliable, 에코 없음). true: 손을 뗀 최종값(reliable, 정확한 상태 에코).
+    func sendVolume(_ v: Float, final: Bool = true) {
+        if final { Haptics.light() }
+        if activeEngine == .files {
+            // FWPlayer 가 비트퍼펙트·DSD(DoP) 중이면 앱 볼륨을 100% 로 고정하므로, 그 판단은 FWPlayer 에 맡기고 값만 보낸다
+            fw.setVolume(Double(v))
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .setVolume, volume: v, quiet: final ? nil : true)),
+                       reliable: final)
+    }
+
+    /// 진행바 드래그 → 구간 이동.
+    func sendSeek(to time: Double) {
+        if activeEngine == .files {
+            fw.seek(to: time)
+            return
+        }
+        multipeer.send(Packet(command: CommandMessage(command: .seek, seekTime: time)))
+    }
+
+    // MARK: - 리모컨: 가사
+
+    /// 곡이 바뀌면 가사를 다시 찾는다: 곡 내장 가사 → LRCLIB.
+    func updateLyrics(for np: NowPlayingMessage) {
+        guard !np.title.isEmpty, np.title != "재생 중인 곡 없음" else { return }
+        let key = LyricsService.key(title: np.title, artist: np.artist)
+
+        // 내장 가사는 곡 정보보다 늦게 실려 올 수 있으므로 같은 곡이어도 반영한다.
+        if let embedded = np.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines), !embedded.isEmpty {
+            lyricsKey = key
+            lyricsLoading = false
+            let synced = LyricsService.parseLRC(embedded)
+            let l = Lyrics(plain: synced.isEmpty ? embedded : nil,
+                           synced: synced.isEmpty ? nil : synced,
+                           source: "곡 내장 가사")
+            if lyrics != l { lyrics = l }
+            return
+        }
+        guard key != lyricsKey else { return }
+        lyricsKey = key
+        lyrics = nil
+        lyricsLoading = true
+        let title = np.title, artist = np.artist, album = np.album
+        // 곡 길이를 알면 같이 보내 정확도를 높인다(진행 위치 패킷이 곡 정보보다 늦을 수 있어 잠시 대기)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let self, self.lyricsKey == key else { return }
+            let duration = self.playback?.duration
+            let found = await LyricsService.shared.lyrics(title: title, artist: artist, album: album,
+                                                          duration: duration)
+            guard self.lyricsKey == key else { return }   // 그새 곡이 바뀌었으면 폐기
+            self.lyrics = found
+            self.lyricsLoading = false
+        }
+    }
+
+    // MARK: - 리모컨 → 라이브러리 목록 요청 / 재생
+
+    /// 라이브러리 목록을 요청한다. 이미 받아둔 목록이 있으면 force 일 때만 다시 요청.
+    func requestLibrary(_ request: LibraryRequest, force: Bool = false) {
+        guard multipeer.isConnected else { return }
+        if !force, libraryLists[request] != nil, !staleCachedRequests.contains(request) { return }
+        if libraryLoading.contains(request) { return }
+        libraryLoading.insert(request)
+        libraryRequestedAt[request] = Date()
+        let token = UUID()
+        libraryLoadingTokens[request] = token
+        multipeer.send(Packet(command: CommandMessage(command: .requestLibrary, library: request)))
+        // 응답이 오지 않으면(연결 끊김 등) 로딩 표시를 풀어 다시 시도할 수 있게 한다.
+        // 그사이 같은 요청을 다시 보냈다면 그 요청의 타이머가 처리하므로 건드리지 않는다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.libraryLoadingTokens[request] == token else { return }
+            self.libraryLoadingTokens[request] = nil
+            self.libraryLoading.remove(request)
+        }
+    }
+
+    /// '현재 앨범' / '현재 플레이리스트' 를 이전 결과를 지우고 새로 요청한다.
+    func requestCurrent(_ category: LibraryCategory) {
+        let req = LibraryRequest(category: category, current: true)
+        libraryLists[req] = nil
+        libraryLoading.remove(req)
+        libraryLoadingTokens[req] = nil
+        requestLibrary(req, force: true)
+    }
+
+    /// 지정한 곡들을 이 순서의 재생 큐로 만들어 첫 곡부터 재생한다('지금 재생' / '여기서부터 재생').
+    func playEntries(_ entries: [QueueEntry]) {
+        guard !entries.isEmpty else { return }
+        playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries))
+    }
+
+    /// 지금 재생 중인(또는 일시정지한) 곡이 있는지
+    var hasCurrentTrack: Bool {
+        guard let np = nowPlaying else { return false }
+        return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
+    }
+
+    /// 곡 행을 탭해 재생: 이미 재생 중인 곡이 있으면 그 곡을 대기열 맨 앞에 넣고, 듣던 곡(끝나지 않음)과 기존 대기열은
+    /// 한 칸씩 뒤로 밀려 그 뒤에 이어진다(대기열이 지워지지 않는다).
+    /// 대기열을 아는지는 이 기기(리모컨)가 판단하지 않는다 — 아이폰이 가진 대기열 사본은 앱을 켠 직후나 다시 연결한 직후에는
+    /// 비어 있어서, 그걸로 판단하면 대기열을 덮어쓰게 됐다. 순서를 아는지 모르는지는 아이패드가 정한다.
+    /// 아무것도 재생 중이 아니면 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
+    func playNow(_ item: LibraryItem, fromHere: () -> Void) {
+        guard hasPlayingQueue else {
+            fromHere()
+            return
+        }
+        playEntriesNow([queueEntry(item)])
+    }
+
+    /// 재생한 곡 목록의 index 번째 곡부터 가장 최근 곡까지를 대기열 맨 앞에 넣어 다시 재생한다.
+    /// 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다. 옮겨진 곡들은 재생한 곡 목록에서 빠진다.
+    func playFromHistory(at index: Int) {
+        guard index >= 0, index < appQueueHistory.count else { return }
+        let entries = Array(appQueueHistory[index...])
+        appQueueHistory = Array(appQueueHistory[..<index])   // 화면은 먼저 바꾸고 아이패드가 확정한다
+        playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true, trimHistoryFrom: index))
+    }
+
+    /// 목록 곡 → 대기열 항목
+    func queueEntry(_ item: LibraryItem) -> QueueEntry {
+        QueueEntry(id: item.id, title: item.title, artist: item.artistName, storeID: item.storeID)
+    }
+
+    func playLibrary(_ request: PlayLibraryRequest, showNowPlaying: Bool = true) {
+        prepareAppleMusicEngine()
+        multipeer.send(Packet(command: CommandMessage(command: .playLibrary, play: request)))
+        markAwaitingPlayback()
+        if showNowPlaying { withAnimation { self.showNowPlaying = true } }
+    }
+
+    /// 새 곡 정보가 올 때까지 이전 곡이 그대로 보이지 않도록 '재생 준비 중' 으로 표시한다.
+    func markAwaitingPlayback() {
+        awaitingPlayback = true
+        awaitingFromTitle = nowPlaying?.title
+        let token = UUID()
+        awaitingToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            // 같은 곡을 다시 고른 경우 등 제목이 안 바뀌어도 3초 뒤에는 해제
+            guard let self, self.awaitingToken == token else { return }
+            self.awaitingPlayback = false
+        }
+    }
+
+    /// 리모컨에서 보간한 현재 경과 시간(초) — 재생 중이면 받은 시점부터 흐른 시간을 더함
+    func currentElapsed() -> Double {
+        guard let p = playback else { return 0 }
+        let extra = p.isPlaying ? Date().timeIntervalSince(playbackReceivedAt) : 0
+        return min(p.duration, max(0, p.elapsed + extra))
+    }
+
+    /// 캐시에 없는 앨범아트를 아이패드에 요청. 5초 안에 못 받으면 다음 곡 정보에서 다시 요청할 수 있게 푼다.
+    private func requestArtwork(_ id: String) {
+        guard !pendingArtwork.contains(id) else { return }
+        pendingArtwork.insert(id)
+        multipeer.send(Packet(command: CommandMessage(command: .requestArtwork, artworkID: id)))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.pendingArtwork.remove(id)
+        }
+    }
+
+    // MARK: - 포인트 컬러(앨범아트 → 액센트)
+    private static let ciContext = CIContext(options: [.workingColorSpace: NSNull()])
+    /// 같은 곡정보가 반복 수신될 때(볼륨 변경 등) 재계산을 피하기 위한 캐시
+    private var lastArtwork: Data?
+
+    /// 앨범아트의 평균색을 구해 채도/밝기를 보정한 포인트 컬러로 갱신. 아트 없으면 흰색.
+    func updateAccent(from data: Data?) {
+        guard data != lastArtwork else { return }   // 아트가 그대로면 스킵
+        lastArtwork = data
+        let color = data.flatMap { Self.dominantColor(from: $0) } ?? .white
+        withAnimation(.easeInOut(duration: 0.5)) { accent = color }
+    }
+
+    /// CIAreaAverage 로 대표색을 뽑고, 너무 칙칙하지 않도록 HSB 보정
+    private static func dominantColor(from data: Data) -> Color? {
+        guard let ui = UIImage(data: data), let cg = ui.cgImage else { return nil }
+        let input = CIImage(cgImage: cg)
+        let filter = CIFilter(name: "CIAreaAverage", parameters: [
+            kCIInputImageKey: input,
+            kCIInputExtentKey: CIVector(cgRect: input.extent)
+        ])
+        guard let output = filter?.outputImage else { return nil }
+
+        var px = [UInt8](repeating: 0, count: 4)
+        ciContext.render(output, toBitmap: &px, rowBytes: 4,
+                         bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                         format: .RGBA8, colorSpace: nil)
+
+        let base = UIColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255,
+                           blue: CGFloat(px[2]) / 255, alpha: 1)
+        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        base.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+        // 어두운 배경에서 또렷하게 보이도록 채도·밝기 하한 보정
+        s = min(1, max(s, 0.55))
+        b = min(1, max(b, 0.75))
+        return Color(hue: Double(h), saturation: Double(s), brightness: Double(b))
+    }
+}

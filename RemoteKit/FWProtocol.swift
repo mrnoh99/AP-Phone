@@ -1,0 +1,364 @@
+// 이 파일은 FWPlayer 저장소(mrnoh99/FWPlayer)의 Sources/Protocol/RemoteProtocol.swift 를 그대로 가져온 것이다.
+// PhoneToPad 의 같은 이름(RemoteCommand 등)과 겹치지 않도록 타입 이름에만 `FW` 접두사를 붙였다.
+// 주고받는 JSON 에는 타입 이름이 들어가지 않고(케이스·필드 이름만 쓰인다) 그래서 접두사를 붙여도 FWPlayer 와의 통신은 그대로다.
+// FWPlayer 쪽 프로토콜(fwRemoteProtocolVersion)이 바뀌면 이 파일도 같은 내용으로 갱신해야 한다.
+import Foundation
+
+// MARK: - FWPlayer Remote Control wire protocol
+//
+// This file defines the messages exchanged between an FWPlayer instance (the
+// "player", which hosts a Bonjour `_allplayer._tcp` service) and an FWPlayerRemote
+// controller app. It is intentionally self-contained and IDENTICAL in both the
+// FWPlayer and FWPlayerRemote projects so the two sides stay in sync. If you
+// change it here, copy the same change to the other repository.
+//
+// v2 pairing flow:
+// 1. Player → Remote: `pairingRequired` (device name) immediately after TCP connect.
+// 2. Remote → Player: `authenticate(pin:)` with the PIN shown on the player.
+// 3. Player → Remote: `authResult` then `state` (FWPlaybackState) on success.
+// 4. All other commands are rejected until step 3 succeeds.
+
+/// Bonjour service type advertised by FWPlayer and browsed for by the remote.
+let fwRemoteServiceType = "_allplayer._tcp"
+
+/// A protocol version so the two sides can detect a mismatch.
+let fwRemoteProtocolVersion = 14
+
+/// The fixed id of the built-in Favorites playlist, so the remote can offer an
+/// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
+let fwFavoritesPlaylistID = "FA000000-0000-0000-0000-000000000001"
+
+/// The fixed id of the built-in Played playlist (every track played, oldest
+/// first). Mirrors `PlaylistManager.playedID`; it can't be renamed or deleted.
+let fwPlayedPlaylistID = "FA000000-0000-0000-0000-000000000002"
+
+/// A track as exposed to the remote. A trimmed-down, transport-friendly mirror
+/// of the player's internal `Track`.
+struct FWRemoteTrack: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var artist: String?
+    var album: String?
+    /// Release year, e.g. "1986", if known.
+    var year: String?
+    /// Primary genre, e.g. "Jazz", if known (from the Apple Music Catalog).
+    var genre: String?
+    var duration: TimeInterval?
+    /// Source + path the track came from, so the remote can "Locate File" it in
+    /// the player's library. Optional for compatibility with older players.
+    var sourceID: String?
+    var path: String?
+    /// Classical: composer and work from the file's tags. Optional for compatibility
+    /// with older players (which don't send them).
+    var composer: String?
+    var work: String?
+
+    /// Composer, work and performers on one line; nil when none is known. The work is
+    /// left out when the title already says it.
+    var artistLine: String? {
+        var parts: [String] = []
+        if let composer, !composer.isEmpty { parts.append(composer) }
+        if let work, !work.isEmpty, !title.localizedCaseInsensitiveContains(work) { parts.append(work) }
+        if let artist, !artist.isEmpty { parts.append(artist) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// A full snapshot of the player's transport state, pushed to every connected
+/// remote whenever anything changes.
+struct FWPlaybackState: Codable, Hashable {
+    var protocolVersion: Int = fwRemoteProtocolVersion
+    var deviceName: String
+    var isPlaying: Bool
+    var isLoading: Bool
+    var currentTime: TimeInterval
+    var duration: TimeInterval
+    var currentIndex: Int?
+    var queue: [FWRemoteTrack]
+    /// Recently played tracks, most recent first.
+    var history: [FWRemoteTrack] = []
+    var errorMessage: String?
+    /// Current output format, e.g. "96 kHz · 24-bit · Stereo".
+    var audioFormat: String?
+    /// Whether shuffle is on.
+    var isShuffled: Bool = false
+    /// Repeat mode: 0 = off, 1 = all, 2 = one (mirrors `RepeatMode.rawValue`).
+    var repeatMode: Int = 0
+    /// Output volume, 0.0…1.0, so the remote can show and adjust the level.
+    var volume: Double = 1.0
+}
+
+extension FWPlaybackState {
+    /// Fields added after the first release take their defaults when an older player
+    /// leaves them out, instead of failing the whole state.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        protocolVersion = try c.decodeIfPresent(Int.self, forKey: .protocolVersion) ?? 0
+        deviceName = try c.decode(String.self, forKey: .deviceName)
+        isPlaying = try c.decode(Bool.self, forKey: .isPlaying)
+        isLoading = try c.decode(Bool.self, forKey: .isLoading)
+        currentTime = try c.decode(TimeInterval.self, forKey: .currentTime)
+        duration = try c.decode(TimeInterval.self, forKey: .duration)
+        currentIndex = try c.decodeIfPresent(Int.self, forKey: .currentIndex)
+        queue = try c.decode([FWRemoteTrack].self, forKey: .queue)
+        history = try c.decodeIfPresent([FWRemoteTrack].self, forKey: .history) ?? []
+        errorMessage = try c.decodeIfPresent(String.self, forKey: .errorMessage)
+        audioFormat = try c.decodeIfPresent(String.self, forKey: .audioFormat)
+        isShuffled = try c.decodeIfPresent(Bool.self, forKey: .isShuffled) ?? false
+        repeatMode = try c.decodeIfPresent(Int.self, forKey: .repeatMode) ?? 0
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1.0
+    }
+}
+
+/// Sent immediately after TCP connect; the remote must authenticate with the
+/// PIN shown on the player before any other command is accepted.
+struct FWPairingRequired: Codable, Hashable {
+    var deviceName: String
+}
+
+/// Result of a PIN authentication attempt.
+struct FWAuthResult: Codable, Hashable {
+    var success: Bool
+    var message: String?
+}
+
+/// A minimal description of a track the remote wants to enqueue. Carries exactly
+/// the fields the player needs to rebuild an internal `Track` and resolve it back
+/// to a playable file.
+struct FWRemoteQueueTrack: Codable, Hashable {
+    var sourceID: String
+    var path: String
+    var title: String
+}
+
+/// A browsable file location on the player (its on-device folder, an added
+/// folder, or an SMB share).
+struct FWRemoteSource: Codable, Hashable, Identifiable {
+    var id: String
+    var displayName: String
+    var symbolName: String
+}
+
+/// A playlist on the player, with its full ordered track list so the remote can
+/// queue it directly.
+struct FWRemotePlaylist: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var tracks: [FWRemoteQueueTrack]
+}
+
+/// The player's library: the sources you can browse and the playlists you can
+/// queue. Sent in response to `requestLibrary`.
+struct FWRemoteLibrary: Codable, Hashable {
+    var sources: [FWRemoteSource]
+    var playlists: [FWRemotePlaylist]
+}
+
+/// A single entry inside a browsed folder.
+struct FWRemoteFileItem: Codable, Hashable, Identifiable {
+    enum Kind: String, Codable { case directory, audio }
+    var path: String
+    var name: String
+    var kind: Kind
+    var size: Int64?
+
+    var id: String { path }
+}
+
+/// The contents of one folder within a source. Sent in response to `browse`.
+struct FWRemoteListing: Codable, Hashable {
+    var sourceID: String
+    var path: String
+    var items: [FWRemoteFileItem]
+    var error: String?
+}
+
+/// One source's matches in a library search.
+struct FWRemoteSearchGroup: Codable, Hashable, Identifiable {
+    var sourceID: String
+    var sourceName: String
+    var items: [FWRemoteFileItem]
+
+    var id: String { sourceID }
+}
+
+/// The answer to a `search` command: folders and files whose names match, per source. `query`
+/// echoes what was asked so the remote can tell a late answer from the current one.
+struct FWRemoteSearchResults: Codable, Hashable {
+    var query: String
+    var groups: [FWRemoteSearchGroup]
+}
+
+/// A command sent from the remote to the player.
+enum FWRemoteCommand: Codable, Hashable {
+    /// Must be sent first with the PIN shown on the player screen.
+    case authenticate(pin: String)
+    // Transport.
+    case requestState
+    case togglePlayPause
+    case play
+    case pause
+    case next
+    case previous
+    case seek(time: TimeInterval)
+    case playIndex(index: Int)
+    case stop
+    /// Give up on a track that is still loading (e.g. the music server can't be reached),
+    /// keeping the queue and the selected track.
+    case cancelLoading
+    /// The remote opened its Now Playing screen: bring the player's Now Playing screen up too.
+    case showNowPlaying
+    /// Find folders and files by name across every source; answered with `searchResults`.
+    case search(query: String)
+    /// Ask for small covers of these files (list rows); answered with `thumbnails`.
+    case requestThumbnails(tracks: [FWRemoteQueueTrack])
+    /// Toggle shuffle on/off.
+    case toggleShuffle
+    /// Cycle repeat: off → all → one → off.
+    case cycleRepeat
+    /// Set the output volume, 0.0…1.0.
+    case setVolume(volume: Double)
+    // Library browsing & queue construction.
+    case requestLibrary
+    case browse(sourceID: String, path: String)
+    /// Replace the queue with `tracks` and start playing at `startAt`.
+    case setQueue(tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil)
+    /// Append `tracks` to the end of the current queue.
+    case enqueue(tracks: [FWRemoteQueueTrack])
+    /// Insert `tracks` right after the current track so they play next.
+    case playNext(tracks: [FWRemoteQueueTrack])
+    /// Remove tracks at the given zero-based indices from the current queue.
+    case removeFromQueue(at: [Int])
+    /// Remove every track from the queue.
+    case clearQueue
+    /// Move the tracks at `from` (zero-based) to before index `to`.
+    case moveQueue(from: [Int], to: Int)
+    /// Play every audio file under a folder, optionally including subfolders.
+    /// placement: nil 은 예전처럼 교체, "now"(맨 앞·듣던 곡은 뒤로) / "next"(지금 곡 다음) / "later"(맨 뒤). 대기열은 지우지 않는다.
+    case playFolder(sourceID: String, path: String, recursive: Bool, placement: String? = nil)
+    /// Create a new playlist named `name` (empty names become "New Playlist"),
+    /// optionally seeded with `tracks`.
+    case createPlaylist(name: String, tracks: [FWRemoteQueueTrack])
+    /// Rename a playlist (the built-in Favorites playlist is left alone).
+    case renamePlaylist(playlistID: String, name: String)
+    /// Delete a playlist (the built-in Favorites playlist can't be deleted).
+    case deletePlaylist(playlistID: String)
+    /// Remove every track from a playlist (the playlist itself stays).
+    case clearPlaylist(playlistID: String)
+    /// Append `tracks` to the playlist with the given id.
+    case addToPlaylist(playlistID: String, tracks: [FWRemoteQueueTrack])
+    /// Move the playlist entries at `from` (zero-based) to before index `to`.
+    case movePlaylistEntry(playlistID: String, from: [Int], to: Int)
+    /// Remove the playlist entries at the given zero-based indices.
+    case removePlaylistEntry(playlistID: String, at: [Int])
+    /// Toggle a track's membership in the built-in Favorites playlist.
+    case toggleFavorite(track: FWRemoteQueueTrack)
+    /// Replace the "play next, after the current queue" list. When the playing engine's queue finishes,
+    /// the first run starts on its engine (files or Apple Music), then the next run, and so on. Empty clears it.
+    case setChain(runs: [FWRemoteChainRun])
+    // 아이패드가 '이어서 재생 예정' 목록을 소유한다(리모컨은 보여 주고 편집 명령만 보낸다). 바뀔 때마다 `FWRemoteMessage.chain` 으로 방송된다.
+    // placement: "next"(지금 곡 바로 다음) / "later"(맨 뒤)
+    case chainAdd(items: [FWRemoteChainItem], placement: String)
+    /// 지금 재생: 맨 앞에 넣고, 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 민다
+    case chainPlayNow(items: [FWRemoteChainItem])
+    case chainRemove(ids: [String])
+    case chainMove(id: String, toIndex: Int)
+    case chainClear
+    case chainPlay(id: String, fromHere: Bool)
+}
+
+/// 아이패드가 소유한 예약 목록의 한 항목: `file` / `music` 중 하나만 있다. id 는 아이패드가 정한다.
+struct FWRemoteChainItem: Codable, Hashable, Identifiable {
+    var id: String = ""
+    var file: FWRemoteQueueTrack? = nil
+    var music: FWRemoteChainMusic? = nil
+}
+
+/// One Apple Music song inside a chain run.
+struct FWRemoteChainMusic: Codable, Hashable {
+    var id: String
+    var title: String
+    var artist: String? = nil
+    var storeID: String? = nil
+}
+
+/// A run of consecutive songs for one engine: exactly one of `files` / `music` is set.
+struct FWRemoteChainRun: Codable, Hashable {
+    var files: [FWRemoteQueueTrack]? = nil
+    var music: [FWRemoteChainMusic]? = nil
+}
+
+/// Album artwork for one track, sent player → remote (separately from the
+/// frequent state push so the image isn't re-sent on every update). The JPEG is
+/// Base64-encoded and downscaled.
+struct FWRemoteArtwork: Codable, Hashable {
+    var trackID: String
+    var jpegBase64: String
+}
+
+/// A small cover for one file in a list. `trackID` is `sourceID::path`.
+struct FWRemoteThumbnail: Codable, Hashable {
+    var trackID: String
+    var jpegBase64: String
+}
+
+/// Rich details for the current track (Apple Music Catalog metadata resolved by
+/// the player via MusicKit, plus any lyrics embedded in the file). Sent player →
+/// remote separately from the frequent state push (like artwork) and shown in
+/// the remote's collapsible details section. All fields optional for forward
+/// compatibility.
+struct FWRemoteCatalogInfo: Codable, Hashable {
+    var trackID: String
+    var albumTitle: String?
+    var artistName: String?
+    var genre: String?
+    var year: String?
+    /// Localized release date, pre-formatted by the player.
+    var releaseDate: String?
+    var trackCount: Int?
+    var recordLabel: String?
+    var contentRating: String?
+    var editorialNotes: String?
+    var copyright: String?
+    var lyrics: String?
+    /// Where the metadata came from: "Apple Music", "iTunes", or "file tags".
+    var source: String?
+    /// The lyrics line by line with start times, when known, so the remote can follow
+    /// playback. Optional: older players don't send it and older remotes ignore it.
+    var syncedLyrics: [FWRemoteLyricLine]?
+}
+
+/// One line of time-synced lyrics: `text` starts `time` seconds into the track.
+struct FWRemoteLyricLine: Codable, Hashable {
+    var time: TimeInterval
+    var text: String
+}
+
+extension Array where Element == FWRemoteLyricLine {
+    /// The line being sung at `time`: the last one starting at or before it.
+    func lineIndex(at time: TimeInterval) -> Int? {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if self[mid].time <= time { low = mid + 1 } else { high = mid }
+        }
+        return low == 0 ? nil : low - 1
+    }
+}
+
+/// The envelope exchanged over the wire. Commands flow remote → player; state,
+/// library, folder listings, and artwork flow player → remote.
+enum FWRemoteMessage: Codable {
+    case command(FWRemoteCommand)
+    case pairingRequired(FWPairingRequired)
+    case authResult(FWAuthResult)
+    case state(FWPlaybackState)
+    case library(FWRemoteLibrary)
+    case listing(FWRemoteListing)
+    case artwork(FWRemoteArtwork)
+    case catalogInfo(FWRemoteCatalogInfo)
+    case searchResults(FWRemoteSearchResults)
+    case thumbnails([FWRemoteThumbnail])
+    /// 아이패드가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
+    case chain([FWRemoteChainItem])
+}

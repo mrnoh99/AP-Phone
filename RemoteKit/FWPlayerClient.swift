@@ -1,0 +1,747 @@
+import Foundation
+import Network
+import Combine
+import Security
+
+// 아이패드의 FWPlayer(외장하드·파일 재생 앱)를 찾아 연결하고 조종한다.
+// FWPlayerRemote 의 RemoteBrowser · RemoteSession · PairedPINStore 를 PhoneToPad 용으로 하나로 합친 것:
+// 같은 와이파이의 `_allplayer._tcp` 를 찾고, PIN 으로 인증하고(한 번 맞으면 키체인에 저장), 상태를 받고, 명령을 보낸다.
+// 화면(재생 화면·미니 플레이어)은 PhoneToPad 의 것을 그대로 쓰므로, 여기서는 연결과 데이터만 다룬다.
+// AppModel 이 MainActor 가 아니라서 이 클래스도 MainActor 로 표시하지 않고, 모든 상태 변경을 메인 스레드에서 한다.
+
+struct FWDiscoveredPlayer: Identifiable, Hashable {
+    let name: String
+    let endpoint: NWEndpoint
+    var id: String { name }
+
+    static func == (lhs: FWDiscoveredPlayer, rhs: FWDiscoveredPlayer) -> Bool { lhs.endpoint == rhs.endpoint }
+    func hash(into hasher: inout Hasher) { hasher.combine(endpoint) }
+}
+
+final class FWPlayerClient: ObservableObject {
+    enum Status: Equatable {
+        case idle                 // 찾기를 시작하지 않음(리모컨 역할이 아님)
+        case searching            // 같은 와이파이에서 찾는 중
+        case connecting
+        case awaitingPIN
+        case authenticating
+        case connected
+        case failed(String)
+
+        var text: String {
+            switch self {
+            case .idle: return "사용 안 함"
+            case .searching: return "아이패드의 AllPlayer를 찾는 중…"
+            case .connecting: return "AllPlayer에 연결 중…"
+            case .awaitingPIN: return "PIN 입력이 필요합니다"
+            case .authenticating: return "PIN 확인 중…"
+            case .connected: return "연결됨"
+            case .failed(let why): return "연결 실패 — \(why)"
+            }
+        }
+    }
+
+    @Published private(set) var status: Status = .idle
+    @Published private(set) var players: [FWDiscoveredPlayer] = []
+    @Published private(set) var playerName: String?
+    @Published private(set) var needsPINEntry = false
+    @Published private(set) var authError: String?
+    @Published private(set) var state: FWPlaybackState?
+    /// 아이패드가 소유한 '이어서 재생 예정' 목록(아이패드가 보낸 것을 그대로 보여 준다)
+    @Published private(set) var chain: [FWRemoteChainItem] = []
+    /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
+    var onPlayerError: ((String) -> Void)?
+    @Published private(set) var library: FWRemoteLibrary?
+    @Published private(set) var listings: [String: FWRemoteListing] = [:]
+    /// 마지막 이름 검색 결과(외장하드 곡·폴더)
+    @Published private(set) var searchResults: FWRemoteSearchResults?
+    /// 목록 행용 작은 커버(`sourceID::path` → JPEG). 아이패드의 AllPlayer 가 읽을 수 있는 로컬 파일만 온다.
+    @Published private(set) var thumbByTrack: [String: Data] = [:]
+    /// 이미 요청한 곡(응답이 없는 곡을 되풀이해 묻지 않는다) · 모아서 보낼 대기 목록
+    private var thumbRequested: Set<String> = []
+    private var thumbPending: [FWRemoteQueueTrack] = []
+    private var thumbFlushTask: Task<Void, Never>?
+    /// 곡별 앨범아트(JPEG). 플레이어가 상태와 따로 보내 준다.
+    @Published private(set) var artworkByTrack: [String: Data] = [:]
+    @Published private(set) var catalogByTrack: [String: FWRemoteCatalogInfo] = [:]
+    /// 방금 누른 즐겨찾기(소스+경로 → 켬/끔). FWPlayer 가 목록을 새로 보내 주면 그 값으로 대신한다.
+    @Published private(set) var favoriteOverrides: [String: Bool] = [:]
+
+    /// 같은 기기의 FWPlayer 를 지켜보기만 할 때(아이패드 PhoneToPad): 이 이름의 플레이어에만 연결하고,
+    /// 저장된 PIN 이 없으면 `autoPIN`(FWPlayer 의 고정 PIN)으로 곧바로 인증한다. 리모컨 역할에서는 쓰지 않는다.
+    var monitorPlayerName: String?
+    var autoPIN: String?
+
+    var isConnected: Bool { status == .connected }
+    var isPlaying: Bool { state?.isPlaying ?? false }
+
+    /// 마지막으로 연결한 플레이어 이름(여럿이 보일 때 우선 연결)
+    private static let lastPlayerKey = "fwplayer.lastPlayer"
+
+    private var browser: NWBrowser?
+    private let browserQueue = DispatchQueue(label: "phonetopad.fwbrowser")
+    private var endpoint: NWEndpoint?
+    private var link: FWLink?
+    private var pendingPIN: String?
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectDelay: TimeInterval = 1
+    private var staleMonitorTask: Task<Void, Never>?
+    private var connectWatchdogTask: Task<Void, Never>?
+    private var lastMessageDate = Date()
+    private var isBackgrounded = false
+    /// 화면이 안 보이는 동안 true — 화면용 상태 갱신을 줄인다(ContentView 가 설정).
+    var isBackgroundUI = false
+    private var started = false
+    /// 연결하려는 플레이어의 Bonjour 이름(주소가 바뀌어도 같은 플레이어인지 알아보는 기준)
+    private var currentPlayerName: String?
+    /// Bonjour 로 찾은 최신 주소 / 지난번에 연결했던 주소(IPv4). 첫 시도는 지난번 주소로 바로, 안 되면 Bonjour 주소로.
+    private var bonjourEndpoint: NWEndpoint?
+    private var directEndpoint: NWEndpoint?
+    /// 이번 찾기에서 연결을 시도한 횟수(첫 시도만 지난번 주소를 우선)
+    private var attempt = 0
+    private var browserBackoff: TimeInterval = 2
+    private var browserRestartTask: Task<Void, Never>?
+
+    // MARK: - 시작 · 중지
+
+    /// 리모컨 역할이 시작되면 호출: 같은 와이파이에서 FWPlayer 를 찾아 자동 연결한다.
+    func start() {
+        guard !started else { return }
+        started = true
+        status = .searching
+        attempt = 0
+        startBrowser()
+        // 지난번에 연결했던 주소가 있으면 찾기를 기다리지 않고 곧바로 붙어 본다 — Bonjour 이름 찾기와 주소 확인에 걸리는 시간을 건너뛴다.
+        if endpoint == nil, let direct = Self.cachedDirectEndpoint() {
+            directEndpoint = direct.endpoint
+            endpoint = direct.endpoint
+            currentPlayerName = direct.name
+            playerName = direct.name
+            AppLog.shared.add("AllPlayer", "지난번 주소로 바로 연결 시도 — \(direct.host)")
+            connect()
+        }
+    }
+
+    /// Bonjour 찾기. 실패하면(예: DNS-SD 가 일시적으로 NoMemory 를 돌려줌) 멈추지 않고 잠시 뒤 다시 시작한다.
+    private func startBrowser() {
+        guard started, browser == nil else { return }
+        let params = NWParameters()
+        // 원래 FWPlayerRemote 와 같게 P2P(AWDL) 경로도 찾는다: Mac 의 AllPlayer 처럼 네트워크가 다른 기기도 찾아야 한다.
+        // 같은 공유기에서는 지난번 IPv4 주소로 먼저 붙으므로(connect) 느려지지 않는다. 연결 자체의 매개변수는 그대로다.
+        params.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjour(type: fwRemoteServiceType, domain: nil), using: params)
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            let found = results.compactMap { r -> FWDiscoveredPlayer? in
+                guard case let .service(name, _, _, _) = r.endpoint else { return nil }
+                return FWDiscoveredPlayer(name: name, endpoint: r.endpoint)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            DispatchQueue.main.async { self?.playersFound(found) }
+        }
+        browser.stateUpdateHandler = { [weak self] state in
+            DispatchQueue.main.async { self?.browserStateChanged(state) }
+        }
+        browser.start(queue: browserQueue)
+        self.browser = browser
+        AppLog.shared.add("AllPlayer", "AllPlayer 찾기 시작")
+    }
+
+    private func browserStateChanged(_ state: NWBrowser.State) {
+        switch state {
+        case .ready:
+            browserBackoff = 2
+            AppLog.shared.add("AllPlayer", "찾기 준비됨")
+        case .waiting(let error):
+            AppLog.shared.add("AllPlayer", "찾기 대기 — \(error) (로컬 네트워크 권한을 확인하세요)")
+        case .failed(let error):
+            AppLog.shared.add("AllPlayer", "찾기 실패 — \(error) (\(Int(browserBackoff))초 뒤 다시 시작)")
+            browser?.cancel()
+            browser = nil
+            scheduleBrowserRestart()
+        default:
+            break
+        }
+    }
+
+    private func scheduleBrowserRestart() {
+        guard started, browserRestartTask == nil else { return }
+        let delay = browserBackoff
+        browserBackoff = min(browserBackoff * 2, 10)
+        browserRestartTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            await MainActor.run {
+                guard let self, !Task.isCancelled else { return }
+                self.browserRestartTask = nil
+                self.startBrowser()
+            }
+        }
+    }
+
+    /// 역할을 바꾸거나 앱을 끝낼 때: 찾기와 연결을 모두 멈춘다(저장한 PIN 과 지난번 주소는 남긴다).
+    func stop() {
+        started = false
+        browser?.cancel()
+        browser = nil
+        browserRestartTask?.cancel()
+        browserRestartTask = nil
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        teardown()
+        players = []
+        endpoint = nil
+        bonjourEndpoint = nil
+        directEndpoint = nil
+        currentPlayerName = nil
+        resetCachedData()
+        status = .idle
+        needsPINEntry = false
+    }
+
+    /// 찾기를 처음부터 다시(연결이 안 될 때 수동으로). 막 취소한 직후 곧바로 새로 만들면 DNS-SD 가 실패할 수 있어 잠깐 쉰다.
+    func rescan() {
+        guard started else { start(); return }
+        AppLog.shared.add("AllPlayer", "다시 찾기")
+        browser?.cancel()
+        browser = nil
+        browserRestartTask?.cancel()
+        browserRestartTask = nil
+        browserBackoff = 2
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        teardown()
+        resetCachedData()
+        endpoint = nil
+        bonjourEndpoint = nil
+        directEndpoint = nil
+        currentPlayerName = nil
+        players = []
+        attempt = 0
+        status = .searching
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.startBrowser() }
+    }
+
+    // MARK: - 찾은 플레이어
+
+    private func playersFound(_ found: [FWDiscoveredPlayer]) {
+        players = found
+        guard started else { return }
+        // 이미 연결하려는 플레이어가 보이면 연결을 다시 만들지 않는다(같은 서비스가 주소만 조금 달리 올 수 있음).
+        // 최신 Bonjour 주소만 기억해 두고, 지난번 주소로 시도하다 안 되면 다음 시도에서 이것을 쓴다.
+        if let name = currentPlayerName, let match = found.first(where: { $0.name == name }) {
+            bonjourEndpoint = match.endpoint
+            if endpoint == nil {
+                endpoint = match.endpoint
+                connect()
+            }
+            return
+        }
+        // 연결할 플레이어: 마지막에 쓴 것, 없으면 하나뿐일 때 그것
+        if let mine = monitorPlayerName {
+            // 지켜보기 전용: 이 기기의 FWPlayer 만(다른 기기의 FWPlayer 에는 붙지 않는다)
+            if let choice = found.first(where: { $0.name == mine }) ?? found.first(where: { $0.name.hasPrefix(mine) }) { connect(to: choice) }
+            return
+        }
+        let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
+        let choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
+        if let choice { connect(to: choice) }
+    }
+
+    /// 지정한 플레이어에 연결한다(여럿이 보일 때 사용자가 고른 경우 포함).
+    func connect(to player: FWDiscoveredPlayer) {
+        UserDefaults.standard.set(player.name, forKey: Self.lastPlayerKey)
+        playerName = player.name
+        currentPlayerName = player.name
+        bonjourEndpoint = player.endpoint
+        endpoint = player.endpoint
+        attempt = 0
+        reconnectDelay = 1
+        connect()
+    }
+
+    // MARK: - 지난번 주소(빠른 연결)
+
+    private static let cacheHostKey = "fwplayer.lastHost"
+    private static let cachePortKey = "fwplayer.lastPort"
+    private static let cacheNameKey = "fwplayer.lastName"
+
+    private static func cachedDirectEndpoint() -> (endpoint: NWEndpoint, host: String, name: String)? {
+        let d = UserDefaults.standard
+        guard let host = d.string(forKey: cacheHostKey), !host.isEmpty,
+              let name = d.string(forKey: cacheNameKey),
+              let port = NWEndpoint.Port(rawValue: UInt16(truncatingIfNeeded: d.integer(forKey: cachePortKey))),
+              port.rawValue != 0 else { return nil }
+        return (.hostPort(host: NWEndpoint.Host(host), port: port), host, name)
+    }
+
+    /// 연결이 붙으면 그 주소(IPv4 만)를 기억해 다음에 바로 쓴다. IP 가 바뀌어 안 붙으면 Bonjour 주소로 넘어가고 새 주소로 덮어쓴다.
+    private func rememberAddress(of link: FWLink) {
+        guard let remote = link.remoteEndpoint, case let .hostPort(host, port) = remote, case let .ipv4(address) = host else { return }
+        let text = address.debugDescription
+        let ip = text.components(separatedBy: "%").first ?? text
+        let d = UserDefaults.standard
+        d.set(ip, forKey: Self.cacheHostKey)
+        d.set(Int(port.rawValue), forKey: Self.cachePortKey)
+        if let name = currentPlayerName { d.set(name, forKey: Self.cacheNameKey) }
+    }
+
+    // MARK: - 연결
+
+    private static var tcpParameters: NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.enableKeepalive = true
+        tcp.keepaliveIdle = 4
+        tcp.keepaliveInterval = 2
+        tcp.keepaliveCount = 3
+        let params = NWParameters(tls: nil, tcp: tcp)
+        params.includePeerToPeer = false   // 같은 공유기 경로만(AWDL 을 타지 않는다)
+        return params
+    }
+
+    private func connect() {
+        guard started else { return }
+        // 첫 시도는 지난번 주소(있으면)로 바로, 그다음부터는 Bonjour 로 찾은 최신 주소를 우선한다
+        if attempt > 0, let fresh = bonjourEndpoint { endpoint = fresh }
+        guard let endpoint else { return }
+        attempt += 1
+        teardown()
+        resetCachedData()
+        status = .connecting
+        authError = nil
+        needsPINEntry = false
+        AppLog.shared.add("AllPlayer", "연결 중 — \(playerName ?? "")")
+        let connection = NWConnection(to: endpoint, using: Self.tcpParameters)
+        let link = FWLink(connection: connection)
+        link.onStateChange = { [weak self, weak link] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                AppLog.shared.add("AllPlayer", "TCP 연결됨 — 인사 대기")
+                if let link { self.rememberAddress(of: link) }
+                self.attempt = 0
+                self.reconnectTask?.cancel()
+                self.reconnectTask = nil
+                self.connectWatchdogTask?.cancel()
+                self.connectWatchdogTask = nil
+                self.reconnectDelay = 1
+            case .waiting(let error):
+                // 백그라운드에서 돌아온 직후 같은 때: 실패로 끝내지 않고 다시 시도한다
+                AppLog.shared.add("AllPlayer", "연결 대기 — \(error)")
+                self.status = .connecting
+                self.scheduleReconnect()
+            case .failed(let error):
+                AppLog.shared.add("AllPlayer", "연결 끊김 — \(error)")
+                self.teardown()
+                self.status = .connecting
+                self.scheduleReconnect()
+            case .cancelled:
+                if self.status != .idle { self.status = .connecting }
+                self.reconnectIfNeeded()
+            default:
+                break
+            }
+        }
+        link.onMessage = { [weak self] message in self?.handle(message) }
+        self.link = link
+        lastMessageDate = Date()
+        link.start()
+        startStaleMonitor()
+        startConnectWatchdog()
+    }
+
+    /// 4초 안에 응답이 없으면(도달할 수 없는 주소로 멈춘 경우 등) 새로 시도한다
+    private func startConnectWatchdog() {
+        connectWatchdogTask?.cancel()
+        connectWatchdogTask = Task { [weak self] in
+            // 취소되면(새 연결이 옛 감시를 걷어 낼 때) 깨어나자마자 끝낸다. 무시하면 곧바로 다시 연결하는 루프가 된다
+            // 아이패드가 곡을 불러오느라 바쁠 때는 인사가 4초보다 늦을 수 있다. 4초마다 계속 끊고 다시 붙으면 영영 못 붙으므로
+            // 시도할수록 기다리는 시간을 늘린다(4→6→8…최대 14초).
+            let wait = min(4 + 2 * max((self?.attempt ?? 1) - 1, 0), 14)
+            do { try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000) } catch { return }
+            await MainActor.run {
+                guard let self, !Task.isCancelled, self.status == .connecting, !self.isBackgrounded else { return }
+                AppLog.shared.add("AllPlayer", "4초 안에 응답이 없어 다시 연결(아이패드에서 AllPlayer 가 앞에 있는지 확인)")
+                self.reconnect()
+            }
+        }
+    }
+
+    /// 플레이어는 2초마다 상태를 보내므로 10초 넘게 아무것도 안 오면 죽은 연결이다 — 다시 연결한다(곡을 불러오는 동안 잠깐 늦어질 수 있어 5초에서 늘림)
+    private func startStaleMonitor() {
+        staleMonitorTask?.cancel()
+        staleMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+                let stale: Bool = await MainActor.run {
+                    guard let self, self.status == .connected, !self.isBackgrounded else { return false }
+                    return Date().timeIntervalSince(self.lastMessageDate) > 10
+                }
+                if stale {
+                    await MainActor.run { self?.reconnect() }
+                    return
+                }
+            }
+        }
+    }
+
+    /// AllPlayer 가 재생 오류를 알려 오면 로그와 토스트로 보여 준다. 재생·불러오는 중 전환도 로그에 남겨 "재생이 안 된다" 때 단서가 되게 한다.
+    private func logPlayerChanges(old: FWPlaybackState?, new: FWPlaybackState) {
+        if new.errorMessage != old?.errorMessage, let message = new.errorMessage, !message.isEmpty {
+            AppLog.shared.add("AllPlayer", "재생 오류 — \(message)")
+            onPlayerError?(message)
+        }
+        if old == nil || new.isPlaying != old?.isPlaying || new.isLoading != old?.isLoading {
+            AppLog.shared.add("AllPlayer", "상태 — \(new.isLoading ? "불러오는 중" : (new.isPlaying ? "재생 중" : "멈춤"))")
+        }
+    }
+
+    func reconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectDelay = 1
+        connect()
+    }
+
+    private func scheduleReconnect() {
+        guard started, !isBackgrounded, reconnectTask == nil else { return }
+        let delay = reconnectDelay
+        reconnectDelay = min(reconnectDelay * 2, 8)
+        reconnectTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
+            await MainActor.run {
+                guard let self, !Task.isCancelled else { return }
+                self.reconnectTask = nil
+                guard !self.isBackgrounded, self.status != .connected else { return }
+                self.connect()
+            }
+        }
+    }
+
+    private func reconnectIfNeeded() {
+        guard started, !isBackgrounded, link == nil else { return }
+        scheduleReconnect()
+    }
+
+    /// 앱이 다시 앞으로 오면: 백그라운드에서 소켓이 끊겼을 수 있으니 새로 연결한다
+    func appDidBecomeActive() {
+        isBackgrounded = false
+        guard started else { return }
+        // 오래 뒤에 돌아오면 Bonjour 찾기가 죽어 있을 수 있어, 찾은 플레이어가 없을 때는 찾기를 새로 시작한다
+        if players.isEmpty, browser != nil { rescan(); return }
+        if endpoint != nil { reconnect() }
+    }
+
+    /// 백그라운드에서 앱이 살아 있는 동안(무음 오디오 유지) 주기적으로 부른다: 연결이 안 된 채로 찾기만 하고 있으면 다시 시도한다.
+    /// 포그라운드로 돌아와야 붙던 문제를 줄이기 위한 것이다. 연결 중·PIN 입력 중에는 건드리지 않는다.
+    func healIfDisconnected() {
+        guard started, !isBackgrounded else { return }
+        switch status {
+        case .searching, .failed:
+            AppLog.shared.add("AllPlayer", "연결이 안 되어 있어 다시 시도")
+            if endpoint != nil { reconnect() } else { rescan() }
+        default:
+            break
+        }
+    }
+
+    /// 앱이 뒤로 가면: 반쯤 죽은 연결을 두지 않도록 깨끗이 끊는다(마지막 상태는 화면에 남는다)
+    func appDidEnterBackground() {
+        isBackgrounded = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        teardown()
+    }
+
+    private func teardown() {
+        staleMonitorTask?.cancel()
+        staleMonitorTask = nil
+        connectWatchdogTask?.cancel()
+        connectWatchdogTask = nil
+        // 옛 연결의 콜백이 새 연결 상태를 덮어쓰지 않도록 먼저 떼어 낸다
+        link?.onStateChange = nil
+        link?.onMessage = nil
+        link?.cancel()
+        link = nil
+    }
+
+    private func resetCachedData() {
+        state = nil
+        chain = []
+        library = nil
+        listings = [:]
+        artworkByTrack = [:]
+        catalogByTrack = [:]
+        favoriteOverrides = [:]
+        thumbByTrack = [:]
+        thumbRequested = []
+        thumbPending = []
+    }
+
+    // MARK: - PIN
+
+    func authenticate(with pin: String) {
+        guard link != nil else { return }
+        authError = nil
+        pendingPIN = pin
+        status = .authenticating
+        send(.authenticate(pin: pin))
+    }
+
+    func forgetPIN() {
+        guard let id = playerName else { return }
+        FWPINStore.remove(for: id)
+    }
+
+    // MARK: - 받은 메시지
+
+    private func handle(_ message: FWRemoteMessage) {
+        lastMessageDate = Date()
+        switch message {
+        case .pairingRequired(let pairing):
+            playerName = pairing.deviceName
+            authError = nil
+            if let id = playerName, let saved = FWPINStore.pin(for: id) {
+                needsPINEntry = false
+                authenticate(with: saved)
+            } else if let auto = autoPIN {
+                needsPINEntry = false
+                authenticate(with: auto)
+            } else {
+                needsPINEntry = true
+                status = .awaitingPIN
+                AppLog.shared.add("AllPlayer", "PIN 입력 필요")
+            }
+        case .authResult(let result):
+            if result.success {
+                if let pin = pendingPIN, let id = playerName {
+                    FWPINStore.save(pin, for: id)
+                }
+                pendingPIN = nil
+                authError = nil
+                needsPINEntry = false
+                status = .connected
+                AppLog.shared.add("AllPlayer", "연결됨 — \(playerName ?? "")")
+                send(.requestLibrary)
+            } else {
+                pendingPIN = nil
+                if let id = playerName { FWPINStore.remove(for: id) }
+                authError = result.message ?? "PIN 이 맞지 않습니다."
+                needsPINEntry = true
+                status = .awaitingPIN
+                AppLog.shared.add("AllPlayer", "PIN 거부 — \(authError ?? "")")
+            }
+        case .state(let s):
+            guard status == .connected || status == .authenticating else { return }
+            // 백그라운드: 재생 위치만 바뀐 상태 갱신은 버린다. 값을 바꾸면 화면이 2초마다 다시 계산돼 CPU 를 쓰고,
+            // iOS 가 백그라운드 CPU 한도 초과로 앱을 종료할 수 있다(AllPlayer 에서 실제로 겪은 문제).
+            if isBackgroundUI, var a = state {
+                var b = s
+                a.currentTime = 0; b.currentTime = 0
+                if a == b { return }
+            }
+            logPlayerChanges(old: state, new: s)
+            state = s
+        case .library(let lib):
+            guard status == .connected else { return }
+            library = lib
+            favoriteOverrides = [:]
+        case .listing(let listing):
+            guard status == .connected else { return }
+            listings[Self.key(listing.sourceID, listing.path)] = listing
+        case .artwork(let art):
+            guard status == .connected, let data = Data(base64Encoded: art.jpegBase64) else { return }
+            if artworkByTrack.count > 16 { artworkByTrack.removeAll() }
+            artworkByTrack[art.trackID] = data
+        case .catalogInfo(let info):
+            guard status == .connected else { return }
+            if catalogByTrack.count > 32 { catalogByTrack.removeAll() }
+            catalogByTrack[info.trackID] = info
+        case .chain(let items):
+            guard status == .connected else { return }
+            chain = items
+        case .thumbnails(let list):
+            guard status == .connected else { return }
+            if thumbByTrack.count > 600 { thumbByTrack.removeAll(); thumbRequested.removeAll() }
+            for t in list { if let d = Data(base64Encoded: t.jpegBase64) { thumbByTrack[t.trackID] = d } }
+        case .searchResults(let r):
+            guard status == .connected else { return }
+            searchResults = r
+        case .command:
+            break
+        }
+    }
+
+    // MARK: - 명령
+
+    func send(_ command: FWRemoteCommand) {
+        guard let link else { return }
+        switch command {
+        case .authenticate:
+            guard status == .awaitingPIN || status == .authenticating else { return }
+        default:
+            guard status == .connected else { return }
+        }
+        link.send(.command(command))
+    }
+
+    func togglePlayPause() { send(.togglePlayPause) }
+    func play() { send(.play) }
+    func pause() { send(.pause) }
+    func next() { send(.next) }
+    func previous() { send(.previous) }
+    func seek(to time: TimeInterval) { send(.seek(time: max(0, time))) }
+    func toggleShuffle() { send(.toggleShuffle) }
+    func cycleRepeat() { send(.cycleRepeat) }
+    func setVolume(_ volume: Double) { send(.setVolume(volume: min(max(0, volume), 1))) }
+    func requestState() { send(.requestState) }
+    func requestLibrary() { send(.requestLibrary) }
+    /// 모든 소스에서 폴더·파일 이름으로 찾는다. 결과는 `searchResults` 로 온다.
+    func search(_ query: String) { send(.search(query: query)) }
+    func clearSearch() { searchResults = nil }
+
+    /// 목록 행에 보이는 곡의 작은 커버를 아직 없으면 요청한다. 행이 나타날 때마다 불리므로
+    /// 잠깐 모았다가 한 번에(최대 30곡) 보낸다.
+    func requestThumbnail(for track: FWRemoteQueueTrack) {
+        let id = Self.thumbID(track)
+        guard isConnected, thumbByTrack[id] == nil, !thumbRequested.contains(id) else { return }
+        thumbRequested.insert(id)
+        thumbPending.append(track)
+        if thumbFlushTask == nil { flushThumbnailsLater() }
+    }
+
+    private func flushThumbnails() {
+        let batch = Array(thumbPending.prefix(30))
+        thumbPending.removeFirst(min(30, thumbPending.count))
+        if !batch.isEmpty { send(.requestThumbnails(tracks: batch)) }
+        if !thumbPending.isEmpty { flushThumbnailsLater() }
+    }
+
+    private func flushThumbnailsLater() {
+        thumbFlushTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            await MainActor.run { self?.thumbFlushTask = nil; self?.flushThumbnails() }
+        }
+    }
+
+    static func thumbID(_ t: FWRemoteQueueTrack) -> String { t.sourceID + "::" + t.path }
+
+    func browse(sourceID: String, path: String) {
+        listings.removeValue(forKey: Self.key(sourceID, path))
+        send(.browse(sourceID: sourceID, path: path))
+    }
+
+    func setQueue(_ tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil) {
+        send(.setQueue(tracks: tracks, startAt: startAt, playlistID: playlistID))
+    }
+    func enqueue(_ tracks: [FWRemoteQueueTrack]) { send(.enqueue(tracks: tracks)) }
+    func playNext(_ tracks: [FWRemoteQueueTrack]) { send(.playNext(tracks: tracks)) }
+    func setChain(_ runs: [FWRemoteChainRun]) { send(.setChain(runs: runs)) }
+    func chainAdd(_ items: [FWRemoteChainItem], placement: String) { send(.chainAdd(items: items, placement: placement)) }
+    func chainPlayNow(_ items: [FWRemoteChainItem]) { send(.chainPlayNow(items: items)) }
+    /// 화면은 먼저 바꾸고(낙관적 갱신) 아이패드에 알린다. 아이패드가 보내는 목록이 곧 정답으로 덮어쓴다.
+    func chainRemove(_ ids: [String]) {
+        let set = Set(ids)
+        chain.removeAll { set.contains($0.id) }
+        send(.chainRemove(ids: ids))
+    }
+    func chainMove(id: String, toIndex: Int) {
+        if let from = chain.firstIndex(where: { $0.id == id }) {
+            let to = min(max(toIndex, 0), chain.count - 1)
+            if to != from { chain.insert(chain.remove(at: from), at: to) }
+        }
+        send(.chainMove(id: id, toIndex: toIndex))
+    }
+    func chainClear() { chain = []; send(.chainClear) }
+    func chainPlay(id: String, fromHere: Bool) { send(.chainPlay(id: id, fromHere: fromHere)) }
+    func playFolder(sourceID: String, path: String, recursive: Bool = true, placement: String? = nil) {
+        send(.playFolder(sourceID: sourceID, path: path, recursive: recursive, placement: placement))
+    }
+    func removeFromQueue(at indices: [Int]) { send(.removeFromQueue(at: indices)) }
+    func moveQueue(from indices: [Int], to destination: Int) { send(.moveQueue(from: indices, to: destination)) }
+    func clearQueue() { send(.clearQueue) }
+    func playIndex(_ index: Int) { send(.playIndex(index: index)) }
+
+    // MARK: - FWPlayer 플레이리스트
+
+    /// 곡을 FWPlayer 의 플레이리스트에 추가한다. 목록을 다시 받아 화면을 맞춘다.
+    func addToPlaylist(_ playlistID: String, tracks: [FWRemoteQueueTrack]) {
+        send(.addToPlaylist(playlistID: playlistID, tracks: tracks))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
+
+    /// 새 플레이리스트를 만들고 곡을 넣는다.
+    func createPlaylist(name: String, tracks: [FWRemoteQueueTrack]) {
+        send(.createPlaylist(name: name, tracks: tracks))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
+
+    // MARK: - 즐겨찾기(FWPlayer 의 Favorites 플레이리스트)
+
+    /// 곡이 FWPlayer 의 즐겨찾기(Favorites 플레이리스트)에 있는지. 방금 바꾼 값이 있으면 그것을 따른다.
+    func isFavorite(_ track: FWRemoteQueueTrack) -> Bool {
+        if let value = favoriteOverrides[Self.key(track.sourceID, track.path)] { return value }
+        guard let favorites = library?.playlists.first(where: { $0.id == fwFavoritesPlaylistID }) else { return false }
+        return favorites.tracks.contains { $0.sourceID == track.sourceID && $0.path == track.path }
+    }
+
+    /// 즐겨찾기 켜고 끄기(FWPlayer 는 Apple Music 과 달리 해제도 된다). 화면은 먼저 바꾸고 목록을 다시 받아 확정한다.
+    func toggleFavorite(_ track: FWRemoteQueueTrack) {
+        favoriteOverrides[Self.key(track.sourceID, track.path)] = !isFavorite(track)
+        send(.toggleFavorite(track: track))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.requestLibrary() }
+    }
+
+    func listing(sourceID: String, path: String) -> FWRemoteListing? {
+        listings[Self.key(sourceID, path)]
+    }
+
+    static func key(_ sourceID: String, _ path: String) -> String { sourceID + "\n" + path }
+
+    /// 플레이어가 알려 준 프로토콜 버전이 이 앱과 다르면 안내문
+    var protocolNote: String? {
+        guard let v = state?.protocolVersion, v != fwRemoteProtocolVersion else { return nil }
+        return v < fwRemoteProtocolVersion
+            ? "AllPlayer 가 예전 버전입니다(프로토콜 \(v), 이 앱은 \(fwRemoteProtocolVersion)). 일부 기능이 동작하지 않을 수 있습니다."
+            : "AllPlayer 가 이 앱보다 새 버전입니다(프로토콜 \(v), 이 앱은 \(fwRemoteProtocolVersion)). AllPlayer 를 갱신해야 할 수 있습니다."
+    }
+
+    /// 지금 재생 중인 곡
+    var currentTrack: FWRemoteTrack? {
+        guard let state, let i = state.currentIndex, state.queue.indices.contains(i) else { return nil }
+        return state.queue[i]
+    }
+}
+
+/// FWPlayer 별로 맞았던 PIN 을 키체인에 저장한다(한 번만 입력하면 되도록).
+enum FWPINStore {
+    private static let service = "com.mrnoh99.phonetopad.fwplayer.pin"
+
+    private static func query(for id: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: id]
+    }
+
+    static func pin(for id: String) -> String? {
+        var q = query(for: id)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ pin: String, for id: String) {
+        guard let data = pin.data(using: .utf8) else { return }
+        let update = [kSecValueData as String: data] as CFDictionary
+        if SecItemUpdate(query(for: id) as CFDictionary, update) == errSecItemNotFound {
+            var add = query(for: id)
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    static func remove(for id: String) {
+        SecItemDelete(query(for: id) as CFDictionary)
+    }
+}

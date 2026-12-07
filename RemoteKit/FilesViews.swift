@@ -1,0 +1,896 @@
+import SwiftUI
+
+// 보관함 > 외장하드(파일): 아이패드의 FWPlayer 가 읽을 수 있는 음악 소스(SMB 공유·외장하드 폴더)를 PhoneToPad 의 보관함 모양으로 탐색하고 재생한다.
+// 목록은 폴더 단위다 — FWPlayer 는 목록에 파일 이름·폴더·크기만 보내므로 앨범/아티스트 정보는 재생을 시작한 곡에 대해서만 나온다.
+
+/// 보관함 안에서 외장하드 화면으로 이동하는 길
+enum FilesRoute: Hashable {
+    case root
+    case folder(sourceID: String, path: String, title: String)
+    case playlist(id: String, title: String)
+}
+
+struct FilesRouteView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let route: FilesRoute
+
+    var body: some View {
+        switch route {
+        case .root:
+            FilesRootScreen(app: app, fw: fw)
+        case .folder(let sourceID, let path, let title):
+            FilesFolderScreen(app: app, fw: fw, sourceID: sourceID, path: path, title: title)
+        case .playlist(let id, let title):
+            FilesPlaylistScreen(app: app, fw: fw, playlistID: id, title: title)
+        }
+    }
+}
+
+// MARK: - 첫 화면: 연결 상태 · 소스 · 플레이리스트
+
+private struct FilesRootScreen: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    @State private var showPIN = false
+    @State private var pin = ""
+
+    private var statusColor: Color {
+        switch fw.status {
+        case .connected: return .green
+        case .failed: return .red
+        case .idle: return .secondary
+        default: return .orange
+        }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 10) {
+                    Circle().fill(statusColor).frame(width: 9, height: 9)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(fw.isConnected ? "AllPlayer 연결됨" : "AllPlayer")
+                            .font(.callout.weight(.semibold))
+                        Text(fw.status.text + (fw.playerName.map { fw.isConnected ? " — \($0)" : "" } ?? ""))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    if fw.status == .awaitingPIN {
+                        Button("PIN 입력") { pin = ""; showPIN = true }
+                            .buttonStyle(.bordered)
+                    } else if !fw.isConnected {
+                        Button("다시 찾기") { fw.rescan() }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                if let note = fw.protocolNote {
+                    Text(note).font(.caption).foregroundStyle(.orange)
+                }
+                // 같은 와이파이에 FWPlayer 가 둘 이상 보이면(예: Mac) 고른다
+                if fw.players.count > 1 {
+                    ForEach(fw.players) { p in
+                        Button { fw.connect(to: p) } label: {
+                            Label(p.name, systemImage: "externaldrive.connected.to.line.below")
+                        }
+                    }
+                }
+            } footer: {
+                if !fw.isConnected {
+                    Text("아이패드에서 AllPlayer 를 켜 두세요. 처음 연결할 때는 AllPlayer 화면에 나온 PIN 을 입력합니다. 같은 와이파이여야 합니다.")
+                }
+            }
+
+            if fw.isConnected {
+                Section("음악 소스") {
+                    if let sources = fw.library?.sources, !sources.isEmpty {
+                        ForEach(sources) { s in
+                            NavigationLink(value: FilesRoute.folder(sourceID: s.id, path: "", title: s.displayName)) {
+                                LibraryRow(title: s.displayName, subtitle: nil, leading: .icon(s.symbolName))
+                            }
+                        }
+                    } else if fw.library == nil {
+                        HStack { ProgressView(); Text("소스를 불러오는 중…").foregroundStyle(.secondary) }
+                    } else {
+                        Text("AllPlayer 에 등록된 음악 소스가 없습니다. 아이패드의 AllPlayer 에서 SMB 공유나 폴더를 추가하세요.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                if let playlists = fw.library?.playlists, !playlists.isEmpty {
+                    Section("AllPlayer 플레이리스트") {
+                        ForEach(playlists) { p in
+                            NavigationLink(value: FilesRoute.playlist(id: p.id, title: p.name)) {
+                                LibraryRow(title: p.name, subtitle: "\(p.tracks.count)곡", leading: .icon("music.note.list"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .bottomClearance()
+        .navigationTitle("외장하드")
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { if fw.isConnected { fw.requestLibrary() } else { fw.rescan() } }
+        .onAppear { if fw.isConnected { fw.requestLibrary() } }
+        .onChange(of: fw.needsPINEntry) { _, needs in if needs { pin = ""; showPIN = true } }
+        .alert("AllPlayer PIN", isPresented: $showPIN) {
+            TextField("PIN", text: $pin).keyboardType(.numberPad)
+            Button("연결") { fw.authenticate(with: pin.trimmingCharacters(in: .whitespaces)) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(fw.authError ?? "아이패드의 AllPlayer 화면에 표시된 PIN 을 입력하세요.")
+        }
+    }
+}
+
+// MARK: - 폴더
+
+private struct FilesFolderScreen: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let sourceID: String
+    let path: String
+    let title: String
+
+    var body: some View {
+        Group {
+            if !fw.isConnected {
+                LibraryPlaceholder(icon: "externaldrive", text: "AllPlayer 와 연결되면 폴더가 보입니다. (\(fw.status.text))")
+            } else if let listing = fw.listing(sourceID: sourceID, path: path) {
+                if let error = listing.error, !error.isEmpty {
+                    LibraryPlaceholder(icon: "exclamationmark.triangle", text: error)
+                } else if listing.items.isEmpty {
+                    LibraryPlaceholder(icon: "folder", text: "비어 있는 폴더입니다.")
+                } else {
+                    list(listing)
+                }
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("불러오는 중…").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle(title.isEmpty ? "폴더" : title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    let direct = fw.listing(sourceID: sourceID, path: path).map { FWMapping.audioTracks(in: $0) } ?? []
+                    let name = title.isEmpty ? "폴더" : title
+                    Button { app.placeFolder(sourceID: sourceID, path: path, directTracks: direct, .now, label: name) } label: {
+                        Label("이 폴더 전체 지금 재생", systemImage: "play.fill")
+                    }
+                    Button { app.placeFolder(sourceID: sourceID, path: path, directTracks: direct, .next, label: name) } label: {
+                        Label("이 폴더 전체 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    Button { app.placeFolder(sourceID: sourceID, path: path, directTracks: direct, .later, label: name) } label: {
+                        Label("이 폴더 전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .disabled(!fw.isConnected)
+            }
+        }
+        // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
+        .task(id: "\(fw.isConnected)|\(path)") {
+            guard fw.isConnected else { return }
+            for attempt in 0..<4 {
+                if fw.listing(sourceID: sourceID, path: path) != nil { return }
+                fw.browse(sourceID: sourceID, path: path)
+                try? await Task.sleep(nanoseconds: UInt64(2 + attempt) * 1_000_000_000)
+            }
+        }
+    }
+
+    private func list(_ listing: FWRemoteListing) -> some View {
+        let tracks = FWMapping.audioTracks(in: listing)
+        return List {
+            ForEach(listing.items) { item in
+                switch item.kind {
+                case .directory:
+                    NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
+                        LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
+                    }
+                case .audio:
+                    FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .bottomClearance()
+        .refreshable { fw.browse(sourceID: sourceID, path: path) }
+    }
+}
+
+// MARK: - PhoneToPad 곡 행과 같은 구성 (☆ · 앨범아트 자리 · 제목/부제 · 길이 · ⋯)
+
+/// 곡 행 맨 앞의 별 — PhoneToPad 의 곡 목록과 같은 모양(좁은 20pt, 켜지면 노란색). FWPlayer 의 Favorites 에 넣고 뺀다.
+struct FileStar: View {
+    @ObservedObject var fw: FWPlayerClient
+    let track: FWRemoteQueueTrack?
+
+    var body: some View {
+        let on = track.map { fw.isFavorite($0) } ?? false
+        Button {
+            guard let track else { return }
+            Haptics.light()
+            fw.toggleFavorite(track)
+        } label: {
+            Image(systemName: on ? "star.fill" : "star")
+                .font(.system(size: 11))
+                .foregroundStyle(on ? Color.yellow : Color.white.opacity(0.28))
+                .frame(width: 20, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(track == nil)
+        .opacity(track == nil && !on ? 0.25 : 1)
+        .accessibilityLabel(on ? "즐겨찾기 해제" : "즐겨찾기에 추가")
+    }
+}
+
+/// 재생 화면 제목 줄의 별(파일 재생 중) — Apple Music 곡의 별 버튼과 같은 모양
+struct FilesNowPlayingStar: View {
+    @ObservedObject var fw: FWPlayerClient
+    let track: FWRemoteQueueTrack
+
+    var body: some View {
+        let on = fw.isFavorite(track)
+        Button {
+            Haptics.light()
+            fw.toggleFavorite(track)
+        } label: {
+            Image(systemName: on ? "star.fill" : "star")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(on ? Color.yellow : Color.white)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.white.opacity(0.18)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on ? "즐겨찾기 해제" : "즐겨찾기에 추가")
+    }
+}
+
+/// 파일 곡 한 행 — PhoneToPad 의 곡 행과 같은 구성: ☆ · 앨범아트 자리 · 제목/부제 · 길이 · ⋯ 메뉴.
+/// 재생 중인 곡은 앨범아트 위에 스피커 배지, 이미 재생한 곡(dim)은 흐리게.
+/// 파일 대기열 행의 순서 이동·제거 동작
+struct FileRowEdit {
+    var moveUp: () -> Void
+    var moveDown: () -> Void
+    var canMoveUp: Bool
+    var canMoveDown: Bool
+    var remove: (() -> Void)?
+}
+
+private struct FileSongRow<MenuItems: View>: View {
+    let app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let track: FWRemoteQueueTrack?
+    let title: String
+    var subtitle: String? = nil
+    var duration: Double? = nil
+    var art: Data? = nil
+    var isCurrent = false
+    var dim = false
+    /// 대기열 행에서만: 위/아래 이동·제거(플레이리스트 항목 뒤에 둔다 — Apple Music 행과 같은 순서)
+    var edit: FileRowEdit? = nil
+    let onTap: () -> Void
+    @ViewBuilder let menu: () -> MenuItems
+
+    @State private var showNewPlaylist = false
+    @State private var newPlaylistName = ""
+
+    /// 재생 중인 곡의 큰 커버, 없으면 아이패드가 보내 준 목록용 작은 커버
+    private var shownArt: Data? {
+        art ?? track.flatMap { fw.thumbByTrack[FWPlayerClient.thumbID($0)] }
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            FileStar(fw: fw, track: track)
+            Button {
+                Haptics.light()
+                onTap()
+            } label: {
+                LibraryRow(title: title, subtitle: subtitle, duration: duration,
+                           leading: shownArt.map { LibraryRow.Leading.art($0) } ?? .icon("music.note"),
+                           highlight: isCurrent ? app.themeAccent : nil, playing: isCurrent)
+                    .opacity(dim ? 0.6 : 1)
+            }
+            .buttonStyle(.plain)
+            Menu {
+                menu()
+                if let track {
+                    addToPlaylistMenu(track)
+                }
+                if let edit {
+                    Divider()
+                    Button(action: edit.moveUp) { Label("위로 이동", systemImage: "arrow.up") }
+                        .disabled(!edit.canMoveUp)
+                    Button(action: edit.moveDown) { Label("아래로 이동", systemImage: "arrow.down") }
+                        .disabled(!edit.canMoveDown)
+                    if let remove = edit.remove {
+                        Divider()
+                        Button(role: .destructive, action: remove) { Label("대기열에서 제거", systemImage: "trash") }
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("\(title) 메뉴")
+            }
+            .buttonStyle(.plain)
+        }
+        .onAppear { if let track { fw.requestThumbnail(for: track) } }
+        .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
+            TextField("이름", text: $newPlaylistName)
+            Button("만들기") {
+                if let track { app.createFilesPlaylist(name: newPlaylistName, tracks: [track]) }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("AllPlayer 에 새 플레이리스트를 만들고 이 곡을 넣습니다.")
+        }
+    }
+
+    /// "플레이리스트에 추가 ▸" — AllPlayer 의 플레이리스트 목록(즐겨찾기 포함)과 "새 플레이리스트…"
+    @ViewBuilder
+    private func addToPlaylistMenu(_ track: FWRemoteQueueTrack) -> some View {
+        Menu {
+            Button {
+                newPlaylistName = ""
+                showNewPlaylist = true
+            } label: {
+                Label("새 플레이리스트…", systemImage: "plus")
+            }
+            let playlists = fw.library?.playlists ?? []
+            if !playlists.isEmpty { Divider() }
+            ForEach(playlists) { playlist in
+                Button(playlist.name) { app.addFilesToPlaylist(playlist, tracks: [track]) }
+            }
+        } label: {
+            Label("플레이리스트에 추가", systemImage: "music.note.list")
+        }
+        .disabled(!fw.isConnected)
+    }
+}
+
+/// 폴더 안의 파일 한 곡 행
+private struct FileTrackRow: View {
+    let app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let sourceID: String
+    let item: FWRemoteFileItem
+    let folderTracks: [FWRemoteQueueTrack]
+
+    private var track: FWRemoteQueueTrack { FWMapping.queueTrack(sourceID: sourceID, item: item) }
+    private var index: Int { folderTracks.firstIndex { $0.path == item.path } ?? 0 }
+    private var isCurrent: Bool {
+        guard let c = fw.currentTrack else { return false }
+        return c.sourceID == sourceID && c.path == item.path
+    }
+
+    var body: some View {
+        FileSongRow(app: app, fw: fw, track: track, title: track.title,
+                    subtitle: item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) },
+                    art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
+                    isCurrent: isCurrent,
+                    onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
+            Button { app.playFilesNow([track]) } label: { Label("지금 재생", systemImage: "play.fill") }
+            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
+            Button { app.queueFiles([track], next: true, label: track.title) } label: {
+                Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button { app.queueFiles([track], next: false, label: track.title) } label: {
+                Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+            }
+        }
+        // 다른 곡 목록과 같은 스와이프: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 대기열에 추가
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { app.queueFiles([track], next: true, label: track.title) } label: {
+                Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            .tint(.blue)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { app.queueFiles([track], next: false, label: track.title) } label: {
+                Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+            }
+            .tint(.orange)
+        }
+    }
+}
+
+// MARK: - FWPlayer 플레이리스트
+
+private struct FilesPlaylistScreen: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let playlistID: String
+    let title: String
+
+    private var playlist: FWRemotePlaylist? { fw.library?.playlists.first { $0.id == playlistID } }
+
+    var body: some View {
+        Group {
+            if let playlist, !playlist.tracks.isEmpty {
+                List {
+                    ForEach(Array(playlist.tracks.enumerated()), id: \.offset) { i, t in
+                        let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
+                        FileSongRow(app: app, fw: fw, track: t, title: t.title,
+                                    art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
+                                    isCurrent: isCurrent,
+                                    onTap: { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) }) {
+                            Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
+                            Button { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) } label: {
+                                Label("여기부터 재생", systemImage: "play.circle")
+                            }
+                            Button { app.queueFiles([t], next: true, label: t.title) } label: {
+                                Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                            }
+                            Button { app.queueFiles([t], next: false, label: t.title) } label: {
+                                Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .bottomClearance()
+            } else {
+                LibraryPlaceholder(icon: "music.note.list", text: "곡이 없거나 AllPlayer 와 연결되어 있지 않습니다.")
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    let tracks = playlist?.tracks ?? []
+                    Button { app.placeFiles(tracks, .now, label: title) } label: {
+                        Label("전체 지금 재생", systemImage: "play.fill")
+                    }
+                    Button { app.placeFiles(tracks, .next, label: title) } label: {
+                        Label("전체 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    Button { app.placeFiles(tracks, .later, label: title) } label: {
+                        Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .disabled(!fw.isConnected || (playlist?.tracks.isEmpty ?? true))
+            }
+        }
+    }
+}
+
+// MARK: - 파일 재생 대기열 (재생 화면의 대기열 버튼) — PhoneToPad 대기열 화면과 같은 구성
+
+/// 끌고 있는 행(대기열 번호)과 세로 이동량
+private struct FilesDragInfo: Equatable {
+    var index: Int
+    var y: CGFloat
+}
+
+private struct FilesRowHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// 외장하드(파일) 재생 중의 대기열 — FWPlayer 의 대기열이다. Apple Music 대기열과 따로 있다.
+/// PhoneToPad 의 대기열 화면과 같은 구성: 위에 반복/셔플/처음부터 재생, 이미 재생한 곡(현재 곡 위, 흐리게), 재생 대기열(현재 곡부터),
+/// 행은 ☆ · 앨범아트 자리 · 제목/아티스트 · 길이 · ⋯ · ≡(끌어서 순서 변경). 편집은 곧바로 반영된다.
+struct FilesQueueView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmClear = false
+    @State private var showSave = false
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @GestureState private var drag: FilesDragInfo?
+    @State private var rowHeight: CGFloat = 56
+
+    private var queue: [FWRemoteTrack] { fw.state?.queue ?? [] }
+    private var hasCurrent: Bool { fw.state?.currentIndex != nil && !queue.isEmpty }
+    /// 현재 곡의 대기열 번호(현재 곡이 없으면 0)
+    private var cur: Int { hasCurrent ? min(max(fw.state?.currentIndex ?? 0, 0), queue.count - 1) : 0 }
+    private var shuffleOn: Bool { fw.state?.isShuffled ?? false }
+    private var repeatMode: Int { fw.state?.repeatMode ?? 0 }   // FWPlayer: 0 끔 / 1 전체 / 2 한 곡
+    private var repeatLabel: String {
+        switch repeatMode { case 1: return "전체 반복"; case 2: return "한 곡 반복"; default: return "반복 안 함" }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                controls
+                if queue.isEmpty && app.pendingChain.isEmpty && app.appQueueHistory.isEmpty {
+                    LibraryPlaceholder(icon: "music.note.list", text: "파일 재생 대기열이 비어 있습니다. 보관함의 외장하드에서 곡을 고르세요.")
+                } else if selecting {
+                    QueueSelectionPanel(sections: selectSections, selected: $selected, tint: app.themeAccent,
+                                        onDelete: deleteSelected,
+                                        onCancel: { selecting = false; selected = [] })
+                } else {
+                    ScrollViewReader { proxy in
+                        List {
+                            if !app.appQueueHistory.isEmpty {
+                                Section {
+                                    ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { _, e in
+                                        Button { app.playEntriesNow([e]) } label: {
+                                            LibraryRow(title: e.title, subtitle: e.artist, leading: .icon("music.note"))
+                                                .opacity(0.55)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                } header: {
+                                    Text("재생한 곡 · Apple Music (\(app.appQueueHistory.count)곡)")
+                                }
+                            }
+                            if hasCurrent, cur > 0 {
+                                Section {
+                                    ForEach(0..<cur, id: \.self) { i in
+                                        playedRow(queue[i], index: i).id("fq-\(i)")
+                                    }
+                                } header: {
+                                    Text("재생한 곡 (\(cur)곡)")
+                                }
+                            }
+                            if !queue.isEmpty {
+                                Section {
+                                    ForEach(cur..<queue.count, id: \.self) { i in
+                                        upcomingRow(queue[i], index: i).id("fq-\(i)")
+                                    }
+                                } header: {
+                                    Text("재생 대기열 (\(queue.count - cur)곡)")
+                                }
+                            }
+                            PendingChainSection(app: app)
+                        }
+                        .listStyle(.plain)
+                        .scrollDisabled(drag != nil || app.queueDragActive)
+                        .onPreferenceChange(FilesRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
+                        .onAppear {
+                            guard hasCurrent, cur > 0 else { return }
+                            DispatchQueue.main.async { proxy.scrollTo("fq-\(cur)", anchor: .top) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("재생 대기열")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !(queue.isEmpty && app.pendingChain.isEmpty) {
+                        Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
+                    }
+                    Button("닫기") { dismiss() }
+                }
+                if !queue.isEmpty {
+                    // Apple Music 대기열 화면과 같은 메뉴: 플레이리스트로 저장 · 모두 지우기
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            Button { showSave = true } label: {
+                                Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
+                            }
+                            Button(role: .destructive) { confirmClear = true } label: {
+                                Label("모두 지우기", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+            }
+            .confirmationDialog("재생한 \(cur)곡과 대기 중인 \(max(queue.count - cur - 1, 0))곡, 이어서 재생 예정 \(app.pendingChain.count)곡을 모두 지울까요? (재생 중인 곡은 남습니다)",
+                                isPresented: $confirmClear, titleVisibility: .visible) {
+                Button("모두 지우기", role: .destructive) {
+                    fw.clearQueue()
+                    app.clearPending()
+                    app.showToast("대기열을 모두 지웠습니다. 지금 곡이 끝나면 재생이 멈춥니다")
+                }
+                Button("취소", role: .cancel) {}
+            }
+            .sheet(isPresented: $showSave) {
+                SaveFilesQueueSheet(fw: fw, tracks: queue, current: cur)
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    // MARK: 여러 곡 선택 삭제
+
+    private var selectSections: [QueueSelectSection] {
+        var out: [QueueSelectSection] = []
+        let played = hasCurrent ? Array(0..<cur) : []
+        if !played.isEmpty {
+            out.append(QueueSelectSection(id: "played", title: "재생한 곡 (\(played.count)곡)",
+                items: played.map { QueueSelectItem(id: "f-\($0)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
+        }
+        // 지금 재생 중인 곡은 고르지 못한다(지우면 재생이 끊긴다)
+        let from = hasCurrent ? cur + 1 : 0
+        if from < queue.count {
+            out.append(QueueSelectSection(id: "upcoming", title: "재생 대기열 (\(queue.count - from)곡)",
+                items: (from..<queue.count).map { QueueSelectItem(id: "f-\($0)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
+        }
+        if let p = app.pendingSelectSection { out.append(p) }
+        return out
+    }
+
+    private func deleteSelected() {
+        let indices = selected.compactMap { $0.hasPrefix("f-") ? Int($0.dropFirst(2)) : nil }
+            .filter { queue.indices.contains($0) && !(hasCurrent && $0 == cur) }.sorted()
+        if !indices.isEmpty { fw.removeFromQueue(at: indices) }
+        let pids = Set(selected.compactMap { $0.hasPrefix("p-") ? String($0.dropFirst(2)) : nil })
+        app.removePending(ids: pids)
+        app.showToast("\(indices.count + pids.count)곡을 대기열에서 뺐습니다")
+        Haptics.success()
+        selected = []
+        selecting = false
+    }
+
+    // MARK: 위쪽 조작(PhoneToPad 대기열 화면과 같은 구성)
+
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                toggle(title: repeatLabel, icon: repeatMode == 2 ? "repeat.1" : "repeat", on: repeatMode != 0) {
+                    Haptics.light(); fw.cycleRepeat()
+                }
+                toggle(title: "셔플", icon: "shuffle", on: shuffleOn) {
+                    Haptics.light(); fw.toggleShuffle()
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10)
+
+            Button {
+                Haptics.light()
+                fw.playIndex(0)
+            } label: {
+                Label("처음부터 재생", systemImage: "play.fill")
+                    .font(.callout.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(app.themeAccent.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+            .disabled(queue.isEmpty)
+        }
+    }
+
+    private func toggle(title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                Text(title).font(.footnote.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background((on ? app.themeAccent.opacity(0.9) : Color.white.opacity(0.08)),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(on ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 행
+
+    private func artwork(for t: FWRemoteTrack, isCurrent: Bool) -> Data? {
+        isCurrent ? fw.artworkByTrack[t.id] : nil
+    }
+
+    /// 이미 재생한 곡: 흐리게. 탭하면 그 곡을 다시 재생한다.
+    private func playedRow(_ t: FWRemoteTrack, index: Int) -> some View {
+        let qt = FWMapping.queueTrack(from: t)
+        return FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album,
+                           duration: t.duration, dim: true,
+                           onTap: { fw.playIndex(index) }) {
+            Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
+            if let qt {
+                Button { app.queueFiles([qt], next: true, label: t.title) } label: {
+                    Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                Button { app.queueFiles([qt], next: false, label: t.title) } label: {
+                    Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+            }
+        }
+    }
+
+    /// 현재 곡 + 남은 곡. 현재 곡은 앨범아트 위에 스피커 배지, ≡ 자리는 비워 ⋯ 위치를 맞춘다.
+    private func upcomingRow(_ t: FWRemoteTrack, index: Int) -> some View {
+        let isCurrent = hasCurrent && index == cur
+        let qt = FWMapping.queueTrack(from: t)
+        let isLast = index == queue.count - 1
+        return HStack(spacing: 0) {
+            FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album,
+                        duration: t.duration, art: artwork(for: t, isCurrent: isCurrent), isCurrent: isCurrent,
+                        edit: FileRowEdit(
+                            moveUp: { fw.moveQueue(from: [index], to: index - 1) },
+                            moveDown: { fw.moveQueue(from: [index], to: index + 2) },
+                            canMoveUp: !isCurrent && index > cur + 1,
+                            canMoveDown: !isCurrent && !isLast,
+                            remove: isCurrent ? nil : { fw.removeFromQueue(at: [index]) }),
+                        onTap: { fw.playIndex(index) }) {
+                Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
+                if let qt {
+                    Button { app.queueFiles([qt], next: true, label: t.title) } label: {
+                        Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    Button { app.queueFiles([qt], next: false, label: t.title) } label: {
+                        Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                }
+            }
+            if !isCurrent {
+                handle(index: index)
+            } else {
+                Color.clear.frame(width: 48, height: 48)
+            }
+        }
+        .background(GeometryReader { g in Color.clear.preference(key: FilesRowHeightKey.self, value: g.size.height) })
+        // 끄는 동안: 끌고 있는 행은 손가락을 따라가고, 놓을 자리에 선을 그린다
+        .offset(y: drag.map { $0.index == index ? $0.y : 0 } ?? 0)
+        .zIndex(drag?.index == index ? 1 : 0)
+        .background(drag?.index == index ? Color.white.opacity(0.10) : Color.clear)
+        .overlay(alignment: dropLineAtTop(index) ? .top : .bottom) {
+            if let d = drag, d.index != index, target(from: d.index, translation: d.y) == index {
+                Rectangle().fill(app.themeAccent).frame(height: 2)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: !isCurrent) {
+            if !isCurrent {
+                Button(role: .destructive) { fw.removeFromQueue(at: [index]) } label: { Label("제거", systemImage: "trash") }
+            }
+        }
+    }
+
+    /// 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 현재 곡 위(이미 들은 곡 쪽)로는 옮기지 않는다.
+    private func handle(index: Int) -> some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.body)
+            .foregroundStyle(drag?.index == index ? app.themeAccent : Color.secondary)
+            .frame(width: 48, height: 48)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($drag) { v, state, _ in
+                        state = FilesDragInfo(index: index, y: v.translation.height)
+                    }
+                    .onEnded { v in
+                        let to = target(from: index, translation: v.translation.height)
+                        guard to != index else { return }
+                        // FWPlayer 의 moveQueue 는 '이 번호 앞으로' 이므로 아래로 갈 때는 한 칸 더한다
+                        fw.moveQueue(from: [index], to: to > index ? to + 1 : to)
+                        Haptics.selection()
+                    }
+            )
+            .accessibilityLabel("순서 이동")
+    }
+
+    /// 끌어 옮긴 거리만큼 행을 건너 도착할 대기열 번호(현재 곡 다음 ~ 맨 끝)
+    private func target(from: Int, translation: CGFloat) -> Int {
+        let steps = Int((translation / max(rowHeight, 40)).rounded())
+        return min(max(from + steps, cur + 1), queue.count - 1)
+    }
+
+    private func dropLineAtTop(_ index: Int) -> Bool {
+        guard let d = drag else { return true }
+        return index <= d.index
+    }
+}
+
+
+// MARK: - 외장하드 이름 검색 (검색 탭)
+
+/// 검색 탭의 "외장하드" 범위: 아이패드 AllPlayer 의 모든 소스에서 폴더·파일 이름으로 찾는다.
+struct FilesSearchView: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    let query: String
+
+    private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Group {
+            if !fw.isConnected {
+                LibraryPlaceholder(icon: "externaldrive", text: "아이패드의 AllPlayer 와 연결되면 외장하드 음악을 찾을 수 있습니다. (\(fw.status.text))")
+            } else if trimmed.isEmpty {
+                LibraryPlaceholder(icon: "magnifyingglass", text: "찾을 곡·폴더 이름을 입력하세요.")
+            } else if let r = fw.searchResults, r.query == trimmed {
+                if r.groups.allSatisfy({ $0.items.isEmpty }) {
+                    LibraryPlaceholder(icon: "magnifyingglass", text: "검색 결과가 없습니다.")
+                } else {
+                    resultList(r)
+                }
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("찾는 중…").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        // 입력이 멈추면 찾는다(타이핑마다 보내지 않는다)
+        .task(id: "\(fw.isConnected)|\(trimmed)") {
+            guard fw.isConnected, !trimmed.isEmpty else { fw.clearSearch(); return }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard !Task.isCancelled else { return }
+            fw.search(trimmed)
+        }
+    }
+
+    private func resultList(_ r: FWRemoteSearchResults) -> some View {
+        List {
+            ForEach(r.groups.filter { !$0.items.isEmpty }) { group in
+                Section(group.sourceName) {
+                    ForEach(group.items) { item in
+                        switch item.kind {
+                        case .directory:
+                            NavigationLink {
+                                FilesRouteView(app: app, fw: fw,
+                                               route: .folder(sourceID: group.sourceID, path: item.path, title: item.name))
+                            } label: {
+                                LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
+                            }
+                        case .audio:
+                            FileTrackRow(app: app, fw: fw, sourceID: group.sourceID, item: item,
+                                         folderTracks: [FWMapping.queueTrack(sourceID: group.sourceID, item: item)])
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .bottomClearance()
+    }
+}
+
+
+/// 파일 대기열(재생 중인 곡부터)을 아이패드 AllPlayer 의 새 플레이리스트로 저장하는 시트
+private struct SaveFilesQueueSheet: View {
+    @ObservedObject var fw: FWPlayerClient
+    let tracks: [FWRemoteTrack]
+    let current: Int
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = PlaylistNaming.defaultName(for: Date())
+    @State private var includePlayed = false
+
+    private var chosen: [FWRemoteTrack] { includePlayed ? tracks : Array(tracks[min(current, tracks.count)...]) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("플레이리스트 이름") { TextField("이름", text: $name) }
+                Section {
+                    Toggle("이미 재생한 곡 포함 (\(current)곡)", isOn: $includePlayed)
+                        .disabled(current == 0)
+                } footer: {
+                    Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 아이패드에 새 플레이리스트로 만들어집니다.")
+                }
+            }
+            .navigationTitle("플레이리스트로 저장")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("저장") {
+                        let q = chosen.compactMap { FWMapping.queueTrack(from: $0) }
+                        fw.createPlaylist(name: name, tracks: q)
+                        dismiss()
+                    }
+                    .disabled(chosen.isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
