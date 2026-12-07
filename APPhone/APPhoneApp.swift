@@ -31,7 +31,8 @@ struct APPhoneApp: App {
                                               playlists: playlists, artwork: artwork),
             appleMusic: AppleMusicHost())
         let reg = registry
-        RemoteKitHooks.manageSources = { AnyView(SourceManagerView().environmentObject(reg)) }
+        let audio = player
+        RemoteKitHooks.manageSources = { AnyView(SettingsView().environmentObject(reg).environmentObject(audio)) }
     }
 
     var body: some Scene {

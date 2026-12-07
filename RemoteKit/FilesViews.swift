@@ -86,7 +86,7 @@ private struct FilesRootScreen: View {
                 if let manage = RemoteKitHooks.manageSources {
                     Section {
                         Button { showManageSources = true } label: {
-                            Label("소스 추가·관리 (외장하드·SMB)", systemImage: "externaldrive.badge.plus")
+                            Label("설정 · 음악 소스 관리 (외장하드·SMB)", systemImage: "externaldrive.badge.plus")
                         }
                     }
                     .sheet(isPresented: $showManageSources, onDismiss: { fw.requestLibrary() }) { manage() }

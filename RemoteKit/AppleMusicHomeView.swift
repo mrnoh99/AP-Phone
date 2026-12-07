@@ -22,6 +22,7 @@ struct AppleMusicHomeView: View {
     @State private var auth = MusicAuthorization.currentStatus
     @State private var searchText = ""
     @State private var showDiag = false
+    @State private var showSettings = false
     @State private var homeSections: [HomeSection] = []
     @State private var searchSections: [HomeSection] = []
     @State private var loading = false
@@ -109,6 +110,7 @@ struct AppleMusicHomeView: View {
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+            .sheet(isPresented: $showSettings) { RemoteKitHooks.manageSources?() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -122,8 +124,11 @@ struct AppleMusicHomeView: View {
                             ForEach(net.netSummaryLines, id: \.self) { Text($0) }
                         }
                         Divider()
+                        if RemoteKitHooks.manageSources != nil {
+                            Button { showSettings = true } label: { Label("설정", systemImage: "gearshape") }
+                        }
                         Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
-                        Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
+                        Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
                     } label: {
                         Image(systemName: net.isConnected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
                             .foregroundStyle(net.isConnected ? .green : .secondary)

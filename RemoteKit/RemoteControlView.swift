@@ -386,7 +386,7 @@ struct RemoteControlView: View {
                 }
             }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
-            Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
+            Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")

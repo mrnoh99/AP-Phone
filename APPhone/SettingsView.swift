@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 이 아이폰에서 읽을 음악 소스(외장하드·Files 앱의 폴더, SMB 공유)를 추가하거나 지운다.
-struct SourceManagerView: View {
+/// 설정: 음악 소스(외장하드·Files 앱의 폴더, SMB 공유) 추가·이름 변경·삭제, 출력 옵션, 앱 정보.
+struct SettingsView: View {
+    @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var registry: SourceRegistry
     @Environment(\.dismiss) private var dismiss
     @State private var showingFolderPicker = false
@@ -15,6 +16,18 @@ struct SourceManagerView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("출력") {
+                    Toggle(isOn: $player.bitPerfectMode) {
+                        Label("비트퍼펙트 모드", systemImage: "waveform")
+                    }
+                    Text("볼륨을 100%로 고정해 DAC 로 신호를 그대로 보냅니다. 리모컨 볼륨 변경은 무시되므로 듣는 크기는 DAC·앰프에서 맞추고, 아이폰 볼륨은 최대로 두세요.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    Toggle(isOn: $player.liveDSD) {
+                        Label("DSD 바로 재생", systemImage: "bolt.fill")
+                    }
+                    Text("DSD 를 전부 변환할 때까지 기다리지 않고 변환하면서 바로 재생합니다. 시작하지 못하면 예전 방식으로 재생합니다.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 Section {
                     Button { showingFolderPicker = true } label: {
                         Label("폴더 추가 (외장하드·파일 앱)", systemImage: "externaldrive.badge.plus")
@@ -53,6 +66,14 @@ struct SourceManagerView: View {
                     .onDelete { offsets in
                         let list = registry.sources
                         for i in offsets { registry.remove(list[i]) }
+                    }
+                }
+                Section("앱 정보") {
+                    HStack {
+                        Text("AP-Phone")
+                        Spacer()
+                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
+                            .foregroundStyle(.secondary)
                     }
                 }
                 if !registry.missingFolders.isEmpty {
@@ -100,7 +121,7 @@ struct SourceManagerView: View {
                 }
                 Button("취소", role: .cancel) { deleting = nil }
             } message: { Text("드라이브의 파일은 지워지지 않고, 이 앱의 등록만 해제됩니다.") }
-            .navigationTitle("음악 소스")
+            .navigationTitle("설정")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
             .sheet(isPresented: $showingFolderPicker) {
