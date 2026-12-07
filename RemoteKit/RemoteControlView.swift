@@ -371,18 +371,18 @@ struct RemoteControlView: View {
                 ForEach(net.netSummaryLines, id: \.self) { Text($0) }
             }
             Divider()
-            Menu {
+            Section {
                 ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-                    Button("\(m)분 뒤") { app.setSleepTimer(minutes: m) }
+                    Button { app.setSleepTimer(minutes: m) } label: { Label("\(m)분 뒤 멈춤", systemImage: "moon.zzz") }
                 }
                 if app.sleepTimerEnd != nil {
-                    Button("끄기", role: .destructive) { app.setSleepTimer(minutes: nil) }
+                    Button(role: .destructive) { app.setSleepTimer(minutes: nil) } label: { Label("슬립 타이머 끄기", systemImage: "moon.zzz.fill") }
                 }
-            } label: {
+            } header: {
                 if let end = app.sleepTimerEnd {
-                    Label("슬립 타이머 (\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분 남음)", systemImage: "moon.zzz.fill")
+                    Text("슬립 타이머 — \(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분 남음")
                 } else {
-                    Label("슬립 타이머", systemImage: "moon.zzz")
+                    Text("슬립 타이머")
                 }
             }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
