@@ -205,21 +205,44 @@ private struct FilesFolderScreen: View {
 
     private func list(_ listing: FWRemoteListing) -> some View {
         let tracks = FWMapping.audioTracks(in: listing)
-        return List {
-            ForEach(listing.items) { item in
-                switch item.kind {
-                case .directory:
-                    NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
-                        LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
+        return ScrollViewReader { proxy in
+            List {
+                ForEach(listing.items) { item in
+                    switch item.kind {
+                    case .directory:
+                        NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
+                            LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
+                        }
+                        .id(item.path)
+                    case .audio:
+                        FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)
+                            .id(item.path)
+                            .listRowBackground(isLocated(item) ? app.themeAccent.opacity(0.25) : nil)
                     }
-                case .audio:
-                    FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)
                 }
             }
+            .listStyle(.plain)
+            .bottomClearance()
+            .refreshable { fw.browse(sourceID: sourceID, path: path) }
+            .onAppear { revealLocated(in: listing, proxy: proxy) }
+            .onChange(of: app.locatedFile) { _, _ in revealLocated(in: listing, proxy: proxy) }
         }
-        .listStyle(.plain)
-        .bottomClearance()
-        .refreshable { fw.browse(sourceID: sourceID, path: path) }
+    }
+
+    private func isLocated(_ item: FWRemoteFileItem) -> Bool {
+        app.locatedFile == AppModel.FileLocation(sourceID: sourceID, path: item.path)
+    }
+
+    /// "파일 위치 보기"로 열렸으면 그 곡으로 스크롤하고, 몇 초 뒤 강조를 끈다.
+    private func revealLocated(in listing: FWRemoteListing, proxy: ScrollViewProxy) {
+        guard let loc = app.locatedFile, loc.sourceID == sourceID,
+              listing.items.contains(where: { $0.path == loc.path }) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            withAnimation { proxy.scrollTo(loc.path, anchor: .center) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            if app.locatedFile == loc { withAnimation { app.locatedFile = nil } }
+        }
     }
 }
 

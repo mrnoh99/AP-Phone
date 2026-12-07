@@ -42,6 +42,7 @@ extension AppModel {
             ? (fw.library?.sources.first { $0.id == sourceID }?.displayName ?? "폴더")
             : (parent as NSString).lastPathComponent
         pendingFolderNav = .folder(sourceID: sourceID, path: parent, title: title)
+        locatedFile = FileLocation(sourceID: sourceID, path: path)
         showNowPlaying = false          // 재생 화면(그 위의 대기열 시트 포함)을 닫는다
         remoteTab = .library
     }

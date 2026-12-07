@@ -175,6 +175,9 @@ final class AppModel: ObservableObject {
     @Published var pendingCurrentAlbumNav = false
     /// 파일(외장하드·SMB) 재생 중인 곡의 "폴더로 이동" 요청 — 보관함 화면이 이 값을 보고 그 폴더를 연다.
     @Published var pendingFolderNav: FilesRoute?
+    /// "파일 위치 보기"로 연 폴더에서 스크롤·강조할 곡(몇 초 뒤 스스로 지워진다)
+    struct FileLocation: Hashable { let sourceID: String; let path: String }
+    @Published var locatedFile: FileLocation?
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
     @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
         guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }
