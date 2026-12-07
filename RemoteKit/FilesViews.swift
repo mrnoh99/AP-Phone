@@ -322,6 +322,7 @@ private struct FileSongRow<MenuItems: View>: View {
             Menu {
                 menu()
                 if let track {
+                    locateButton(track)
                     addToPlaylistMenu(track)
                 }
                 if let edit {
@@ -345,6 +346,13 @@ private struct FileSongRow<MenuItems: View>: View {
             }
             .buttonStyle(.plain)
         }
+        .contextMenu {      // 행을 길게 눌러도 같은 메뉴
+            menu()
+            if let track {
+                locateButton(track)
+                addToPlaylistMenu(track)
+            }
+        }
         .onAppear { if let track { fw.requestThumbnail(for: track) } }
         .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
             TextField("이름", text: $newPlaylistName)
@@ -354,6 +362,13 @@ private struct FileSongRow<MenuItems: View>: View {
             Button("취소", role: .cancel) {}
         } message: {
             Text("AllPlayer 에 새 플레이리스트를 만들고 이 곡을 넣습니다.")
+        }
+    }
+
+    /// "파일 위치 보기" — 그 곡이 들어 있는 폴더를 연다
+    private func locateButton(_ track: FWRemoteQueueTrack) -> some View {
+        Button { app.showFileLocation(sourceID: track.sourceID, path: track.path) } label: {
+            Label("파일 위치 보기", systemImage: "folder")
         }
     }
 

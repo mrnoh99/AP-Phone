@@ -275,6 +275,7 @@ struct MusicLibraryView: View {
         // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
         .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
         .onChange(of: app.pendingCurrentAlbumNav) { _, _ in consumePendingNav() }
+        .onChange(of: app.pendingFolderNav) { _, _ in consumePendingNav() }
         .onAppear {
             consumePendingNav()
             app.requestFavoriteSet()   // 곡 행의 별표 표시용 '좋아하는 음악' 목록
@@ -284,7 +285,7 @@ struct MusicLibraryView: View {
     /// 앨범으로 이동은 '점프'다: 이미 열려 있는 화면 위에 계속 쌓지 않고, 기존 경로를 비운 뒤 앨범 화면 하나만 연다.
     /// (Now Playing → 앨범 → 다시 Now Playing → 앨범 … 을 반복해도 '현재 앨범' 창이 여러 개 생기지 않는다)
     private func consumePendingNav() {
-        guard app.pendingAlbumNav != nil || app.pendingCurrentAlbumNav else { return }
+        guard app.pendingAlbumNav != nil || app.pendingCurrentAlbumNav || app.pendingFolderNav != nil else { return }
         // 이미 앨범 화면 위에 있으면 그 앨범 화면들만 걷어 내고(첫 앨범 이동 전의 화면까지 되돌린 뒤) 새 앨범 하나만 연다.
         // 그래서 뒤로 가기를 누르면 앨범으로 점프하기 전에 보던 화면으로 돌아간다.
         if let depth = firstAlbumDepth, path.count > depth {
@@ -292,7 +293,10 @@ struct MusicLibraryView: View {
         } else {
             firstAlbumDepth = path.count
         }
-        if let ref = app.pendingAlbumNav {
+        if let folder = app.pendingFolderNav {
+            path.append(folder)
+            app.pendingFolderNav = nil
+        } else if let ref = app.pendingAlbumNav {
             path.append(ref)
             app.pendingAlbumNav = nil
         } else {

@@ -173,6 +173,8 @@ final class AppModel: ObservableObject {
     @Published var pendingAlbumNav: LibraryCollectionRef?
     /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
     @Published var pendingCurrentAlbumNav = false
+    /// 파일(외장하드·SMB) 재생 중인 곡의 "폴더로 이동" 요청 — 보관함 화면이 이 값을 보고 그 폴더를 연다.
+    @Published var pendingFolderNav: FilesRoute?
     /// 리모컨: 가장 최근에 연 플레이리스트 (재생 중인 플레이리스트를 못 찾을 때 대신 연다)
     @Published var lastOpenedPlaylist: LibraryCollectionRef? = {
         guard let data = UserDefaults.standard.data(forKey: "lastOpenedPlaylist") else { return nil }

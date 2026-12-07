@@ -29,6 +29,23 @@ extension AppModel {
         remoteTab = .library
     }
 
+    /// 파일 재생 중인 곡이 들어 있는 폴더로 이동 (앨범 대신). 소스·경로를 모르면 아무것도 하지 않는다.
+    func openCurrentFolder() {
+        guard let t = fw.currentTrack, let sid = t.sourceID, let p = t.path else { return }
+        showFileLocation(sourceID: sid, path: p)
+    }
+
+    /// 파일 곡의 위치(그 곡이 들어 있는 폴더)를 보관함의 외장하드(파일) 화면에서 연다.
+    func showFileLocation(sourceID: String, path: String) {
+        let parent = (path as NSString).deletingLastPathComponent
+        let title = parent.isEmpty
+            ? (fw.library?.sources.first { $0.id == sourceID }?.displayName ?? "폴더")
+            : (parent as NSString).lastPathComponent
+        pendingFolderNav = .folder(sourceID: sourceID, path: parent, title: title)
+        showNowPlaying = false          // 재생 화면(그 위의 대기열 시트 포함)을 닫는다
+        remoteTab = .library
+    }
+
     /// 곡 목록의 '현재 곡' 표시에 쓰는 값
     var currentTrackKey: CurrentTrackKey {
         CurrentTrackKey(itemID: nowPlaying?.itemID, storeID: nowPlaying?.storeID, title: nowPlaying?.title)

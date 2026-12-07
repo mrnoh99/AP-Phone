@@ -237,8 +237,11 @@ struct RemoteControlView: View {
                 Divider()
                 Button { showDetail = true } label: { Label("상세 정보", systemImage: "info.circle") }
                 Button { showLyrics = true } label: { Label("가사", systemImage: "quote.bubble") }
-                Button { app.openCurrentAlbum() } label: { Label("앨범으로 이동", systemImage: "square.stack") }
-                    .disabled(app.activeEngine == .files)
+                if app.activeEngine == .files {
+                    Button { app.openCurrentFolder() } label: { Label("폴더로 이동", systemImage: "folder") }
+                } else {
+                    Button { app.openCurrentAlbum() } label: { Label("앨범으로 이동", systemImage: "square.stack") }
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 15, weight: .bold))
@@ -310,18 +313,17 @@ struct RemoteControlView: View {
 
     /// 지금 곡의 앨범으로 이동 (보관함의 앨범 화면)
     private var albumButton: some View {
-        Button { Haptics.light(); app.openCurrentAlbum() } label: {
+        let isFiles = app.activeEngine == .files
+        return Button { Haptics.light(); isFiles ? app.openCurrentFolder() : app.openCurrentAlbum() } label: {
             VStack(spacing: 2) {
-                Image(systemName: "square.stack").font(.system(size: 20))
-                Text("앨범").font(.system(size: 9, weight: .semibold))
+                Image(systemName: isFiles ? "folder" : "square.stack").font(.system(size: 20))
+                Text(isFiles ? "폴더" : "앨범").font(.system(size: 9, weight: .semibold))
             }
         }
         .buttonStyle(.plain)
-        .disabled(app.activeEngine == .files)
-        .opacity(app.activeEngine == .files ? 0.35 : 1)
         .foregroundStyle(.white.opacity(hasTrack ? 0.85 : 0.35))
         .disabled(!hasTrack)
-        .accessibilityLabel("앨범으로 이동")
+        .accessibilityLabel(isFiles ? "폴더로 이동" : "앨범으로 이동")
     }
 
     /// 슬립 타이머: 정해 둔 시간 뒤에 재생을 멈춘다. 켜져 있으면 강조색으로 표시한다.
