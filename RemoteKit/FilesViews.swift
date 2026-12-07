@@ -527,6 +527,26 @@ private struct FilesPlaylistScreen: View {
     @State private var renameText = ""
     @State private var confirmDelete = false
     @State private var confirmClear = false
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+
+    /// 선택해서 지우기에 쓰는 목록(실제 번호가 id — 드라이브 필터가 켜져 있어도 맞는 곡이 지워진다)
+    private var selectSections: [QueueSelectSection] {
+        let all = playlist?.tracks ?? []
+        return [QueueSelectSection(id: "pl", title: "\(title) (\(shownIndices.count)곡)",
+                                   items: shownIndices.map { QueueSelectItem(id: "pl-\($0)", title: all[$0].title, subtitle: nil) })]
+    }
+
+    private func deleteSelected() {
+        let indices = selected.compactMap { $0.hasPrefix("pl-") ? Int($0.dropFirst(3)) : nil }.sorted()
+        guard !indices.isEmpty else { return }
+        fw.send(.removePlaylistEntry(playlistID: playlistID, at: indices))
+        refreshSoon()
+        app.showToast("\(indices.count)곡을 플레이리스트에서 뺐습니다")
+        Haptics.success()
+        selected = []
+        selecting = false
+    }
 
     /// 즐겨찾기처럼 이름 바꾸기·삭제를 못 하는 기본 플레이리스트
     private var isBuiltIn: Bool { playlistID == fwFavoritesPlaylistID }
@@ -585,7 +605,11 @@ private struct FilesPlaylistScreen: View {
 
     var body: some View {
         Group {
-            if let playlist, !playlist.tracks.isEmpty {
+            if let playlist, !playlist.tracks.isEmpty, selecting {
+                QueueSelectionPanel(sections: selectSections, selected: $selected, tint: app.themeAccent,
+                                    onDelete: deleteSelected,
+                                    onCancel: { selecting = false; selected = [] })
+            } else if let playlist, !playlist.tracks.isEmpty {
                 List {
                     ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
                         let real = shownIndices.indices.contains(i) ? shownIndices[i] : i
@@ -658,6 +682,9 @@ private struct FilesPlaylistScreen: View {
                         }
                     }
                     Divider()
+                    Button { selected = []; selecting = true } label: {
+                        Label("선택하여 지우기", systemImage: "checkmark.circle")
+                    }
                     if filterSource == nil {
                         Button {
                             withAnimation { editMode = editMode == .active ? .inactive : .active }
