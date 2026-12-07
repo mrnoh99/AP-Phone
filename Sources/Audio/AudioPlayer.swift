@@ -1580,6 +1580,30 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     /// Makes `backend` the current playback and updates the player state like
     /// `startPlayback` does for a converted file.
+    /// 공유(SMB) 에서 읽던 곡이 중간에 끊기면(와이파이 순간 끊김 등) 멈추기 전에 같은 곡을 그 위치부터 두 번까지 다시 연다.
+    /// 그래도 안 되면 지금까지처럼 이유를 보여 주고 멈춘다.
+    private var streamRetryTrackID: String?
+    private var streamRetryCount = 0
+    private var streamRetryAt = Date.distantPast
+
+    private func handleStreamFailure(_ message: String, track: Track, sourceID: String) {
+        let networked = registry.source(for: sourceID) is ByteStreamingSource
+        if streamRetryTrackID != track.id || Date().timeIntervalSince(streamRetryAt) > 120 {
+            streamRetryTrackID = track.id; streamRetryCount = 0      // 다른 곡이거나 한참 지난 뒤의 끊김은 새로 센다
+        }
+        guard networked, streamRetryCount < 2, currentTrack?.id == track.id,
+              let index = currentIndex, queue.indices.contains(index) else {
+            errorMessage = message
+            return
+        }
+        streamRetryCount += 1
+        streamRetryAt = Date()
+        let position = currentTime
+        DiagnosticsLog.log("stream", "공유 읽기가 끊겨 \(streamRetryCount)번째 재연결 시도 (\(Int(position))초 위치)")
+        pendingResume = (track.id, position)
+        loadAndPlay(index: index)
+    }
+
     private func beginLiveDSD(_ backend: DSDLivePlayback, sourceURL: URL?, track: Track, sourceID: String) {
         // Normally torn down before the load; a start that raced a skip must not leave two playing.
         if let previous = player, previous !== backend {
@@ -1606,7 +1630,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             Task { @MainActor in self?.advanceAfterPlaybackEnded() }
         }
         backend.onFailed = { [weak self] message in
-            Task { @MainActor in self?.errorMessage = message }
+            Task { @MainActor in self?.handleStreamFailure(message, track: track, sourceID: sourceID) }
         }
         backend.volume = Float(effectiveVolume)
         DiagnosticsLog.log("play", "live engine: \(plan.label), output \(plan.outputRate) Hz\(plan.useDoP ? ", DoP" : "")"

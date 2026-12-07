@@ -37,10 +37,8 @@ extension AppModel {
 
     /// 파일 곡의 위치(그 곡이 들어 있는 폴더)를 보관함의 외장하드(파일) 화면에서 연다.
     func showFileLocation(sourceID: String, path: String) {
-        let parent = (path as NSString).deletingLastPathComponent
-        let title = parent.isEmpty
-            ? (fw.library?.sources.first { $0.id == sourceID }?.displayName ?? "폴더")
-            : (parent as NSString).lastPathComponent
+        let (parent, title) = FileLocationLogic.parentFolder(
+            of: path, sourceName: fw.library?.sources.first { $0.id == sourceID }?.displayName)
         pendingFolderNav = .folder(sourceID: sourceID, path: parent, title: title)
         locatedFile = FileLocation(sourceID: sourceID, path: path)
         showNowPlaying = false          // 재생 화면(그 위의 대기열 시트 포함)을 닫는다
