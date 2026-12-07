@@ -394,6 +394,12 @@ final class AudioPlayer: NSObject, ObservableObject {
         case .all: repeatMode = .one
         case .one: repeatMode = .off
         }
+        // 이미 이어 붙여 둔 다음 곡이 새 반복 모드와 맞지 않을 수 있어 다시 정한다.
+        if let backend = player as? DSDLivePlayback, backend.isPCM {
+            backend.clearNext()
+            gaplessNext = nil
+            scheduleGaplessNext()
+        }
         updateNowPlaying()
     }
 
@@ -1721,14 +1727,17 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func scheduleGaplessNext() {
         gaplessTask?.cancel()
         gaplessTask = nil
-        guard streamFLAC, repeatMode != .one,
+        // 한 곡 반복(또는 곡이 하나뿐인 전체 반복)이면 지금 곡을 다시 이어 붙인다.
+        let repeatsSame = repeatMode == .one || (repeatMode == .all && queue.count == 1)
+        guard streamFLAC,
               let backend = player as? DSDLivePlayback, backend.isPCM, backend.wantsNext,
               let current = currentTrack,
-              let index = upcomingIndices().first, queue.indices.contains(index) else { return }
+              let index = repeatsSame ? currentIndex : upcomingIndices().first,
+              queue.indices.contains(index) else { return }
         let track = queue[index]
         let ext = (track.path as NSString).pathExtension.lowercased()
         // (The same song queued twice in a row is a different entry and joins gaplessly like any other.)
-        guard index != currentIndex, StreamedPCM.extensions.contains(ext),
+        guard repeatsSame || index != currentIndex, StreamedPCM.extensions.contains(ext),
               let source = registry.source(for: track.sourceID, path: track.path) else { return }
         // Where the next track's bytes come from: a share's ranged reads, or a file here.
         let streaming = source as? ByteStreamingSource
