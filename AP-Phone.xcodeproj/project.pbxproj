@@ -55,6 +55,7 @@
 		43AA92DB5892CB9321DA5B76 /* DSDLivePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F44C125F84E313AABA1A6A2 /* DSDLivePlayback.swift */; };
 		45C09D008A563E59D6F05D8B /* AppModel+Chain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AE237AB872AF102A7DDE70 /* AppModel+Chain.swift */; };
 		4879BA9B4C001661BBBFBE9F /* LANTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45EE666350E2B1D6C534AACE /* LANTransport.swift */; };
+		48D346AAAF14141F9950B0AB /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C6EC337F62998901FB22134 /* SettingsView.swift */; };
 		4B1BD632BFFBDFDAC69FA312 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = C69C5128EE721DD26F30763B /* Track.swift */; };
 		4B3BC9A8C03F3432271F43C1 /* LibrarySearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3024397495C5740BD0B23550 /* LibrarySearch.swift */; };
 		4EAF78E3C19D3DD58A585CE6 /* AddSMBServerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1248BB7CE029A26619E1A09 /* AddSMBServerView.swift */; };
@@ -86,7 +87,6 @@
 		7BF58905E9B480212638CFDE /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 62746E5B543BDC8115458E7A /* Localizable.xcstrings */; };
 		7C71F3AF4FE2F30592B697EA /* dst_ac.c in Sources */ = {isa = PBXBuildFile; fileRef = A6D51C8834851129BC79552E /* dst_ac.c */; };
 		7D8C0AEB836688C6D2305B5B /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28F959D1EEFE16259DF36FB /* Haptics.swift */; };
-		85F57F1EC1C9C491B388948D /* SourceManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DBDE6154FE279737776BEE /* SourceManagerView.swift */; };
 		87342791D976810089A20D88 /* FWProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0492F1D1628D0C20B5D692 /* FWProtocol.swift */; };
 		87FA1701C71FB98CC3DD9B4C /* PCMDecimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 039BF38B713C0A5A2578F829 /* PCMDecimator.swift */; };
 		882A42A11732FB73EB637CFC /* DiagnosticsLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF94D7C01B8B74F395C1E1E6 /* DiagnosticsLog.swift */; };
@@ -202,6 +202,7 @@
 		3A879210B2B0FD8596BE2BE9 /* unpack_dst.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = unpack_dst.c; sourceTree = "<group>"; };
 		3AAF8E19802291673E170BE0 /* LibraryBrowseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBrowseViews.swift; sourceTree = "<group>"; };
 		3B75CD8A73E8987091D4FAF6 /* PCMFileDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCMFileDecoder.swift; sourceTree = "<group>"; };
+		3C6EC337F62998901FB22134 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		3EB02A0497F186AA68E64951 /* AppleMusicHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicHost.swift; sourceTree = "<group>"; };
 		3FE0C448EAEB88D855FABF47 /* NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = NOTICE.txt; sourceTree = "<group>"; };
 		429FF5F349BFE320F10432CE /* AllPlayer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "AllPlayer-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -232,7 +233,6 @@
 		65B89D6E6FDA77BB2D4B2658 /* RemoteControlView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControlView.swift; sourceTree = "<group>"; };
 		65D9510650D61BA3DCB220F8 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		662D72CEC4763E0A6AAD2C46 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
-		66DBDE6154FE279737776BEE /* SourceManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceManagerView.swift; sourceTree = "<group>"; };
 		672A79630B9C713FA1F312AC /* PlaylistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistStore.swift; sourceTree = "<group>"; };
 		673A9BE52A9740840ED825F9 /* FilesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesViews.swift; sourceTree = "<group>"; };
 		67AB879BB5B570E0BE94FB98 /* ITunesSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ITunesSearch.swift; sourceTree = "<group>"; };
@@ -343,7 +343,7 @@
 			isa = PBXGroup;
 			children = (
 				BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */,
-				66DBDE6154FE279737776BEE /* SourceManagerView.swift */,
+				3C6EC337F62998901FB22134 /* SettingsView.swift */,
 			);
 			path = APPhone;
 			sourceTree = "<group>";
@@ -850,7 +850,7 @@
 				ABCFA7A948DEEC05D7EE443A /* SMBFileSource.swift in Sources */,
 				6B07B18C41D8759B209140E2 /* SMBServerConfig.swift in Sources */,
 				C9CF7521A37332F9CA242D5F /* SMBServerStore.swift in Sources */,
-				85F57F1EC1C9C491B388948D /* SourceManagerView.swift in Sources */,
+				48D346AAAF14141F9950B0AB /* SettingsView.swift in Sources */,
 				A2A0BD1DDE1B4EF3DB14FACA /* SourceRegistry.swift in Sources */,
 				B712CE986F67E4B08430514D /* SystemMediaRemote.swift in Sources */,
 				F5D5A330488204FF157DE6F5 /* TemporaryDownloads.swift in Sources */,
