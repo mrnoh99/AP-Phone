@@ -93,6 +93,7 @@
 		8F971BD805C634F184776A62 /* MacOutputDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 178A925DB163598968CBBBD2 /* MacOutputDevice.swift */; };
 		90561F5B8CF488B0AEBBB017 /* fwdst.c in Sources */ = {isa = PBXBuildFile; fileRef = 5760823981F17B37E062A29F /* fwdst.c */; };
 		95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */; };
+		96890E7D5F6802EC798230BC /* LocalLoopback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */; };
 		98B28601D390081FAC8AFF92 /* PublicAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91AF4181AC3CB47937783610 /* PublicAPI.swift */; };
 		9C53ACB22147CAB0017E7FC0 /* MacNowPlayingRunner.m in Sources */ = {isa = PBXBuildFile; fileRef = 6B8DB0014914D7F56513044E /* MacNowPlayingRunner.m */; };
 		9F1EA37A2EEA7C7413F19E51 /* LibraryBrowseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AAF8E19802291673E170BE0 /* LibraryBrowseViews.swift */; };
@@ -189,6 +190,7 @@
 		2CF8C32FBC2BE120C915B8E8 /* NowPlayingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingBar.swift; sourceTree = "<group>"; };
 		2D0C4AF496508559707F1C2B /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWLink.swift; sourceTree = "<group>"; };
+		2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLoopback.swift; sourceTree = "<group>"; };
 		2F85DC8D0DCB73EC08AD18FC /* AppModel+Placement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Placement.swift"; sourceTree = "<group>"; };
 		2F960A56D582EF480CE794F5 /* LANFrameCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANFrameCodec.swift; sourceTree = "<group>"; };
 		3024397495C5740BD0B23550 /* LibrarySearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySearch.swift; sourceTree = "<group>"; };
@@ -586,6 +588,7 @@
 				52A9260B9A311BA70543CE6E /* LibraryComponents.swift */,
 				0D244C3981BBA44609F9B26E /* LibraryHomeViews.swift */,
 				A9862F5FF235F20E9655F7B5 /* LibraryQueueViews.swift */,
+				2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */,
 				DAF42C8B19FA96C4FD1275EF /* LyricsService.swift */,
 				746E07995B2B2A913FEAF497 /* LyricsView.swift */,
 				2D0C4AF496508559707F1C2B /* Messages.swift */,
@@ -891,6 +894,7 @@
 				6860CDEC9FA0AD7082BE5F12 /* LibraryComponents.swift in Sources */,
 				E51B0321801D1D69DD833A35 /* LibraryHomeViews.swift in Sources */,
 				CEEE4BA2952175923149A66E /* LibraryQueueViews.swift in Sources */,
+				96890E7D5F6802EC798230BC /* LocalLoopback.swift in Sources */,
 				1D1AFA3CCB65BF992B29BD08 /* LyricsService.swift in Sources */,
 				021DD4357C041980E5EE9EC1 /* LyricsView.swift in Sources */,
 				39C1E96B645820BD3745D260 /* Messages.swift in Sources */,
