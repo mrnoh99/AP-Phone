@@ -798,7 +798,7 @@ private struct CurrentAlbumView: View {
     var body: some View {
         Group {
             if !net.isConnected && app.libraryLists[request] == nil {
-                LibraryPlaceholder(icon: "ipad", text: "이 폰의 플레이어 연결을 기다리는 중")
+                LibraryPlaceholder(icon: "iphone", text: "이 폰의 플레이어 연결을 기다리는 중")
             } else if !hasTrack {
                 LibraryPlaceholder(icon: "square.stack", text: "재생 중인 곡이 없습니다.")
             } else {

@@ -40,7 +40,7 @@ struct LibraryLoadState<Content: View>: View {
                     }
                 }
             } else if !net.isConnected {
-                LibraryPlaceholder(icon: "ipad", text: "이 폰의 플레이어 연결을 기다리는 중")
+                LibraryPlaceholder(icon: "iphone", text: "이 폰의 플레이어 연결을 기다리는 중")
             } else {
                 VStack(spacing: 10) {
                     ProgressView()

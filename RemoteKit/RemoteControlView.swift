@@ -377,7 +377,7 @@ struct RemoteControlView: View {
             VStack(spacing: 2) {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")
                     .font(.system(size: 20))
-                Text(linked ? (app.nowPlaying?.output?.rateText ?? (app.activeEngine == .files ? "파일" : "iPad")) : "연결")
+                Text(linked ? (app.nowPlaying?.output?.rateText ?? (app.activeEngine == .files ? "파일" : "iPhone")) : "연결")
                     .font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(linked ? app.themeAccent : .white.opacity(0.55))
