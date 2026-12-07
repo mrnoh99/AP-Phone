@@ -257,11 +257,15 @@ struct MusicLibraryView: View {
         }
     }
 
+    /// 앨범으로 이동은 '점프'다: 이미 열려 있는 화면 위에 계속 쌓지 않고, 기존 경로를 비운 뒤 앨범 화면 하나만 연다.
+    /// (Now Playing → 앨범 → 다시 Now Playing → 앨범 … 을 반복해도 '현재 앨범' 창이 여러 개 생기지 않는다)
     private func consumePendingNav() {
         if let ref = app.pendingAlbumNav {
+            if !path.isEmpty { path.removeLast(path.count) }
             path.append(ref)
             app.pendingAlbumNav = nil
         } else if app.pendingCurrentAlbumNav {
+            if !path.isEmpty { path.removeLast(path.count) }
             path.append(CurrentAlbumRef())
             app.pendingCurrentAlbumNav = false
         }
