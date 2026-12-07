@@ -1623,6 +1623,14 @@ final class AudioPlayer: NSObject, ObservableObject {
         backend.play()
         isPlaying = true
         startTicker()
+        // 이어 듣기: 복원한 곡이면 저장된 위치로 옮긴다(이 장치의 FLAC·WAV·DSD 는 이 경로로 재생된다)
+        if let resume = pendingResume, resume.trackID == track.id {
+            pendingResume = nil
+            if resume.time > 1, resume.time < backend.duration - 2 {
+                seek(to: resume.time)
+                DiagnosticsLog.log("session", "이어 듣기: \(Int(resume.time))초 위치로 이동")
+            }
+        }
         scheduleGaplessNext()
         recordHistory(track)
         playlists.recordPlayed(track)
