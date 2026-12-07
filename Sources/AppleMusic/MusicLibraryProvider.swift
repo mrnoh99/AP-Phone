@@ -61,14 +61,16 @@ final class MusicLibraryProvider {
     /// 리모컨에서 마지막으로 재생한 플레이리스트(현재 플레이리스트 찾기에 우선 사용)
     private var lastPlayedPlaylistID: UInt64?
     /// 이 앱이 시작/조작한 재생 대기열(시스템 큐는 읽을 수 없어 앱이 직접 기록). 변경 시 onQueueChanged.
-    private(set) var managedQueue: [QueueEntry] = [] {
+    private(set) var managedQueue: [QueueEntry] = ManagedQueueStore.load() {
         didSet {
             guard oldValue != managedQueue else { return }
             managedQueueSetAt = Date()
+            let snapshot = managedQueue
+            DispatchQueue.global(qos: .utility).async { ManagedQueueStore.save(snapshot) }
             onQueueChanged?()
         }
     }
-    private var managedQueueSetAt = Date.distantPast
+    private var managedQueueSetAt = Date.distantPast   // 되살린 큐는 '오래된' 것으로 취급 — 지금 곡과 안 맞으면 바로 비운다
 
     /// 이 앱이 관리하는 대기열에서 지금 곡 뒤에 남은 곡이 있는가. 지금 곡을 대기열에서 못 찾으면(순서를 모름) true.
     var hasMoreAfterCurrent: Bool {

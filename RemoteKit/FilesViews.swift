@@ -472,6 +472,25 @@ private struct FilesPlaylistScreen: View {
     let title: String
     /// 드라이브별 보기: nil 이면 전체, 아니면 그 소스(드라이브)의 곡만
     @State private var filterSource: String?
+    @Environment(\.dismiss) private var dismiss
+    @State private var editMode: EditMode = .inactive
+    @State private var showRename = false
+    @State private var renameText = ""
+    @State private var confirmDelete = false
+    @State private var confirmClear = false
+
+    /// 즐겨찾기처럼 이름 바꾸기·삭제를 못 하는 기본 플레이리스트
+    private var isBuiltIn: Bool { playlistID == fwFavoritesPlaylistID }
+    /// 지금 보이는 곡이 플레이리스트 안에서 놓인 실제 번호(드라이브 필터가 켜져 있으면 건너뛴다)
+    private var shownIndices: [Int] {
+        let all = playlist?.tracks ?? []
+        guard let f = filterSource else { return Array(all.indices) }
+        return all.indices.filter { all[$0].sourceID == f }
+    }
+    /// 플레이리스트를 고친 뒤 목록을 다시 받는다(플레이어가 알려 주기 전에 화면을 맞춘다)
+    private func refreshSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { fw.requestLibrary() }
+    }
 
     private var playlist: FWRemotePlaylist? { fw.library?.playlists.first { $0.id == playlistID } }
 
@@ -520,6 +539,7 @@ private struct FilesPlaylistScreen: View {
             if let playlist, !playlist.tracks.isEmpty {
                 List {
                     ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
+                        let real = shownIndices.indices.contains(i) ? shownIndices[i] : i
                         let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
                         let off = unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
@@ -539,10 +559,26 @@ private struct FilesPlaylistScreen: View {
                             Button { app.queueFiles([t], next: false, label: t.title) } label: {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                             }
+                            Divider()
+                            Button(role: .destructive) {
+                                fw.send(.removePlaylistEntry(playlistID: playlistID, at: [real]))
+                                refreshSoon()
+                            } label: { Label("플레이리스트에서 제거", systemImage: "minus.circle") }
                         }
+                    }
+                    .onMove(perform: filterSource == nil ? { from, to in
+                        fw.send(.movePlaylistEntry(playlistID: playlistID, from: Array(from), to: to))
+                        refreshSoon()
+                    } : nil)
+                    .onDelete { offsets in
+                        let reals = offsets.compactMap { shownIndices.indices.contains($0) ? shownIndices[$0] : nil }
+                        guard !reals.isEmpty else { return }
+                        fw.send(.removePlaylistEntry(playlistID: playlistID, at: reals))
+                        refreshSoon()
                     }
                 }
                 .listStyle(.plain)
+                .environment(\.editMode, $editMode)
                 .bottomClearance()
             } else {
                 LibraryPlaceholder(icon: "music.note.list", text: "곡이 없거나 AllPlayer 와 연결되어 있지 않습니다.")
@@ -572,6 +608,21 @@ private struct FilesPlaylistScreen: View {
                             }
                         }
                     }
+                    Divider()
+                    if filterSource == nil {
+                        Button {
+                            withAnimation { editMode = editMode == .active ? .inactive : .active }
+                        } label: {
+                            Label(editMode == .active ? "순서 편집 완료" : "순서 편집", systemImage: "arrow.up.arrow.down")
+                        }
+                    }
+                    if !isBuiltIn {
+                        Button { renameText = title; showRename = true } label: { Label("이름 바꾸기", systemImage: "pencil") }
+                    }
+                    Button(role: .destructive) { confirmClear = true } label: { Label("모든 곡 비우기", systemImage: "trash.slash") }
+                    if !isBuiltIn {
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("플레이리스트 삭제", systemImage: "trash") }
+                    }
                     let offline = offlineIndices
                     if !offline.isEmpty {
                         Divider()
@@ -586,6 +637,32 @@ private struct FilesPlaylistScreen: View {
                 } label: { Image(systemName: "ellipsis.circle") }
                 .disabled(!fw.isConnected || (playlist?.tracks.isEmpty ?? true))
             }
+        }
+        .alert("이름 바꾸기", isPresented: $showRename) {
+            TextField("이름", text: $renameText)
+            Button("바꾸기") {
+                let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                fw.send(.renamePlaylist(playlistID: playlistID, name: name))
+                refreshSoon()
+            }
+            Button("취소", role: .cancel) {}
+        }
+        .confirmationDialog("'\(title)' 의 모든 곡을 비울까요? (플레이리스트는 남습니다)", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("모두 비우기", role: .destructive) {
+                fw.send(.clearPlaylist(playlistID: playlistID))
+                filterSource = nil
+                refreshSoon()
+            }
+            Button("취소", role: .cancel) {}
+        }
+        .confirmationDialog("플레이리스트 '\(title)' 을(를) 삭제할까요? (음악 파일은 지워지지 않습니다)", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("삭제", role: .destructive) {
+                fw.send(.deletePlaylist(playlistID: playlistID))
+                refreshSoon()
+                dismiss()
+            }
+            Button("취소", role: .cancel) {}
         }
     }
 }

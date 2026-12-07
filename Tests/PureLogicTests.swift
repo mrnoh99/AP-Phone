@@ -92,3 +92,15 @@ final class OrderAndNamingTests: XCTestCase {
         XCTAssertEqual(PlaylistNaming.sanitized(String(repeating: "가", count: 200), fallback: "f").count, PlaylistNaming.maxLength)
     }
 }
+
+final class ManagedQueueStoreTests: XCTestCase {
+    func testRoundTripAndEmptyRemoves() {
+        let d = UserDefaults(suiteName: "ManagedQueueStoreTests")!
+        d.removePersistentDomain(forName: "ManagedQueueStoreTests")
+        let q = [QueueEntry(id: "1", title: "a"), QueueEntry(id: "store:2", title: "b", artist: "x", storeID: "2")]
+        ManagedQueueStore.save(q, to: d)
+        XCTAssertEqual(ManagedQueueStore.load(from: d), q)
+        ManagedQueueStore.save([], to: d)
+        XCTAssertTrue(ManagedQueueStore.load(from: d).isEmpty)
+    }
+}
