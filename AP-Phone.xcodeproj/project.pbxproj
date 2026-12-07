@@ -1004,7 +1004,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.mrnoh99.apphone.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/APPhone.app/APPhone";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AP-Phone.app/AP-Phone";
 			};
 			name = Release;
 		};
@@ -1053,7 +1053,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.mrnoh99.apphone.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/APPhone.app/APPhone";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/AP-Phone.app/AP-Phone";
 			};
 			name = Debug;
 		};
