@@ -396,6 +396,8 @@ struct RemoteControlView: View {
             }
             .foregroundStyle(linked ? (outputIsConverted ? Color.orange : app.themeAccent) : .white.opacity(0.55))
         }
+        // 화면 아래쪽 버튼의 메뉴는 기본적으로 항목 순서가 뒤집혀 보일 수 있다 — 출력 정보가 항상 맨 위에 오도록 순서를 고정한다
+        .menuOrder(.fixed)
     }
 
     /// 스피커 아래 한 줄 배지: 파일 재생이면 실제 출력 샘플레이트(곡과 다르면 ⚠️), Apple Music 이면 기존 값
