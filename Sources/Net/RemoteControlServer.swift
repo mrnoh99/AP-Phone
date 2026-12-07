@@ -779,7 +779,19 @@ final class RemoteControlServer: ObservableObject {
             }
             lines.append(line)
         }
+        if let line = playingServerLine(for: track) { lines.append(line) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    /// 집/사무실처럼 곡을 읽을 수 있는 서버·폴더가 둘 이상일 때: 지금 곡을 읽는 곳과, 대체됐다면 원래 곳.
+    private func playingServerLine(for track: Track) -> String? {
+        let readable = registry.sources.filter { $0.kind == .smb || $0.kind == .localFolder }
+        guard readable.count > 1, let pid = player.playingSourceID,
+              let playing = registry.source(for: pid) else { return nil }
+        if pid == track.sourceID { return "재생 위치: \(playing.displayName)" }
+        let original = registry.source(for: track.sourceID)?.displayName
+            ?? registry.missingFolders.first { $0.id == track.sourceID }?.name ?? "연결 안 됨"
+        return "재생 위치: \(playing.displayName) (대체 · 원래 \(original))"
     }
 
     private static func remoteTracks(_ tracks: [Track]) -> [RemoteTrack] {

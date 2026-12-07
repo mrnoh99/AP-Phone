@@ -998,6 +998,9 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
 
+    /// 지금 재생 중인 곡을 실제로 읽는 소스(서버가 안 닿아 대체됐으면 원래 곡의 소스와 다르다)
+    private(set) var playingSourceID: String?
+
     /// 다른 서버로 다시 시도한 곡(같은 곡을 되풀이해 시도하지 않게)
     private var alternateRetryTrackID: String?
 
@@ -1157,6 +1160,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 }
             }
             isLoading = false
+            playingSourceID = sourceID
             activeResource = (sourceID, sourceURL, playable.temporaryURL, track.id)
             if autoPlay {
                 if newPlayer.play() {
@@ -1654,6 +1658,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         duration = backend.duration
         currentTime = 0
         isLoading = false
+        playingSourceID = sourceID
         if let sourceURL {
             activeResource = (sourceID, sourceURL, nil, track.id)
         } else {
