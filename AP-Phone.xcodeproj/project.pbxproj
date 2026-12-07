@@ -93,6 +93,7 @@
 		8A9F335A1B4CC8E5A51C256C /* LocalFileSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = BACC3B4A9E7EC6E280CEF16D /* LocalFileSource.swift */; };
 		8F971BD805C634F184776A62 /* MacOutputDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 178A925DB163598968CBBBD2 /* MacOutputDevice.swift */; };
 		90561F5B8CF488B0AEBBB017 /* fwdst.c in Sources */ = {isa = PBXBuildFile; fileRef = 5760823981F17B37E062A29F /* fwdst.c */; };
+		93B394517D3282AAE750884D /* PureLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */; };
 		95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */; };
 		96890E7D5F6802EC798230BC /* LocalLoopback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */; };
 		98B28601D390081FAC8AFF92 /* PublicAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91AF4181AC3CB47937783610 /* PublicAPI.swift */; };
@@ -157,6 +158,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		10CF66F8FA59658D03006888 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 61C9F0470034FDE75054F883 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 04F7AD6688BC4DD9C111A36A;
+			remoteInfo = APPhone;
+		};
 		62F737589D5100D124989500 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 61C9F0470034FDE75054F883 /* Project object */;
@@ -322,6 +330,8 @@
 		E97873F819B252E9E70FB55A /* TemporaryDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporaryDownloads.swift; sourceTree = "<group>"; };
 		E9B22459416D9F070C6B3DD9 /* PlaylistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
 		EA443B6D0313078D9F3F70EC /* IndexLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexLogic.swift; sourceTree = "<group>"; };
+		EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PureLogicTests.swift; sourceTree = "<group>"; };
+		F266323CC2D0D6DD2DE006A4 /* APPhoneTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = APPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F27EF35A6DA297E2E61F953B /* conststr.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = conststr.h; sourceTree = "<group>"; };
 		FCC2EFE4D9B79F882717549E /* EmbeddedLyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedLyrics.swift; sourceTree = "<group>"; };
 		FCF60476F6FFCF137F563F0E /* RemoteLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLink.swift; sourceTree = "<group>"; };
@@ -383,6 +393,7 @@
 				945DC4C5A065E11E272F4FC3 /* Config */,
 				E29BC1A2C2FCF00BDAC713FB /* RemoteKit */,
 				683A447CBC366206DB02D4B7 /* Sources */,
+				87CBB4BEE2B5C0E42BB55736 /* Tests */,
 				7DBABB8C2046795016DEC7C4 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -468,6 +479,7 @@
 			isa = PBXGroup;
 			children = (
 				9869D5F4A3E63ABC3E44C49C /* APPhone.app */,
+				F266323CC2D0D6DD2DE006A4 /* APPhoneTests.xctest */,
 				7AF640E5B45A616B47C62FA5 /* libRemoteKit.a */,
 			);
 			name = Products;
@@ -481,6 +493,14 @@
 				5AA23086466678BF37629F0E /* RemotePairingGuard.swift */,
 			);
 			path = Net;
+			sourceTree = "<group>";
+		};
+		87CBB4BEE2B5C0E42BB55736 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */,
+			);
+			path = Tests;
 			sourceTree = "<group>";
 		};
 		8BB9D3C3E4E6EF20D32CF024 /* Bridging */ = {
@@ -686,6 +706,24 @@
 			productReference = 7AF640E5B45A616B47C62FA5 /* libRemoteKit.a */;
 			productType = "com.apple.product-type.library.static";
 		};
+		FBCFF12C6031087A69882ADD /* APPhoneTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 462B5D8CE46F7F5331630385 /* Build configuration list for PBXNativeTarget "APPhoneTests" */;
+			buildPhases = (
+				1B157AA5C1DABF0CE7E2CD3F /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0852B84F1D8A2937791C2AB7 /* PBXTargetDependency */,
+			);
+			name = APPhoneTests;
+			packageProductDependencies = (
+			);
+			productName = APPhoneTests;
+			productReference = F266323CC2D0D6DD2DE006A4 /* APPhoneTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -700,6 +738,10 @@
 						ProvisioningStyle = Automatic;
 					};
 					D156F351651DFAA7C8BE7842 = {
+						DevelopmentTeam = 9AWEB9NYHH;
+						ProvisioningStyle = Automatic;
+					};
+					FBCFF12C6031087A69882ADD = {
 						DevelopmentTeam = 9AWEB9NYHH;
 						ProvisioningStyle = Automatic;
 					};
@@ -726,6 +768,7 @@
 			targets = (
 				D156F351651DFAA7C8BE7842 /* RemoteKit */,
 				04F7AD6688BC4DD9C111A36A /* APPhone */,
+				FBCFF12C6031087A69882ADD /* APPhoneTests */,
 			);
 		};
 /* End PBXProject section */
@@ -764,6 +807,14 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1B157AA5C1DABF0CE7E2CD3F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				93B394517D3282AAE750884D /* PureLogicTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		96A3FC901A1A7036667A39F7 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -921,6 +972,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0852B84F1D8A2937791C2AB7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 04F7AD6688BC4DD9C111A36A /* APPhone */;
+			targetProxy = 10CF66F8FA59658D03006888 /* PBXContainerItemProxy */;
+		};
 		7F0D72CFD514C71E6D47614A /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = D156F351651DFAA7C8BE7842 /* RemoteKit */;
@@ -933,6 +989,25 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		11381162F4F27905BD6D2B81 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mrnoh99.apphone.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/APPhone.app/APPhone";
+			};
+			name = Release;
+		};
 		60B74D9DC745E0858B15138A /* Release */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 3A41364D4BB0ECFF8EAC6BD6 /* Signing.xcconfig */;
@@ -962,6 +1037,25 @@
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
+		};
+		7B1FDB4DD164AB63EA6D1A7F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.mrnoh99.apphone.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/APPhone.app/APPhone";
+			};
+			name = Debug;
 		};
 		9234CFFE338B8591A60BDAAB /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -1175,6 +1269,15 @@
 			buildConfigurations = (
 				E3D704AC6AF9B400166CCDFA /* Debug */,
 				9234CFFE338B8591A60BDAAB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		462B5D8CE46F7F5331630385 /* Build configuration list for PBXNativeTarget "APPhoneTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B1FDB4DD164AB63EA6D1A7F /* Debug */,
+				11381162F4F27905BD6D2B81 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
