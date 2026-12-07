@@ -7,3 +7,8 @@ AllPlayerRemote 와 같은 모양의 아이폰 앱이지만, 음악을 **아이�
 - `RemoteKit/` — AllPlayerRemote 화면·통신 (공개 진입점 `RemoteKitRoot`)
 - `APPhone/` — 앱 진입점 (엔진 연결)
 - 프로젝트는 XcodeGen(`project.yml`)으로 생성합니다: `xcodegen generate`
+
+## 바로 빌드
+`git clone` 후 `AP-Phone.xcodeproj` 를 Xcode 로 열면 됩니다 (CI 가 생성본을 `main` 에 커밋해 둡니다).
+서명: `Config/Local.xcconfig.example` 을 `Config/Local.xcconfig` 로 복사해 `DEVELOPMENT_TEAM` 을 넣으세요.
+Swift 패키지(SMBClient, SACD30nKit)는 Xcode 가 자동으로 받습니다.

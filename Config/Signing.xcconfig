@@ -1,4 +1,4 @@
-// Code signing and optimisation for the FWPlayer target.
+// Code signing and optimisation for the AP-Phone target.
 //
 // Put your Apple Developer team ID in Config/Local.xcconfig (git-ignored; copy
 // Local.xcconfig.example) and it is picked up here. Keeping it out of the project

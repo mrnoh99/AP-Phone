@@ -43,3 +43,23 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+  # clone 만 하고 바로 Xcode 로 열 수 있도록, 생성된 AP-Phone.xcodeproj 를 main 에 항상 커밋해 둔다.
+  project:
+    name: Commit generated Xcode project
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Commit project if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A AP-Phone.xcodeproj
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git commit -m "chore: AP-Phone.xcodeproj 갱신 (xcodegen)"
+          git push origin HEAD:main
