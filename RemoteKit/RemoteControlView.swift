@@ -371,17 +371,51 @@ struct RemoteControlView: View {
                 ForEach(net.netSummaryLines, id: \.self) { Text($0) }
             }
             Divider()
+            Menu {
+                ForEach([15, 30, 45, 60, 90], id: \.self) { m in
+                    Button("\(m)분 뒤") { app.setSleepTimer(minutes: m) }
+                }
+                if app.sleepTimerEnd != nil {
+                    Button("끄기", role: .destructive) { app.setSleepTimer(minutes: nil) }
+                }
+            } label: {
+                if let end = app.sleepTimerEnd {
+                    Label("슬립 타이머 (\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분 남음)", systemImage: "moon.zzz.fill")
+                } else {
+                    Label("슬립 타이머", systemImage: "moon.zzz")
+                }
+            }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 검색", systemImage: "arrow.clockwise") }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")
                     .font(.system(size: 20))
-                Text(linked ? (app.nowPlaying?.output?.rateText ?? (app.activeEngine == .files ? "파일" : "iPhone")) : "연결")
+                Text(linked ? outputBadgeText : "연결")
                     .font(.system(size: 9, weight: .semibold))
             }
-            .foregroundStyle(linked ? app.themeAccent : .white.opacity(0.55))
+            .foregroundStyle(linked ? (outputIsConverted ? Color.orange : app.themeAccent) : .white.opacity(0.55))
         }
+    }
+
+    /// 스피커 아래 한 줄 배지: 파일 재생이면 실제 출력 샘플레이트(곡과 다르면 ⚠️), Apple Music 이면 기존 값
+    private var outputBadgeText: String {
+        if app.activeEngine == .files {
+            if let info = app.fw.state?.outputInfo,
+               let line = info.components(separatedBy: "\n").first(where: { $0.hasPrefix("출력 샘플레이트: ") }) {
+                var t = line.replacingOccurrences(of: "출력 샘플레이트: ", with: "")
+                if let r = t.range(of: " ⚠️") { t = String(t[..<r.lowerBound]) + " ⚠️" }
+                else if let r = t.range(of: " (곡과") { t = String(t[..<r.lowerBound]) }
+                return t
+            }
+            return "파일"
+        }
+        return app.nowPlaying?.output?.rateText ?? "iPhone"
+    }
+
+    /// 출력이 곡의 샘플레이트와 달라 변환되고 있는가(배지를 주황색으로)
+    private var outputIsConverted: Bool {
+        app.activeEngine == .files && (app.fw.state?.outputInfo?.contains("⚠️") ?? false)
     }
 
     // MARK: - 미연결 배너

@@ -69,6 +69,39 @@ final class AppModel: ObservableObject {
     }
 
     /// 리모컨: 현재 곡 가사 (없으면 nil) / 조회 중 여부
+    /// 슬립 타이머: 이 시각이 되면 재생을 멈춘다(nil 이면 꺼짐)
+    @Published var sleepTimerEnd: Date?
+    private var sleepTimerTask: Task<Void, Never>?
+
+    /// 지금부터 `minutes` 분 뒤에 재생을 멈춘다. nil 이면 타이머를 끈다.
+    func setSleepTimer(minutes: Int?) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        guard let minutes else { sleepTimerEnd = nil; showToast("슬립 타이머를 껐습니다"); return }
+        let end = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTimerEnd = end
+        showToast("😴 \(minutes)분 뒤에 재생을 멈춥니다")
+        sleepTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let left = end.timeIntervalSinceNow
+                if left <= 0 { break }
+                try? await Task.sleep(nanoseconds: UInt64(min(left, 30) * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { self?.fireSleepTimerIfDue() }
+        }
+    }
+
+    /// 시간이 지났으면 멈춘다(앱이 잠든 사이 지나간 경우를 위해 앞으로 돌아올 때도 부른다)
+    func fireSleepTimerIfDue() {
+        guard let end = sleepTimerEnd, end <= Date() else { return }
+        sleepTimerEnd = nil
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sendCommand(.pause)
+        showToast("😴 슬립 타이머: 재생을 멈췄습니다")
+    }
+
     @Published var lyrics: Lyrics?
     @Published var lyricsLoading = false
     private var lyricsKey: String?
@@ -248,6 +281,7 @@ final class AppModel: ObservableObject {
     /// 화면 켜짐·포그라운드 복귀 시 연결·곡정보를 복구한다.
     /// - Parameter awayFor: 백그라운드에 있던 시간(초). 몇 초 넘게 멈췄다 오면 LAN 연결을 새로 만든다.
     func onBecomeActive(awayFor: TimeInterval = 0) {
+        fireSleepTimerIfDue()
         resumeNetworkingIfNeeded()
         if awayFor > 3 { multipeer.refreshLANAfterBackground() }
         multipeer.wakeUp()

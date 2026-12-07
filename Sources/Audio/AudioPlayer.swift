@@ -320,6 +320,50 @@ final class AudioPlayer: NSObject, ObservableObject {
         observeAudioSessionEvents()
     }
 
+    // MARK: - 이어 듣기 (마지막 대기열·곡·위치 복원)
+
+    /// 복원한 곡을 처음 재생할 때 옮겨 갈 위치
+    var pendingResume: (trackID: String, time: TimeInterval)?
+    private var lastSessionSave = Date.distantPast
+    private static let sessionKey = "apphone.lastSession.v1"
+
+    private struct SessionSnapshot: Codable {
+        var queue: [Track]
+        var index: Int
+        var time: TimeInterval
+    }
+
+    /// 대기열·현재 곡·위치를 저장한다. `force` 가 아니면 10초에 한 번만(큰 대기열을 자주 인코딩하지 않도록).
+    func saveSession(force: Bool = false) {
+        guard let index = currentIndex, queue.indices.contains(index) else { return }
+        let now = Date()
+        if !force, now.timeIntervalSince(lastSessionSave) < 10 { return }
+        lastSessionSave = now
+        // 너무 큰 대기열은 현재 곡 앞뒤만 저장한다
+        var tracks = queue
+        var idx = index
+        if tracks.count > 1500 {
+            let lo = max(0, index - 200), hi = min(tracks.count, lo + 1500)
+            tracks = Array(tracks[lo..<hi]); idx = index - lo
+        }
+        let snap = SessionSnapshot(queue: tracks, index: idx, time: currentTime)
+        if let data = try? JSONEncoder().encode(snap) { UserDefaults.standard.set(data, forKey: Self.sessionKey) }
+    }
+
+    /// 앱을 켠 직후 마지막 대기열을 멈춘 상태로 되살린다(재생을 누르면 그 곡의 저장된 위치부터 이어진다).
+    func restoreLastSession() {
+        guard queue.isEmpty, currentIndex == nil,
+              let data = UserDefaults.standard.data(forKey: Self.sessionKey),
+              let snap = try? JSONDecoder().decode(SessionSnapshot.self, from: data),
+              snap.queue.indices.contains(snap.index) else { return }
+        unshuffledQueue = snap.queue
+        queue = snap.queue
+        currentIndex = snap.index
+        pendingResume = (snap.queue[snap.index].id, snap.time)
+        currentTime = snap.time
+        DiagnosticsLog.log("session", "마지막 대기열 복원: \(snap.queue.count)곡, \(snap.index + 1)번째, \(Int(snap.time))초")
+    }
+
     // MARK: - Public transport
 
     /// Replaces the queue with `tracks` and starts playback at `index`.
@@ -431,6 +475,7 @@ final class AudioPlayer: NSObject, ObservableObject {
 
 
     func pausePlayback() {
+        defer { saveSession(force: true) }
         guard let player, player.isPlaying else { return }
         player.pause()
         isPlaying = false
@@ -1089,6 +1134,13 @@ final class AudioPlayer: NSObject, ObservableObject {
             player = newPlayer
             duration = max(0, newPlayer.duration - 2 * timeOffset)
             currentTime = 0
+            if let resume = pendingResume, resume.trackID == track.id {
+                pendingResume = nil
+                if resume.time > 1, resume.time < duration - 2 {
+                    newPlayer.currentTime = resume.time + timeOffset
+                    currentTime = resume.time
+                }
+            }
             isLoading = false
             activeResource = (sourceID, sourceURL, playable.temporaryURL, track.id)
             if autoPlay {

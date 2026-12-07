@@ -61,6 +61,7 @@ extension AudioPlayer {
             Self.runOnMainActor {
                 guard let self else { return }
                 self.isInBackground = true
+                self.saveSession(force: true)
                 DiagnosticsLog.log("background", "app entered background — keep-alive setting \(self.backgroundRemoteEnabled ? "on" : "off"), file playing=\(self.isPlaying)")
                 // Re-assert the audio session so active playback keeps going
                 // with the screen off, exactly like the Music app.
@@ -284,6 +285,7 @@ extension AudioPlayer {
 
     func updateNowPlaying() {
         guard let track = currentTrack else { return }
+        saveSession()
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: track.title,
             MPMediaItemPropertyPlaybackDuration: duration,

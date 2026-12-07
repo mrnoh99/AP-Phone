@@ -42,6 +42,7 @@ struct APPhoneApp: App {
                     services.started = true
                     registry.loadPersisted()
                     playlists.load()
+                    player.restoreLastSession()
                     remoteServer.start()
                     // 한 번에 한 엔진: 파일 재생 ↔ Apple Music
                     appleMusic.fileEngineIsActive = { [weak player] in (player?.isPlaying ?? false) || (player?.isLoading ?? false) }
