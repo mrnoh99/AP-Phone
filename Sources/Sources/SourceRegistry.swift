@@ -12,6 +12,9 @@ struct LibraryScanProgress: Equatable {
 @MainActor
 final class SourceRegistry: ObservableObject {
     @Published private(set) var sources: [any FileSource] = []
+    /// 등록은 돼 있지만 지금 연결되지 않은 폴더(뽑아 둔 외장하드). id → 표시 이름
+    struct MissingFolder: Hashable { let id: String; let name: String }
+    @Published private(set) var missingFolders: [MissingFolder] = []
     /// Pre-scan progress, keyed by source id.
     @Published private(set) var libraryScans: [String: LibraryScanProgress] = [:]
 
@@ -98,6 +101,7 @@ final class SourceRegistry: ObservableObject {
         }
 
         sources = loaded
+        refreshLocalFolders()
 
         #if targetEnvironment(macCatalyst)
         // Mac: pre-scan SMB shares so browsing stays fast; local folders are read
@@ -196,6 +200,63 @@ final class SourceRegistry: ObservableObject {
     }
 
     // MARK: - Local folders
+
+    /// 등록된 폴더를 다시 확인한다: 새로 연결된 외장하드는 소스로 올리고, 뽑힌 것은 '연결 안 됨'으로 내린다.
+    /// 앱이 앞으로 올 때와 앞에 있는 동안 주기적으로 부른다(등록 정보는 지우지 않는다).
+    func refreshLocalFolders() {
+        let entries = bookmarkStore.load()
+        var locals: [any FileSource] = []
+        var missing: [MissingFolder] = []
+        for entry in entries {
+            if let existing = sources.first(where: { $0.id == entry.id }) as? LocalFileSource {
+                if existing.isReachable { locals.append(existing) }
+                else { missing.append(.init(id: entry.id, name: existing.displayName)) }
+                continue
+            }
+            guard let resolved = try? BookmarkStore.resolve(entry.bookmark) else {
+                missing.append(.init(id: entry.id, name: entry.displayName)); continue
+            }
+            if resolved.isStale, let fresh = try? BookmarkStore.makeBookmark(for: resolved.url) {
+                bookmarkStore.add(.init(id: entry.id, displayName: entry.displayName, bookmark: fresh))
+            }
+            let source = LocalFileSource(id: entry.id, displayName: entry.displayName,
+                                         rootURL: resolved.url, kind: .localFolder, isSecurityScoped: true)
+            if source.isReachable { locals.append(source) }
+            else { missing.append(.init(id: entry.id, name: entry.displayName)) }
+        }
+        let others = sources.filter { $0.kind != .localFolder }
+        let docs = others.filter { $0.id == documentsSourceID }
+        let rest = others.filter { $0.id != documentsSourceID }
+        let next = docs + locals + rest
+        if next.map(\.id) != sources.map(\.id) {
+            let added = locals.filter { l in !sources.contains { $0.id == l.id } }
+            sources = next
+            for s in added { prewarm(s) }
+        }
+        if missing != missingFolders { missingFolders = missing }
+    }
+
+    /// 폴더 소스의 표시 이름을 바꾼다(사무실/집 드라이브를 구별하기 위해).
+    func renameLocalFolder(id: String, to newName: String) {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        if let entry = bookmarkStore.load().first(where: { $0.id == id }) {
+            bookmarkStore.add(.init(id: id, displayName: name, bookmark: entry.bookmark))
+        }
+        if let local = sources.first(where: { $0.id == id }) as? LocalFileSource {
+            local.rename(name)
+            sources = sources   // 화면과 리모컨이 새 이름을 받도록 다시 알린다
+        }
+        if let i = missingFolders.firstIndex(where: { $0.id == id }) {
+            missingFolders[i] = .init(id: id, name: name)
+        }
+    }
+
+    /// 연결 안 된 폴더의 등록을 지운다.
+    func forgetMissingFolder(id: String) {
+        bookmarkStore.remove(id: id)
+        missingFolders.removeAll { $0.id == id }
+    }
 
     func addLocalFolder(url: URL) throws {
         let bookmark = try BookmarkStore.makeBookmark(for: url)

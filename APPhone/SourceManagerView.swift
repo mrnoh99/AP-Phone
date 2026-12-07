@@ -7,6 +7,8 @@ struct SourceManagerView: View {
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
     @State private var errorText: String?
+    @State private var renaming: (id: String, name: String)?
+    @State private var renameText = ""
 
     var body: some View {
         NavigationStack {
@@ -29,14 +31,51 @@ struct SourceManagerView: View {
                         Text("아직 없습니다.").foregroundStyle(.secondary)
                     }
                     ForEach(registry.sources, id: \.id) { s in
-                        Label(s.displayName, systemImage: s.symbolName)
+                        HStack {
+                            Label(s.displayName, systemImage: s.symbolName)
+                            Spacer()
+                            if s.kind == .localFolder {
+                                Button { renaming = (s.id, s.displayName); renameText = s.displayName } label: {
+                                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
                     }
                     .onDelete { offsets in
                         let list = registry.sources
                         for i in offsets { registry.remove(list[i]) }
                     }
                 }
+                if !registry.missingFolders.isEmpty {
+                    Section {
+                        ForEach(registry.missingFolders, id: \.id) { m in
+                            HStack {
+                                Label(m.name, systemImage: "externaldrive.badge.xmark").foregroundStyle(.secondary)
+                                Spacer()
+                                Button { renaming = (m.id, m.name); renameText = m.name } label: {
+                                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .onDelete { offsets in
+                            let list = registry.missingFolders
+                            for i in offsets { registry.forgetMissingFolder(id: list[i].id) }
+                        }
+                    } header: { Text("연결 안 된 드라이브") } footer: {
+                        Text("드라이브를 다시 연결하면 자동으로 돌아옵니다. 밀어서 지우면 등록이 해제됩니다.")
+                    }
+                }
             }
+            .alert("이름 바꾸기", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("예: 사무실 드라이브", text: $renameText)
+                Button("취소", role: .cancel) { renaming = nil }
+                Button("저장") {
+                    if let r = renaming { registry.renameLocalFolder(id: r.id, to: renameText) }
+                    renaming = nil
+                }
+            } message: { Text("사무실/집 드라이브처럼 알아보기 쉬운 이름을 붙이세요.") }
             .navigationTitle("음악 소스")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }

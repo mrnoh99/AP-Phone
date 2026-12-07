@@ -105,6 +105,14 @@ private struct FilesRootScreen: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                if let missing = fw.library?.missingSources, !missing.isEmpty {
+                    Section {
+                        ForEach(missing) { s in
+                            LibraryRow(title: s.displayName, subtitle: "연결되어 있지 않음 — 드라이브를 연결하세요", leading: .icon("externaldrive.badge.xmark"))
+                                .opacity(0.5)
+                        }
+                    } header: { Text("연결 안 된 드라이브") }
+                }
                 if let playlists = fw.library?.playlists, !playlists.isEmpty {
                     Section("AllPlayer 플레이리스트") {
                         ForEach(playlists) { p in
@@ -427,16 +435,25 @@ private struct FilesPlaylistScreen: View {
 
     private var playlist: FWRemotePlaylist? { fw.library?.playlists.first { $0.id == playlistID } }
 
+    /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
+    private func unavailable(_ t: FWRemoteQueueTrack) -> String? {
+        guard let lib = fw.library, !lib.sources.contains(where: { $0.id == t.sourceID }) else { return nil }
+        return lib.missingSources?.first { $0.id == t.sourceID }?.displayName ?? ""
+    }
+
     var body: some View {
         Group {
             if let playlist, !playlist.tracks.isEmpty {
                 List {
                     ForEach(Array(playlist.tracks.enumerated()), id: \.offset) { i, t in
                         let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
+                        let off = unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
+                                    subtitle: off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" },
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                                     isCurrent: isCurrent,
-                                    onTap: { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) }) {
+                                    dim: off != nil,
+                                    onTap: { if off == nil { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) } }) {
                             Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
                             Button { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) } label: {
                                 Label("여기부터 재생", systemImage: "play.circle")

@@ -297,6 +297,13 @@ final class RemoteControlServer: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // 음악 소스(외장하드)가 추가·삭제·이름 변경·연결/해제되면 리모컨에 새 목록을 보낸다
+        Publishers.Merge(registry.$sources.map { _ in () }, registry.$missingFolders.map { _ in () })
+            .dropFirst(2)
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in self?.broadcastLibrary() }
+            .store(in: &cancellables)
+
         // Periodic keepalive: resend state every couple of seconds (deduped, so
         // it's cheap) so an idle/paused link stays warm and a remote can tell a
         // dead connection from a quiet one.
@@ -761,6 +768,9 @@ final class RemoteControlServer: ObservableObject {
                         RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)
                     }
                 )
+            },
+            missingSources: registry.missingFolders.map {
+                RemoteSource(id: $0.id, displayName: $0.name, symbolName: "externaldrive.badge.xmark")
             }
         )
     }

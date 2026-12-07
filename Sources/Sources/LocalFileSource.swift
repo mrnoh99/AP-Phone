@@ -14,7 +14,7 @@ import Foundation
 /// browsing large libraries stays responsive.
 final class LocalFileSource: FileSource, PrewarmableFileSource {
     let id: String
-    let displayName: String
+    private(set) var displayName: String
     let kind: SourceKind
     let symbolName: String
 
@@ -45,6 +45,11 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
             }
         }
     }
+
+    /// 폴더가 지금 읽을 수 있는 상태인가(외장하드가 뽑혀 있으면 false).
+    var isReachable: Bool { FileManager.default.fileExists(atPath: rootURL.path) }
+
+    func rename(_ name: String) { displayName = name }
 
     deinit {
         if isSecurityScoped && didStartAccessing {

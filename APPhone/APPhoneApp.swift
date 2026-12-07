@@ -65,12 +65,17 @@ struct APPhoneApp: App {
                 .onReceive(player.$isPlaying.removeDuplicates()) { playing in
                     if playing { appleMusic.fileEngineDidStart() }
                 }
+                // 외장하드를 꽂거나 뽑으면 앞에 있는 동안 몇 초 안에 알아챈다
+                .onReceive(Timer.publish(every: 4, on: .main, in: .common).autoconnect()) { _ in
+                    if scenePhase == .active { registry.refreshLocalFolders() }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background:
                         backgroundedAt = Date()
                         appleMusic.setBackground(true)
                     case .active:
+                        registry.refreshLocalFolders()
                         appleMusic.setBackground(false)
                         let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
                         appleMusic.onBecomeActive(awayFor: away)
