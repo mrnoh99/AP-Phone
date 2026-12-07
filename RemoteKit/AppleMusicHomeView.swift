@@ -119,10 +119,6 @@ struct AppleMusicHomeView: View {
                         } else {
                             Text(net.statusDetail)
                         }
-                        if net.isConnected, !net.netSummaryLines.isEmpty {
-                            Divider()
-                            ForEach(net.netSummaryLines, id: \.self) { Text($0) }
-                        }
                         Divider()
                         if RemoteKitHooks.manageSources != nil {
                             Button { showSettings = true } label: { Label("설정", systemImage: "gearshape") }

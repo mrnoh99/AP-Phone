@@ -14,6 +14,7 @@ struct RemoteControlView: View {
     @State private var playOverride: Bool?
     @State private var showLyrics = false
     @State private var showDiag = false
+    @State private var showOutputDetail = false
     @State private var showQueue = false
     @State private var showDetail = false
 
@@ -75,6 +76,7 @@ struct RemoteControlView: View {
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+        .sheet(isPresented: $showOutputDetail) { outputDetailSheet }
         .sheet(isPresented: $showQueue) {
             if app.activeEngine == .files {
                 FilesQueueView(app: app, fw: app.fw)
@@ -396,6 +398,7 @@ struct RemoteControlView: View {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
             }
             Divider()
+            Button { showOutputDetail = true } label: { Label("출력 정보 자세히", systemImage: "info.circle") }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
         } label: {
@@ -409,6 +412,36 @@ struct RemoteControlView: View {
         }
         // 화면 아래쪽 버튼의 메뉴는 기본적으로 항목 순서가 뒤집혀 보일 수 있다 — 출력 정보가 항상 맨 위에 오도록 순서를 고정한다
         .menuOrder(.fixed)
+    }
+
+    /// 출력 정보 전체(메뉴에는 짧은 줄만 두고, 긴 설명은 여기서 본다)
+    private var outputDetailSheet: some View {
+        NavigationStack {
+            List {
+                Section("지금 출력") {
+                    Text(outputBadgeText)
+                    if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
+                        ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }
+                    } else {
+                        ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0).font(.callout) }
+                    }
+                }
+                if app.activeEngine == .files, outputIsConverted {
+                    Section {
+                        Text("곡의 샘플레이트와 출력 장치의 샘플레이트가 달라 변환되어 나가고 있습니다. USB DAC 를 직접 연결했는지, DAC 가 해당 샘플레이트를 지원하는지 확인하세요.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    Text("DAC 표시창에 나오는 샘플레이트가 실제로 들어간 신호입니다. 이 화면의 값은 아이폰이 읽은 참고 값입니다.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("출력 정보")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { showOutputDetail = false } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     /// 스피커 아래 한 줄 배지: 파일 재생이면 실제 출력 샘플레이트(곡과 다르면 ⚠️), Apple Music 이면 기존 값

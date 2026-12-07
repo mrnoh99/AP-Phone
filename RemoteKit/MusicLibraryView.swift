@@ -231,6 +231,8 @@ struct MusicLibraryView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
     @State private var path = NavigationPath()
+    /// 앨범으로 점프하기 직전의 화면 깊이(앨범 화면이 쌓이지 않게 되돌릴 기준)
+    @State private var firstAlbumDepth: Int?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -265,7 +267,10 @@ struct MusicLibraryView: View {
         }
         // 목록 행 → 상세로 이동할 때의 햅틱: 행에 제스처를 붙이면 NavigationLink 선택을 가로막으므로,
         // 화면이 실제로 열려 경로가 늘어났을 때 울린다.
-        .onChange(of: path.count) { old, new in if new > old { Haptics.light() } }
+        .onChange(of: path.count) { old, new in
+            if new > old { Haptics.light() }
+            if let depth = firstAlbumDepth, new <= depth { firstAlbumDepth = nil }   // 앨범에서 완전히 나왔다
+        }
         // 곡 메뉴 / Now Playing 의 "앨범으로 이동" → 앨범 화면으로 이동.
         // 보관함 탭이 아직 만들어지기 전(다른 탭에서 시작)일 수도 있어 나타날 때도 처리한다.
         .onChange(of: app.pendingAlbumNav) { _, _ in consumePendingNav() }
@@ -279,12 +284,18 @@ struct MusicLibraryView: View {
     /// 앨범으로 이동은 '점프'다: 이미 열려 있는 화면 위에 계속 쌓지 않고, 기존 경로를 비운 뒤 앨범 화면 하나만 연다.
     /// (Now Playing → 앨범 → 다시 Now Playing → 앨범 … 을 반복해도 '현재 앨범' 창이 여러 개 생기지 않는다)
     private func consumePendingNav() {
+        guard app.pendingAlbumNav != nil || app.pendingCurrentAlbumNav else { return }
+        // 이미 앨범 화면 위에 있으면 그 앨범 화면들만 걷어 내고(첫 앨범 이동 전의 화면까지 되돌린 뒤) 새 앨범 하나만 연다.
+        // 그래서 뒤로 가기를 누르면 앨범으로 점프하기 전에 보던 화면으로 돌아간다.
+        if let depth = firstAlbumDepth, path.count > depth {
+            path.removeLast(path.count - depth)
+        } else {
+            firstAlbumDepth = path.count
+        }
         if let ref = app.pendingAlbumNav {
-            if !path.isEmpty { path.removeLast(path.count) }
             path.append(ref)
             app.pendingAlbumNav = nil
-        } else if app.pendingCurrentAlbumNav {
-            if !path.isEmpty { path.removeLast(path.count) }
+        } else {
             path.append(CurrentAlbumRef())
             app.pendingCurrentAlbumNav = false
         }

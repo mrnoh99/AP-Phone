@@ -1,0 +1,3 @@
+# AP-Phone 의 코드가 가져온 원본의 기준 커밋(이 시점의 원본과 같다고 본다). 동기화하면 갱신한다.
+allplayer=cc2f789ad1e225b44a40cf56d9a1f4973a220a8d
+allplayerremote=c6d6c3d3b714f986cc801c38b81fecee5c665cb8
