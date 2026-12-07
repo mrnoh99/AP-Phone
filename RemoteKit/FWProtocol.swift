@@ -88,6 +88,8 @@ struct FWPlaybackState: Codable, Hashable {
     var volume: Double = 1.0
     /// 실제 출력 정보(장치 종류·이름, 출력 샘플레이트, 곡과 다르면 변환 안내). 줄바꿈으로 구분. 없으면 nil.
     var outputInfo: String? = nil
+    /// 사용자가 누르지 않았는데 재생이 멈춘 이유(전화·장치 분리 등). 없으면 nil.
+    var pauseReason: String? = nil
 }
 
 extension FWPlaybackState {
@@ -110,6 +112,7 @@ extension FWPlaybackState {
         repeatMode = try c.decodeIfPresent(Int.self, forKey: .repeatMode) ?? 0
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1.0
         outputInfo = try c.decodeIfPresent(String.self, forKey: .outputInfo)
+        pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason)
     }
 }
 

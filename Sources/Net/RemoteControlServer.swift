@@ -743,7 +743,8 @@ final class RemoteControlServer: ObservableObject {
             isShuffled: player.isShuffled,
             repeatMode: player.repeatMode.rawValue,
             volume: player.effectiveVolume,
-            outputInfo: outputInfoText()
+            outputInfo: outputInfoText(),
+            pauseReason: player.pauseReason
         )
     }
 

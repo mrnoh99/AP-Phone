@@ -47,8 +47,13 @@ final class AudioPlayer: NSObject, ObservableObject {
     @Published var queue: [Track] = []
     @Published private(set) var currentIndex: Int?
     @Published var isPlaying = false {
-        didSet { updateBackgroundKeepAlive() }
+        didSet {
+            updateBackgroundKeepAlive()
+            if isPlaying { pauseReason = nil }
+        }
     }
+    /// 재생이 스스로(사용자가 누르지 않았는데) 멈춘 이유. 다시 재생하면 지워진다. 리모컨 화면이 안내로 보여 준다.
+    @Published var pauseReason: String?
     @Published private(set) var currentTime: TimeInterval = 0
     @Published private(set) var duration: TimeInterval = 0
     @Published private(set) var isLoading = false {

@@ -166,6 +166,8 @@ extension AudioPlayer {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            DiagnosticsLog.log("session", "interruption began (file playing=\(isPlaying))")
+            if isPlaying { pauseReason = "전화나 다른 앱의 소리 때문에 일시정지되었습니다" }
             if !isPlaying { keepAlive.markStopped() }
             // The system has already paused our audio; mirror that in our state
             // and remember we should resume when the interruption ends.
@@ -176,6 +178,7 @@ extension AudioPlayer {
                 updateNowPlaying()
             }
         case .ended:
+            DiagnosticsLog.log("session", "interruption ended")
             let options: AVAudioSession.InterruptionOptions
             if let rawOpts = info[AVAudioSessionInterruptionOptionKey] as? UInt {
                 options = AVAudioSession.InterruptionOptions(rawValue: rawOpts)
@@ -210,8 +213,10 @@ extension AudioPlayer {
               let reason = AVAudioSession.RouteChangeReason(rawValue: raw) else { return }
         // Headphones/Bluetooth device removed: pause instead of suddenly
         // blasting the built-in speaker — matches the Music app.
+        DiagnosticsLog.log("session", "route change reason=\(reason.rawValue) → \(AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: ","))")
         if reason == .oldDeviceUnavailable, isPlaying {
             pausePlayback()
+            pauseReason = "출력 장치(DAC·이어폰)가 분리되어 일시정지되었습니다"
         }
     }
 

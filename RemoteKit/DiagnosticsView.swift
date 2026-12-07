@@ -90,6 +90,8 @@ struct DiagnosticsView: View {
                             copied = true
                         }
                         Spacer()
+                        ShareLink("전체 로그 공유", item: log.text + (app.peerLog.isEmpty ? "" : "\n\n[이 폰 엔진·연결 로그]\n" + app.peerLog.joined(separator: "\n")))
+                        Spacer()
                         Button("지우기", role: .destructive) { log.clear(); copied = false }
                     }
                     .font(.footnote)
@@ -98,7 +100,10 @@ struct DiagnosticsView: View {
             }
             .navigationTitle("연결 진단")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { keepAlive = BackgroundKeepAlive.isEnabled() }
+            .onAppear {
+                keepAlive = BackgroundKeepAlive.isEnabled()
+                if net.isConnected { app.sendCommand(.requestLog) }   // 열 때 이 폰 엔진 로그도 함께 가져온다
+            }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("닫기") { dismiss() } } }
         }
     }

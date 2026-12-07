@@ -379,6 +379,13 @@ final class AppModel: ObservableObject {
         fw.$state
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
             .store(in: &cancellables)
+        // 재생이 스스로 멈춘 이유(전화·장치 분리 등)를 알려 준다
+        fw.$state
+            .map { $0?.pauseReason }
+            .removeDuplicates()
+            .compactMap { $0 }
+            .sink { [weak self] reason in DispatchQueue.main.async { self?.showToast("⏸ \(reason)") } }
+            .store(in: &cancellables)
         // 예정 목록은 이 폰가 소유한다: 이 폰가 보낸 목록을 그대로 화면에 반영한다
         fw.$chain
             .sink { [weak self] items in
