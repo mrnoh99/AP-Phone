@@ -1,0 +1,94 @@
+import XCTest
+@testable import AP_Phone
+
+final class LANFrameCodecTests: XCTestCase {
+    func testRoundTrip() throws {
+        let c = LANFrameCodec(code: "4822")
+        let frame = try XCTUnwrap(c.encode(tag: LANFrameCodec.tagData, payload: Data("안녕".utf8)))
+        let len = try XCTUnwrap(LANFrameCodec.length(fromHeader: frame.prefix(4)))
+        XCTAssertEqual(len, frame.count - 4)
+        let out = try XCTUnwrap(c.decode(body: frame.dropFirst(4)))
+        XCTAssertEqual(out.tag, LANFrameCodec.tagData)
+        XCTAssertEqual(String(decoding: out.payload, as: UTF8.self), "안녕")
+    }
+
+    func testWrongPINFails() throws {
+        let frame = try XCTUnwrap(LANFrameCodec(code: "4822").encode(tag: 1, payload: Data([1, 2, 3])))
+        XCTAssertNil(LANFrameCodec(code: "1111").decode(body: frame.dropFirst(4)))
+    }
+
+    func testHeaderBounds() {
+        XCTAssertNil(LANFrameCodec.length(fromHeader: Data([0, 0, 0, 1])))
+        XCTAssertNil(LANFrameCodec.length(fromHeader: Data([0xFF, 0xFF, 0xFF, 0xFF])))
+        XCTAssertNil(LANFrameCodec.length(fromHeader: Data([0, 0])))
+        XCTAssertEqual(LANFrameCodec.length(fromHeader: Data([0, 0, 0, 64])), 64)
+    }
+}
+
+final class QueueLogicTests: XCTestCase {
+    private func e(_ id: String) -> QueueEntry { QueueEntry(id: id, title: id) }
+    private var q: [QueueEntry] { ["a", "b", "c", "d"].map(e) }
+
+    func testUpcomingAndNext() {
+        let cur = QueueLogic.Current(itemID: "b", storeID: nil)
+        XCTAssertEqual(QueueLogic.upcoming(q, cur: cur).map(\.id), ["b", "c", "d"])
+        XCTAssertEqual(QueueLogic.next(q, cur: cur)?.id, "c")
+        XCTAssertNil(QueueLogic.next(q, cur: .init(itemID: "d", storeID: nil)))
+    }
+
+    func testUnknownCurrentGivesEmpty() {
+        let cur = QueueLogic.Current(itemID: "zzz", storeID: nil)
+        XCTAssertTrue(QueueLogic.upcoming(q, cur: cur).isEmpty)
+    }
+
+    func testStoreIDMatches() {
+        let entries = [e("store:99")]
+        XCTAssertEqual(QueueLogic.index(of: .init(itemID: nil, storeID: "99"), in: entries), 0)
+    }
+
+    func testApplyingOrderKeepsCurrentFirst() {
+        let cur = QueueLogic.Current(itemID: "b", storeID: nil)
+        let r = QueueLogic.applying(order: ["d", "c"], to: q, cur: cur)
+        XCTAssertEqual(r?.map(\.id), ["a", "b", "d", "c"])
+    }
+
+    func testPushingHistoryCap() {
+        var h: [QueueEntry] = []
+        for i in 0..<5 { h = QueueLogic.pushingHistory(h, last: e("x\(i)"), new: e("y\(i)"), cap: 3) }
+        XCTAssertEqual(h.map(\.id), ["x2", "x3", "x4"])
+    }
+
+    func testSteppingBack() {
+        let cur = QueueLogic.Current(itemID: "b", storeID: nil)
+        let r = QueueLogic.steppingBack(history: [e("z")], queue: q, cur: cur)
+        XCTAssertEqual(r?.entries.map(\.id), ["z", "b", "c", "d"])
+        XCTAssertEqual(r?.history.count, 0)
+        XCTAssertNil(QueueLogic.steppingBack(history: [], queue: q, cur: cur))
+    }
+
+    func testInsertingNextAndLast() {
+        let cur = QueueLogic.Current(itemID: "a", storeID: nil)
+        XCTAssertEqual(QueueLogic.inserting(e("n"), into: q, next: true, cur: cur, seed: nil).map(\.id), ["a", "n", "b", "c", "d"])
+        XCTAssertEqual(QueueLogic.inserting(e("n"), into: q, next: false, cur: cur, seed: nil).last?.id, "n")
+    }
+
+    func testEntriesAfter() {
+        XCTAssertEqual(QueueLogic.entriesAfter(anchor: "c", in: q)?.map(\.id), ["d"])
+        XCTAssertNil(QueueLogic.entriesAfter(anchor: "x", in: q))
+    }
+}
+
+final class OrderAndNamingTests: XCTestCase {
+    func testCustomOrder() {
+        let r = CustomOrder.apply(["a", "b", "c"], order: ["c", "a"], id: { $0 })
+        XCTAssertEqual(r, ["c", "a", "b"])
+        XCTAssertEqual(CustomOrder.apply(["a", "b"], order: nil, id: { $0 }), ["a", "b"])
+        XCTAssertEqual(CustomOrder.prune(["a", "x", "b"], keeping: ["a", "b"]), ["a", "b"])
+    }
+
+    func testPlaylistNaming() {
+        XCTAssertEqual(PlaylistNaming.sanitized("  내 목록 \n", fallback: "f"), "내 목록")
+        XCTAssertEqual(PlaylistNaming.sanitized("   ", fallback: "f"), "f")
+        XCTAssertEqual(PlaylistNaming.sanitized(String(repeating: "가", count: 200), fallback: "f").count, PlaylistNaming.maxLength)
+    }
+}

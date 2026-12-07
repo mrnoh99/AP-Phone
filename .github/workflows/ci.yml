@@ -44,6 +44,27 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+  test:
+    name: Unit tests
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Test
+        run: |
+          set -o pipefail
+          DEST=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^()]+' | sed 's/ *$//')
+          echo "simulator: $DEST"
+          xcodebuild test \
+            -project AP-Phone.xcodeproj \
+            -scheme AP-Phone \
+            -destination "platform=iOS Simulator,name=$DEST" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
   # clone 만 하고 바로 Xcode 로 열 수 있도록, 생성된 AP-Phone.xcodeproj 를 main 에 항상 커밋해 둔다.
   project:
     name: Commit generated Xcode project
