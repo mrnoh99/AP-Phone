@@ -221,6 +221,8 @@ final class RemoteControlServer: ObservableObject {
     private func handleListenerState(_ state: NWListener.State) {
         switch state {
         case .ready:
+            // AP-Phone: 같은 앱 안의 리모컨 화면이 127.0.0.1 로 붙을 수 있도록 포트를 적어 둔다
+            if let port = listener?.port { UserDefaults.standard.set(Int(port.rawValue), forKey: "apphone.local.filePort") }
             isListening = true
             networkStatus = nil
             AppLog.shared.add("파일 연결", "리스너 준비됨 — 광고 중")

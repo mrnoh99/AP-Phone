@@ -17,6 +17,10 @@ struct APPhoneApp: App {
     @State private var backgroundedAt: Date?
 
     init() {
+        // 리모컨 화면은 같은 앱 안의 엔진에만(127.0.0.1) 붙는다 — 근처 다른 기기를 찾지 않는다.
+        UserDefaults.standard.set(true, forKey: "apphone.localMode")
+        UserDefaults.standard.removeObject(forKey: "apphone.local.filePort")
+        UserDefaults.standard.removeObject(forKey: "apphone.local.lanPort")
         let registry = SourceRegistry()
         let playlists = PlaylistManager()
         let artwork = ArtworkStore()

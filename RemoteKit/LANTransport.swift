@@ -155,7 +155,26 @@ final class LANTransport {
 
     // MARK: - 리모컨: 탐색 + 접속
 
+    /// AP-Phone: 같은 앱 안의 플레이어(LAN 리스너)에 127.0.0.1 로 바로 접속한다(Bonjour 탐색 없음).
+    private func tryConnectLocal() {
+        guard role == .remote, connection == nil else { return }
+        let gen = generation
+        guard let port = LocalLoopback.lanPort else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, gen == self.generation else { return }
+                self.tryConnectLocal()
+            }
+            return
+        }
+        let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: Self.makeParameters())
+        adopt(conn)
+        conn.start(queue: .main)
+        armHelloTimeout(conn)
+        setStatus("이 아이폰의 플레이어에 접속 중")
+    }
+
     private func startBrowsing() {
+        if LocalLoopback.isOn { tryConnectLocal(); return }
         let gen = generation
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: Self.serviceType, domain: nil),
                           using: Self.makeParameters())
@@ -189,6 +208,7 @@ final class LANTransport {
     /// 끊겨(-65569 DefunctConnection) 탐색기가 아무것도 못 찾는 채로 남을 수 있어서다.
     private func restartBrowser() {
         guard role == .remote else { return }
+        if LocalLoopback.isOn { tryConnectLocal(); return }
         browser?.cancel()
         browser = nil
         startBrowsing()
@@ -208,6 +228,7 @@ final class LANTransport {
     }
 
     private func tryConnectFromResults() {
+        if LocalLoopback.isOn { tryConnectLocal(); return }
         guard role == .remote, connection == nil, let browser else { return }
         for r in browser.browseResults {
             guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == codec.token else { continue }

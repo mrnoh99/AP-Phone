@@ -110,6 +110,7 @@ final class FWPlayerClient: ObservableObject {
         started = true
         status = .searching
         attempt = 0
+        if LocalLoopback.isOn { startLocal(); return }
         startBrowser()
         // 지난번에 연결했던 주소가 있으면 찾기를 기다리지 않고 곧바로 붙어 본다 — Bonjour 이름 찾기와 주소 확인에 걸리는 시간을 건너뛴다.
         if endpoint == nil, let direct = Self.cachedDirectEndpoint() {
@@ -121,6 +122,27 @@ final class FWPlayerClient: ObservableObject {
             connect()
         }
     }
+
+    /// AP-Phone: 이 앱 안의 엔진이 리스너를 올리면(포트가 적힘) 127.0.0.1 로 바로 붙는다. Bonjour 는 쓰지 않는다.
+    private func startLocal() {
+        localTask?.cancel()
+        localTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let done: Bool = await MainActor.run {
+                    guard let self, self.started else { return true }
+                    guard self.endpoint == nil, let port = LocalLoopback.filePort else { return false }
+                    self.playerName = "이 아이폰"
+                    self.currentPlayerName = "이 아이폰"
+                    self.endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+                    self.connect()
+                    return true
+                }
+                if done { return }
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+    }
+    private var localTask: Task<Void, Never>?
 
     /// Bonjour 찾기. 실패하면(예: DNS-SD 가 일시적으로 NoMemory 를 돌려줌) 멈추지 않고 잠시 뒤 다시 시작한다.
     private func startBrowser() {
@@ -180,6 +202,8 @@ final class FWPlayerClient: ObservableObject {
     /// 역할을 바꾸거나 앱을 끝낼 때: 찾기와 연결을 모두 멈춘다(저장한 PIN 과 지난번 주소는 남긴다).
     func stop() {
         started = false
+        localTask?.cancel()
+        localTask = nil
         browser?.cancel()
         browser = nil
         browserRestartTask?.cancel()
@@ -200,6 +224,15 @@ final class FWPlayerClient: ObservableObject {
     /// 찾기를 처음부터 다시(연결이 안 될 때 수동으로). 막 취소한 직후 곧바로 새로 만들면 DNS-SD 가 실패할 수 있어 잠깐 쉰다.
     func rescan() {
         guard started else { start(); return }
+        if LocalLoopback.isOn {
+            AppLog.shared.add("AllPlayer", "이 아이폰의 엔진에 다시 연결")
+            reconnectTask?.cancel(); reconnectTask = nil
+            endpoint = nil
+            teardown(); resetCachedData()
+            status = .connecting
+            startLocal()
+            return
+        }
         AppLog.shared.add("AllPlayer", "다시 찾기")
         browser?.cancel()
         browser = nil
@@ -299,6 +332,10 @@ final class FWPlayerClient: ObservableObject {
 
     private func connect() {
         guard started else { return }
+        // AP-Phone: 엔진 리스너가 다시 올라와 포트가 바뀌었을 수 있다
+        if LocalLoopback.isOn, let port = LocalLoopback.filePort {
+            endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        }
         // 첫 시도는 지난번 주소(있으면)로 바로, 그다음부터는 Bonjour 로 찾은 최신 주소를 우선한다
         if attempt > 0, let fresh = bonjourEndpoint { endpoint = fresh }
         guard let endpoint else { return }

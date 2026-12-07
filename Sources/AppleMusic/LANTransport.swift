@@ -132,6 +132,7 @@ final class LANTransport {
                 guard let self, gen == self.generation else { return }
                 switch state {
                 case .ready:
+                    if let port = self.listener?.port { UserDefaults.standard.set(Int(port.rawValue), forKey: "apphone.local.lanPort") }
                     self.setStatus("광고 중 — 리모컨을 기다리는 중")
                 case .waiting(let e):
                     self.setStatus("대기: " + Self.describe(e))
