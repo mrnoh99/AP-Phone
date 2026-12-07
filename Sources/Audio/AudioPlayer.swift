@@ -1909,7 +1909,7 @@ final class BackgroundAudioKeepAlive {
             // Stay mixable while idle so another app's playback neither stops us nor gets stopped by us.
             // Real playback restores the exclusive category in `stop()` / `configureAudioSession()`.
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            AudioSessionCoordinator.apply(.mixable, reason: "background keep-alive")
             try? session.setActive(true)
             if player == nil { player = Self.makeSilentPlayer() }
             player?.numberOfLoops = -1
@@ -1961,7 +1961,7 @@ final class BackgroundAudioKeepAlive {
             // Keep the (cheap) player instance around for fast restarts.
             player?.currentTime = 0
             // Back to the exclusive category real playback needs (bit-perfect output to the DAC).
-            if wasMixing && restoreExclusive { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
+            if wasMixing && restoreExclusive { AudioSessionCoordinator.apply(.exclusive, reason: "keep-alive stopped") }
         }
     }
 

@@ -17,7 +17,7 @@ extension AudioPlayer {
         // have to switch mode), so it never happens on the main thread.
         AudioSessionQueue.queue.async {
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .default)
+            AudioSessionCoordinator.apply(.exclusive, reason: "file playback")
             // Hi-res USB output is steadier with a larger I/O buffer; latency doesn't
             // matter for playback.
             try? session.setPreferredIOBufferDuration(0.1)
