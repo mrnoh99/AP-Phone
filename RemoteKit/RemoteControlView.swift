@@ -322,6 +322,32 @@ struct RemoteControlView: View {
         .accessibilityLabel("앨범으로 이동")
     }
 
+    /// 슬립 타이머: 정해 둔 시간 뒤에 재생을 멈춘다. 켜져 있으면 강조색으로 표시한다.
+    private var sleepButton: some View {
+        Menu {
+            ForEach([15, 30, 45, 60, 90], id: \.self) { m in
+                Button { app.setSleepTimer(minutes: m) } label: { Label("\(m)분 뒤 멈춤", systemImage: "moon.zzz") }
+            }
+            if app.sleepTimerEnd != nil {
+                Button(role: .destructive) { app.setSleepTimer(minutes: nil) } label: { Label("슬립 타이머 끄기", systemImage: "moon.zzz.fill") }
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: app.sleepTimerEnd != nil ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 20))
+                if let end = app.sleepTimerEnd {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text("\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분").font(.system(size: 9, weight: .semibold))
+                    }
+                } else {
+                    Text("타이머").font(.system(size: 9, weight: .semibold))
+                }
+            }
+        }
+        .menuOrder(.fixed)
+        .foregroundStyle(app.sleepTimerEnd != nil ? app.themeAccent : .white.opacity(0.85))
+        .accessibilityLabel("슬립 타이머")
+    }
+
     private var bottomRow: some View {
         HStack {
             Spacer()
@@ -333,6 +359,8 @@ struct RemoteControlView: View {
 
             Spacer()
             albumButton
+            Spacer()
+            sleepButton
             Spacer()
             outputButton
             Spacer()

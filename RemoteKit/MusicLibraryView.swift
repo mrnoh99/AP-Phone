@@ -185,6 +185,25 @@ struct MiniPlayerBar: View {
             .overlay {
                 if !accessory { RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1) }
             }
+            // 곡 진행 막대: 미니 플레이어 맨 아래의 가는 선(1초마다 갱신, 화면에 보일 때만 그려진다)
+            .overlay(alignment: .bottom) {
+                if let p = app.playback, p.duration > 0 {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        GeometryReader { geo in
+                            let elapsed = p.elapsed + (p.isPlaying ? ctx.date.timeIntervalSince(app.playbackReceivedAt) : 0)
+                            let frac = min(max(elapsed / p.duration, 0), 1)
+                            Capsule().fill(Color.white.opacity(0.18))
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(app.themeAccent).frame(width: geo.size.width * frac)
+                                }
+                        }
+                        .frame(height: 2)
+                    }
+                    .padding(.horizontal, accessory ? 10 : 14)
+                    .padding(.bottom, accessory ? 1 : 2)
+                    .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
             // 연결이 끊기면 흐리게 + 아이콘 — 마지막 곡 정보가 지금 상태처럼 보이지 않게
             .opacity(app.engineConnected(net) ? 1 : 0.5)
