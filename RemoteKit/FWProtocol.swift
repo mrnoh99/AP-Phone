@@ -86,6 +86,8 @@ struct FWPlaybackState: Codable, Hashable {
     var repeatMode: Int = 0
     /// Output volume, 0.0…1.0, so the remote can show and adjust the level.
     var volume: Double = 1.0
+    /// 실제 출력 정보(장치 종류·이름, 출력 샘플레이트, 곡과 다르면 변환 안내). 줄바꿈으로 구분. 없으면 nil.
+    var outputInfo: String? = nil
 }
 
 extension FWPlaybackState {
@@ -107,6 +109,7 @@ extension FWPlaybackState {
         isShuffled = try c.decodeIfPresent(Bool.self, forKey: .isShuffled) ?? false
         repeatMode = try c.decodeIfPresent(Int.self, forKey: .repeatMode) ?? 0
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1.0
+        outputInfo = try c.decodeIfPresent(String.self, forKey: .outputInfo)
     }
 }
 

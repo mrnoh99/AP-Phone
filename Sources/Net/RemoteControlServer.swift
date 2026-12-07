@@ -1,3 +1,4 @@
+import AVFoundation
 import Combine
 import Foundation
 import Network
@@ -192,9 +193,10 @@ final class RemoteControlServer: ObservableObject {
             // Advertise on every available interface (Wi‑Fi *and* wired
             // Ethernet on a multi-homed Mac) plus peer-to-peer, so a remote on
             // any of them can find and reach the player.
-            params.includePeerToPeer = true
+            let localOnly = UserDefaults.standard.bool(forKey: "apphone.localMode")   // AP-Phone: 같은 앱 안의 화면만 접속
+            params.includePeerToPeer = !localOnly
             let listener = try NWListener(using: params)
-            listener.service = NWListener.Service(name: bonjourName, type: fwRemoteServiceType)
+            if !localOnly { listener.service = NWListener.Service(name: bonjourName, type: fwRemoteServiceType) }
             listener.stateUpdateHandler = { [weak self, weak listener] state in
                 Task { @MainActor in
                     // 이미 교체된 옛 리스너의 늦은 신호(.cancelled 등)가 새 리스너의 .ready 를 덮어쓰지 않게 한다
@@ -740,8 +742,43 @@ final class RemoteControlServer: ObservableObject {
             },
             isShuffled: player.isShuffled,
             repeatMode: player.repeatMode.rawValue,
-            volume: player.effectiveVolume
+            volume: player.effectiveVolume,
+            outputInfo: outputInfoText()
         )
+    }
+
+    /// 지금 실제로 소리가 나가는 장치와 샘플레이트. 곡의 샘플레이트와 다르면 변환되고 있음을 알린다.
+    private func outputInfoText() -> String? {
+        guard let track = player.currentTrack else { return nil }
+        var lines: [String] = []
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        if let out = AVAudioSession.sharedInstance().currentRoute.outputs.first {
+            let kind: String
+            switch out.portType {
+            case .usbAudio: kind = "USB 오디오"
+            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: kind = "블루투스"
+            case .builtInSpeaker: kind = "내장 스피커"
+            case .headphones: kind = "헤드폰(유선)"
+            case .airPlay: kind = "AirPlay"
+            default: kind = out.portType.rawValue
+            }
+            lines.append("출력 장치: \(kind) · \(out.portName)")
+        }
+        #else
+        if let device = player.outputDeviceSummary { lines.append("출력 장치: \(device)") }
+        #endif
+        if let out = player.outputSampleRate {
+            var line = "출력 샘플레이트: " + AudioFormatReader.formatSampleRate(out)
+            if let file = track.sampleRate {
+                if abs(out - file) > 1 {
+                    line += " ⚠️ 곡은 " + AudioFormatReader.formatSampleRate(file) + " — 변환되어 출력됩니다"
+                } else {
+                    line += " (곡과 같음)"
+                }
+            }
+            lines.append(line)
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     private static func remoteTracks(_ tracks: [Track]) -> [RemoteTrack] {

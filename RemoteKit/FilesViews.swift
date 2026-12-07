@@ -432,8 +432,35 @@ private struct FilesPlaylistScreen: View {
     @ObservedObject var fw: FWPlayerClient
     let playlistID: String
     let title: String
+    /// 드라이브별 보기: nil 이면 전체, 아니면 그 소스(드라이브)의 곡만
+    @State private var filterSource: String?
 
     private var playlist: FWRemotePlaylist? { fw.library?.playlists.first { $0.id == playlistID } }
+
+    /// 연결돼 있지 않은 드라이브의 곡들이 플레이리스트 안에서 놓인 자리(번호)
+    private var offlineIndices: [Int] {
+        guard let lib = fw.library else { return [] }
+        let live = Set(lib.sources.map(\.id))
+        return (playlist?.tracks ?? []).enumerated().filter { !live.contains($0.element.sourceID) }.map(\.offset)
+    }
+
+    /// 지금 보이는 곡(드라이브 필터 적용). 재생·전체 재생도 이 목록을 쓴다.
+    private var shown: [FWRemoteQueueTrack] {
+        let all = playlist?.tracks ?? []
+        guard let f = filterSource else { return all }
+        return all.filter { $0.sourceID == f }
+    }
+
+    /// 이 플레이리스트에 곡이 있는 드라이브들(연결 여부와 이름)
+    private var driveChoices: [(id: String, name: String, connected: Bool)] {
+        guard let lib = fw.library else { return [] }
+        var seen = Set<String>(); var out: [(String, String, Bool)] = []
+        for t in playlist?.tracks ?? [] where seen.insert(t.sourceID).inserted {
+            if let s = lib.sources.first(where: { $0.id == t.sourceID }) { out.append((t.sourceID, s.displayName, true)) }
+            else { out.append((t.sourceID, lib.missingSources?.first { $0.id == t.sourceID }?.displayName ?? "알 수 없는 드라이브", false)) }
+        }
+        return out
+    }
 
     /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
     private func unavailable(_ t: FWRemoteQueueTrack) -> String? {
@@ -445,7 +472,7 @@ private struct FilesPlaylistScreen: View {
         Group {
             if let playlist, !playlist.tracks.isEmpty {
                 List {
-                    ForEach(Array(playlist.tracks.enumerated()), id: \.offset) { i, t in
+                    ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
                         let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
                         let off = unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
@@ -453,9 +480,9 @@ private struct FilesPlaylistScreen: View {
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                                     isCurrent: isCurrent,
                                     dim: off != nil,
-                                    onTap: { if off == nil { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) } }) {
+                                    onTap: { if off == nil { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } }) {
                             Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
-                            Button { app.playFilesFrom(playlist.tracks, startAt: i, playlistID: playlistID) } label: {
+                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
                                 Label("여기부터 재생", systemImage: "play.circle")
                             }
                             Button { app.queueFiles([t], next: true, label: t.title) } label: {
@@ -478,7 +505,7 @@ private struct FilesPlaylistScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    let tracks = playlist?.tracks ?? []
+                    let tracks = shown
                     Button { app.placeFiles(tracks, .now, label: title) } label: {
                         Label("전체 지금 재생", systemImage: "play.fill")
                     }
@@ -487,6 +514,26 @@ private struct FilesPlaylistScreen: View {
                     }
                     Button { app.placeFiles(tracks, .later, label: title) } label: {
                         Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                    if driveChoices.count > 1 || filterSource != nil {
+                        Divider()
+                        Picker("드라이브별 보기", selection: $filterSource) {
+                            Text("전체").tag(String?.none)
+                            ForEach(driveChoices, id: \.id) { d in
+                                Text(d.connected ? d.name : d.name + " (연결 안 됨)").tag(String?.some(d.id))
+                            }
+                        }
+                    }
+                    let offline = offlineIndices
+                    if !offline.isEmpty {
+                        Divider()
+                        Button(role: .destructive) {
+                            fw.send(.removePlaylistEntry(playlistID: playlistID, at: offline))
+                            filterSource = nil
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { fw.requestLibrary() }
+                        } label: {
+                            Label("연결 안 된 드라이브의 곡 \(offline.count)곡 제거", systemImage: "trash")
+                        }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
                 .disabled(!fw.isConnected || (playlist?.tracks.isEmpty ?? true))

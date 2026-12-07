@@ -187,6 +187,7 @@ final class MultipeerService: NSObject, ObservableObject {
         runOnMain {
             guard self.myRole != .unset else { return }
             self.lan.wakeUp()
+            if UserDefaults.standard.bool(forKey: "apphone.localMode") { return }
             guard self.session.connectedPeers.isEmpty else { return }
             guard !self.isHandshaking else { return }
 
@@ -436,6 +437,7 @@ final class MultipeerService: NSObject, ObservableObject {
 
     /// 현재 역할·토큰으로 광고자와 브라우저를 새로 만들어 시작한다.
     private func makeDiscovery() {
+        if UserDefaults.standard.bool(forKey: "apphone.localMode") { return }   // AP-Phone: 다른 기기와 Multipeer 로 만나지 않는다
         let info = ["token": pairToken, "role": myRole.rawValue]
         advertiser = MCNearbyServiceAdvertiser(peer: myPeerID,
                                                discoveryInfo: info,

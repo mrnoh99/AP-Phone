@@ -354,10 +354,13 @@ struct RemoteControlView: View {
         Menu {
             Text(linked
                  ? (app.activeEngine == .files
-                    ? "출력: 이 아이폰(외장하드 파일) → USB DAC (Marantz SACD 30n)"
-                    : "출력: 이 아이폰 Music → USB DAC (Marantz SACD 30n)")
+                    ? "출력: 이 아이폰(외장하드 파일)"
+                    : "출력: 이 아이폰 Music")
                  : (app.activeEngine == .files ? "이 앱의 플레이어 연결 안 됨" : "이 폰의 플레이어 연결 안 됨"))
             if linked {
+                if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
+                    ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }
+                }
                 ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0) }
             }
             if app.activeEngine == .appleMusic, net.isConnected, !net.connectedPeerNames.isEmpty {

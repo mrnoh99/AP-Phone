@@ -121,9 +121,12 @@ final class LANTransport {
         do {
             let l = try NWListener(using: Self.makeParameters())
             // Bonjour 이름은 63바이트 제한 — 기기 이름(한글 등)을 쓰지 않고 ASCII 로만 만든다.
-            l.service = NWListener.Service(name: "PhoneToPad-\(UUID().uuidString.prefix(8))",
-                                           type: Self.serviceType,
-                                           txtRecord: NWTXTRecord(["t": codec.token]))
+            // AP-Phone: 같은 앱 안의 리모컨 화면만 127.0.0.1 로 붙으므로 Bonjour 로 알리지 않는다(다른 기기가 접속하지 못하게)
+            if !UserDefaults.standard.bool(forKey: "apphone.localMode") {
+                l.service = NWListener.Service(name: "PhoneToPad-\(UUID().uuidString.prefix(8))",
+                                               type: Self.serviceType,
+                                               txtRecord: NWTXTRecord(["t": codec.token]))
+            }
             l.newConnectionHandler = { [weak self] conn in
                 guard let self, gen == self.generation else { conn.cancel(); return }
                 self.accept(conn)
