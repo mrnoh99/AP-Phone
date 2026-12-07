@@ -15,7 +15,9 @@ enum Keychain {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            // iCloud 키체인으로 다른 기기(집/사무실 아이폰·아이패드)와 종단간 암호화되어 동기화된다
+            kSecAttrSynchronizable as String: true
         ]
         SecItemAdd(query as CFDictionary, nil)
     }
@@ -25,6 +27,7 @@ enum Keychain {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,   // 예전(동기화 안 되는) 항목도 읽는다
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -38,8 +41,14 @@ enum Keychain {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+            kSecAttrAccount as String: account,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         SecItemDelete(query as CFDictionary)
+    }
+
+    /// 예전에 이 기기에만 저장한 비밀번호를 iCloud 키체인 동기화 항목으로 다시 저장한다(한 번 실행해도 안전하다).
+    static func migrateToSynchronizable(account: String) {
+        if let pw = password(for: account), !pw.isEmpty { setPassword(pw, for: account) }
     }
 }

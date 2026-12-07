@@ -178,6 +178,18 @@ final class PlaylistManager: ObservableObject {
         persist()
     }
 
+    /// iCloud 에서 온 변경을 반영한다(없으면 추가, 있으면 교체, playlist 가 nil 이면 삭제). 기본 플레이리스트는 지우지 않는다.
+    func applyCloud(id: UUID, playlist: Playlist?) {
+        if let playlist {
+            if let i = playlists.firstIndex(where: { $0.id == id }) { playlists[i] = playlist }
+            else { playlists.append(playlist) }
+        } else {
+            guard !Self.isBuiltIn(id) else { return }
+            playlists.removeAll { $0.id == id }
+        }
+        persist()
+    }
+
     private func persist() {
         store.save(playlists)
     }

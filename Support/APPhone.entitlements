@@ -5,6 +5,9 @@
     <!-- Outbound SMB and other network clients -->
     <key>com.apple.security.network.client</key>
     <true/>
+    <!-- iCloud 키-값 저장소: SMB 서버 정보·파일 플레이리스트 동기화(비밀번호는 iCloud 키체인) -->
+    <key>com.apple.developer.ubiquity-kvstore-identifier</key>
+    <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
     <!-- Bonjour remote-control listener (Mac Catalyst) -->
     <key>com.apple.security.network.server</key>
     <true/>

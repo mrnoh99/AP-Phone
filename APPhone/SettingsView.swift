@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 설정: 음악 소스(외장하드·Files 앱의 폴더, SMB 공유) 추가·이름 변경·삭제, 출력 옵션, 앱 정보.
 struct SettingsView: View {
+    @EnvironmentObject private var cloud: CloudSync
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var registry: SourceRegistry
     @Environment(\.dismiss) private var dismiss
@@ -67,6 +68,18 @@ struct SettingsView: View {
                         let list = registry.sources
                         for i in offsets { registry.remove(list[i]) }
                     }
+                }
+                Section {
+                    HStack {
+                        Label("iCloud 동기화", systemImage: "icloud")
+                        Spacer()
+                        Text(cloud.isAvailable ? "켜짐" : "꺼짐").foregroundStyle(.secondary)
+                    }
+                    Text(cloud.lastMessage + (cloud.lastSync.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("지금 동기화") { cloud.sync(reason: "수동") }.disabled(!cloud.isAvailable)
+                } header: { Text("iCloud") } footer: {
+                    Text("같은 Apple 계정의 다른 기기와 SMB 서버 정보·파일 플레이리스트를 맞춥니다. SMB 비밀번호는 iCloud 키체인으로 옮겨지므로 설정 ▸ Apple 계정 ▸ iCloud ▸ 암호 및 키체인이 켜져 있어야 합니다. 외장하드 폴더는 기기마다 따로입니다.")
                 }
                 Section("앱 정보") {
                     HStack {

@@ -13,6 +13,7 @@ struct APPhoneApp: App {
     private var player: AudioPlayer { services.player }
     private var remoteServer: RemoteControlServer { services.remoteServer }
     private var appleMusic: AppleMusicHost { services.appleMusic }
+    private var cloud: CloudSync { services.cloud }
     @Environment(\.scenePhase) private var scenePhase
     @State private var backgroundedAt: Date?
 
@@ -32,7 +33,8 @@ struct APPhoneApp: App {
             appleMusic: AppleMusicHost())
         let reg = registry
         let audio = player
-        RemoteKitHooks.manageSources = { AnyView(SettingsView().environmentObject(reg).environmentObject(audio)) }
+        let cl = services.cloud
+        RemoteKitHooks.manageSources = { AnyView(SettingsView().environmentObject(reg).environmentObject(audio).environmentObject(cl)) }
     }
 
     var body: some Scene {
@@ -43,6 +45,7 @@ struct APPhoneApp: App {
                     services.started = true
                     registry.loadPersisted()
                     playlists.load()
+                    cloud.start()      // iCloud: SMB 서버 정보·파일 플레이리스트 동기화(받은 것을 먼저 반영)
                     player.restoreLastSession()
                     remoteServer.start()
                     // 한 번에 한 엔진: 파일 재생 ↔ Apple Music
@@ -73,7 +76,10 @@ struct APPhoneApp: App {
                 }
                 // 집/사무실 SMB 서버 중 지금 닿는 쪽을 알아 둔다(곡이 있던 서버에 못 닿으면 다른 서버의 같은 경로로 재생)
                 .onReceive(Timer.publish(every: 20, on: .main, in: .common).autoconnect()) { _ in
-                    if scenePhase == .active { Task { await registry.refreshSMBReachability() } }
+                    if scenePhase == .active {
+                        registry.refreshSMBPasswords()      // iCloud 키체인으로 비밀번호가 뒤늦게 도착했으면 다시 연결
+                        Task { await registry.refreshSMBReachability() }
+                    }
                 }
                 .task { await registry.refreshSMBReachability() }
                 .onChange(of: scenePhase) { _, phase in
@@ -83,6 +89,7 @@ struct APPhoneApp: App {
                         appleMusic.setBackground(true)
                     case .active:
                         registry.refreshLocalFolders()
+                        cloud.sync(reason: "앱 활성화")
                         Task { await registry.refreshSMBReachability() }
                         appleMusic.setBackground(false)
                         let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
@@ -105,10 +112,12 @@ private final class Services {
     let player: AudioPlayer
     let remoteServer: RemoteControlServer
     let appleMusic: AppleMusicHost
+    let cloud: CloudSync
     var started = false
     init(registry: SourceRegistry, playlists: PlaylistManager, artwork: ArtworkStore,
          player: AudioPlayer, remoteServer: RemoteControlServer, appleMusic: AppleMusicHost) {
         self.registry = registry; self.playlists = playlists; self.artwork = artwork
         self.player = player; self.remoteServer = remoteServer; self.appleMusic = appleMusic
+        self.cloud = CloudSync(registry: registry, playlists: playlists)
     }
 }

@@ -96,7 +96,9 @@ final class SourceRegistry: ObservableObject {
 
         // SMB servers.
         for config in smbStore.load() {
+            Keychain.migrateToSynchronizable(account: config.id.uuidString)   // 비밀번호를 iCloud 키체인으로
             let password = smbStore.password(for: config)
+            noteSMBPassword(config, password)
             loaded.append(SMBFileSource(config: config, password: password))
         }
 
@@ -374,6 +376,7 @@ final class SourceRegistry: ObservableObject {
 
     func addSMBServer(_ config: SMBServerConfig, password: String) {
         smbStore.add(config, password: password)
+        noteSMBPassword(config, password)
         let source = SMBFileSource(config: config, password: password)
         sources.append(source)
         prewarm(source, force: true)
@@ -383,6 +386,7 @@ final class SourceRegistry: ObservableObject {
     /// the new host/share/credentials take effect (the old connection is dropped).
     func updateSMBServer(_ config: SMBServerConfig, password: String) {
         smbStore.add(config, password: password)   // upsert by id
+        noteSMBPassword(config, password)
         let updated = SMBFileSource(config: config, password: password)
         if let index = sources.firstIndex(where: { $0.id == config.sourceID }) {
             sources[index] = updated
@@ -390,6 +394,45 @@ final class SourceRegistry: ObservableObject {
             sources.append(updated)
         }
         prewarm(updated, force: true)
+    }
+
+    // MARK: - iCloud 동기화 지원 (서버 정보는 CloudSync, 비밀번호는 iCloud 키체인)
+
+    /// 비밀번호 없이 만들어진 SMB 서버(다른 기기에서 서버 정보만 먼저 도착한 경우). 키체인에 비밀번호가 도착하면 다시 연결한다.
+    private var smbMissingPassword: Set<String> = []
+    private func noteSMBPassword(_ config: SMBServerConfig, _ password: String) {
+        if !config.isGuest, password.isEmpty { smbMissingPassword.insert(config.sourceID) }
+        else { smbMissingPassword.remove(config.sourceID) }
+    }
+
+    /// 등록된 SMB 서버 설정(비밀번호 제외)
+    var smbConfigs: [SMBServerConfig] { sources.compactMap { ($0 as? SMBFileSource)?.config } }
+
+    /// iCloud 에서 온 서버 정보를 반영한다. config 가 nil 이면 그 서버를 지운다.
+    func applyCloudSMB(id: UUID, config: SMBServerConfig?) {
+        let existing = sources.compactMap { $0 as? SMBFileSource }.first { $0.config.id == id }
+        guard let config else {
+            if let existing { remove(existing) }
+            return
+        }
+        if let existing {
+            guard existing.config != config else { return }
+            updateSMBServer(config, password: smbStore.password(for: config))
+        } else {
+            Keychain.migrateToSynchronizable(account: config.id.uuidString)
+            addSMBServer(config, password: smbStore.password(for: config))
+        }
+    }
+
+    /// 키체인에 비밀번호가 뒤늦게 도착했으면 그 서버를 다시 연결한다(주기적으로 부른다).
+    func refreshSMBPasswords() {
+        for id in smbMissingPassword {
+            guard let smb = sources.compactMap({ $0 as? SMBFileSource }).first(where: { $0.id == id }) else {
+                smbMissingPassword.remove(id); continue
+            }
+            let password = smbStore.password(for: smb.config)
+            if !password.isEmpty { updateSMBServer(smb.config, password: password) }
+        }
     }
 
     /// The stored password for an SMB server, for pre-filling the edit form.
