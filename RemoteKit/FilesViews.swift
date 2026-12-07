@@ -35,6 +35,24 @@ private struct FilesRootScreen: View {
     @State private var showPIN = false
     @State private var showManageSources = false
     @State private var pin = ""
+    // 플레이리스트 목록 편집: 새로 만들기 · 이름 바꾸기 · 삭제
+    @State private var showNewPlaylist = false
+    @State private var renaming: FWRemotePlaylist?
+    @State private var nameText = ""
+    @State private var deleting: FWRemotePlaylist?
+
+    private func editMenu(_ p: FWRemotePlaylist) -> some View {
+        Group {
+            if p.id != fwFavoritesPlaylistID {
+                Button { nameText = p.name; renaming = p } label: { Label("이름 바꾸기", systemImage: "pencil") }
+                Button(role: .destructive) { deleting = p } label: { Label("삭제", systemImage: "trash") }
+            }
+        }
+    }
+
+    private func refreshSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { fw.requestLibrary() }
+    }
 
     private var statusColor: Color {
         switch fw.status {
@@ -113,11 +131,19 @@ private struct FilesRootScreen: View {
                         }
                     } header: { Text("연결 안 된 드라이브") }
                 }
-                if let playlists = fw.library?.playlists, !playlists.isEmpty {
-                    Section("AllPlayer 플레이리스트") {
-                        ForEach(playlists) { p in
-                            NavigationLink(value: FilesRoute.playlist(id: p.id, title: p.name)) {
-                                LibraryRow(title: p.name, subtitle: "\(p.tracks.count)곡", leading: .icon("music.note.list"))
+                Section("AllPlayer 플레이리스트") {
+                    Button { nameText = ""; showNewPlaylist = true } label: {
+                        Label("새 플레이리스트…", systemImage: "plus")
+                    }
+                    ForEach(fw.library?.playlists ?? []) { p in
+                        NavigationLink(value: FilesRoute.playlist(id: p.id, title: p.name)) {
+                            LibraryRow(title: p.name, subtitle: "\(p.tracks.count)곡", leading: .icon("music.note.list"))
+                        }
+                        .contextMenu { editMenu(p) }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            if p.id != fwFavoritesPlaylistID {
+                                Button(role: .destructive) { deleting = p } label: { Label("삭제", systemImage: "trash") }
+                                Button { nameText = p.name; renaming = p } label: { Label("이름", systemImage: "pencil") }.tint(.blue)
                             }
                         }
                     }
@@ -131,6 +157,29 @@ private struct FilesRootScreen: View {
         .refreshable { if fw.isConnected { fw.requestLibrary() } else { fw.rescan() } }
         .onAppear { if fw.isConnected { fw.requestLibrary() } }
         .onChange(of: fw.needsPINEntry) { _, needs in if needs { pin = ""; showPIN = true } }
+        .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
+            TextField("이름", text: $nameText)
+            Button("만들기") { app.createFilesPlaylist(name: nameText, tracks: []); refreshSoon() }
+            Button("취소", role: .cancel) {}
+        }
+        .alert("이름 바꾸기", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("이름", text: $nameText)
+            Button("바꾸기") {
+                let name = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let p = renaming, !name.isEmpty { fw.send(.renamePlaylist(playlistID: p.id, name: name)); refreshSoon() }
+                renaming = nil
+            }
+            Button("취소", role: .cancel) { renaming = nil }
+        }
+        .confirmationDialog("플레이리스트 '\(deleting?.name ?? "")' 을(를) 삭제할까요? (음악 파일은 지워지지 않습니다)",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("삭제", role: .destructive) {
+                if let p = deleting { fw.send(.deletePlaylist(playlistID: p.id)); refreshSoon() }
+                deleting = nil
+            }
+            Button("취소", role: .cancel) { deleting = nil }
+        }
         .alert("AllPlayer PIN", isPresented: $showPIN) {
             TextField("PIN", text: $pin).keyboardType(.numberPad)
             Button("연결") { fw.authenticate(with: pin.trimmingCharacters(in: .whitespaces)) }
@@ -581,7 +630,7 @@ private struct FilesPlaylistScreen: View {
                 .environment(\.editMode, $editMode)
                 .bottomClearance()
             } else {
-                LibraryPlaceholder(icon: "music.note.list", text: "곡이 없거나 AllPlayer 와 연결되어 있지 않습니다.")
+                LibraryPlaceholder(icon: "music.note.list", text: "곡이 없거나 AllPlayer 와 연결되어 있지 않습니다. 외장하드의 곡 ⋯ 메뉴에서 '플레이리스트에 추가'를 고르세요. (오른쪽 위 ⋯ 에서 이름 바꾸기·삭제)")
             }
         }
         .navigationTitle(title)
@@ -635,7 +684,7 @@ private struct FilesPlaylistScreen: View {
                         }
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
-                .disabled(!fw.isConnected || (playlist?.tracks.isEmpty ?? true))
+                .disabled(!fw.isConnected)
             }
         }
         .alert("이름 바꾸기", isPresented: $showRename) {
