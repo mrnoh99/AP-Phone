@@ -493,7 +493,7 @@ final class RemoteControlServer: ObservableObject {
                 var batch: [RemoteThumbnail] = []
                 for remote in wanted {
                     let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
-                    let direct = registry.source(for: remote.sourceID)?.directURL(forPath: remote.path)
+                    let direct = registry.source(for: remote.sourceID, path: remote.path)?.directURL(forPath: remote.path)
                     guard let jpeg = await artwork.thumbnailJPEG(track: track, directURL: direct) else { continue }
                     batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
                     if batch.count >= 10 { link.send(.thumbnails(batch)); batch = [] }
@@ -808,7 +808,8 @@ final class RemoteControlServer: ObservableObject {
             },
             missingSources: registry.missingFolders.map {
                 RemoteSource(id: $0.id, displayName: $0.name, symbolName: "externaldrive.badge.xmark")
-            }
+            },
+            substitutesMissing: registry.canSubstituteMissingFolders
         )
     }
 

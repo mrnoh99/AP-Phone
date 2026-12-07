@@ -51,6 +51,13 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
 
     func rename(_ name: String) { displayName = name }
 
+    /// 이 폴더 안에 같은 경로의 파일이 있는가(다른 드라이브의 같은 곡을 찾을 때 쓴다).
+    func hasFile(atPath path: String) -> Bool {
+        guard (try? ensureSecurityScopedAccess()) != nil else { return false }
+        if SACDVirtualPath.split(path) != nil { return false }
+        return FileManager.default.fileExists(atPath: url(forPath: path).path)
+    }
+
     deinit {
         if isSecurityScoped && didStartAccessing {
             rootURL.stopAccessingSecurityScopedResource()

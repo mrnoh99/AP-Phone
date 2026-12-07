@@ -679,7 +679,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             let track = queue[index]
             guard prefetched[track.id] == nil, prefetchTasks[track.id] == nil,
                   recentlyPlayed[track.id] == nil else { continue }   // already cached
-            guard let source = registry.source(for: track.sourceID) else { continue }
+            guard let source = registry.source(for: track.sourceID, path: track.path) else { continue }
             // Never read ahead on an optical drive: ripping upcoming tracks while
             // the current one plays makes the drive seek-thrash and macOS can
             // eject the disc as unreadable. CD tracks are ripped just-in-time.
@@ -713,7 +713,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// (공유 폴더 파일의 다운로드 대기를 없앤다). 로컬·CD·스트리밍 재생 파일은 건너뛴다.
     func prewarm(_ track: Track) {
         guard prefetched[track.id] == nil, prefetchTasks[track.id] == nil,
-              let source = registry.source(for: track.sourceID),
+              let source = registry.source(for: track.sourceID, path: track.path),
               source.kind != .audioCD, source.directURL(forPath: track.path) == nil else { return }
         let ext = (track.path as NSString).pathExtension.lowercased()
         if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
@@ -826,7 +826,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                guard let source = self.registry.source(for: track.sourceID) else {
+                guard let source = self.registry.source(for: track.sourceID, path: track.path) else {
                     // A folder you added (external drive, iCloud…) vs a server: say which.
                     throw track.sourceID.hasPrefix("local:") ? FileSourceError.folderUnavailable
                                                              : FileSourceError.notConnected
@@ -1660,7 +1660,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         let ext = (track.path as NSString).pathExtension.lowercased()
         // (The same song queued twice in a row is a different entry and joins gaplessly like any other.)
         guard index != currentIndex, StreamedPCM.extensions.contains(ext),
-              let source = registry.source(for: track.sourceID) else { return }
+              let source = registry.source(for: track.sourceID, path: track.path) else { return }
         // Where the next track's bytes come from: a share's ranged reads, or a file here.
         let streaming = source as? ByteStreamingSource
         let localURL = streaming == nil ? source.directURL(forPath: track.path) : nil

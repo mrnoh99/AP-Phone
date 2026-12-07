@@ -157,6 +157,8 @@ struct FWRemoteLibrary: Codable, Hashable {
     var playlists: [FWRemotePlaylist]
     /// 등록돼 있지만 지금 연결되지 않은 폴더(뽑아 둔 외장하드). 없을 수 있다.
     var missingSources: [FWRemoteSource]? = nil
+    /// true 면 연결 안 된 드라이브의 곡도 다른 드라이브의 같은 경로 파일로 재생을 시도한다.
+    var substitutesMissing: Bool? = nil
 }
 
 /// A single entry inside a browsed folder.

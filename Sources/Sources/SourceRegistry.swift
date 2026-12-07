@@ -170,6 +170,25 @@ final class SourceRegistry: ObservableObject {
         sources.first { $0.id == id }
     }
 
+    /// 곡이 있던 폴더(드라이브)가 연결돼 있지 않으면, 연결된 다른 폴더에서 같은 경로의 파일을 찾아 그 소스를 돌려준다.
+    /// (사무실/집 드라이브에 같은 음악이 같은 구조로 들어 있는 경우를 위한 자동 연결)
+    func source(for id: String, path: String) -> (any FileSource)? {
+        if let s = source(for: id) { return s }
+        guard missingFolders.contains(where: { $0.id == id }) else { return nil }
+        for s in sources where s.kind == .localFolder {
+            if let local = s as? LocalFileSource, local.hasFile(atPath: path) {
+                DiagnosticsLog.log("source", "'\(path)' — 원래 드라이브가 없어 '\(local.displayName)' 에서 같은 경로의 파일로 재생")
+                return s
+            }
+        }
+        return nil
+    }
+
+    /// 연결 안 된 폴더의 곡을 대신 찾아 볼 수 있는 상태인가(연결된 다른 폴더가 하나라도 있다).
+    var canSubstituteMissingFolders: Bool {
+        !missingFolders.isEmpty && sources.contains { $0.kind == .localFolder }
+    }
+
     // MARK: - Library pre-scan
 
     /// Walks a source's folder tree once, caching listings for fast browsing.

@@ -462,9 +462,18 @@ private struct FilesPlaylistScreen: View {
         return out
     }
 
+    /// 원래 드라이브는 없지만 다른 드라이브에서 대신 재생을 시도할 곡인가
+    private func substituted(_ t: FWRemoteQueueTrack) -> Bool {
+        guard let lib = fw.library, lib.substitutesMissing == true, t.sourceID.hasPrefix("local:"),
+              !lib.sources.contains(where: { $0.id == t.sourceID }) else { return false }
+        return true
+    }
+
     /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
     private func unavailable(_ t: FWRemoteQueueTrack) -> String? {
         guard let lib = fw.library, !lib.sources.contains(where: { $0.id == t.sourceID }) else { return nil }
+        // 다른 드라이브에 같은 경로의 파일이 있으면 그것으로 재생을 시도한다(없으면 재생 시 오류)
+        if lib.substitutesMissing == true, t.sourceID.hasPrefix("local:") { return nil }
         return lib.missingSources?.first { $0.id == t.sourceID }?.displayName ?? ""
     }
 
@@ -476,7 +485,8 @@ private struct FilesPlaylistScreen: View {
                         let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
                         let off = unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
-                                    subtitle: off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" },
+                                    subtitle: off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" }
+                                        ?? (substituted(t) ? "다른 드라이브의 같은 곡으로 재생" : nil),
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                                     isCurrent: isCurrent,
                                     dim: off != nil,
