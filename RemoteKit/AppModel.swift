@@ -36,7 +36,10 @@ final class AppModel: ObservableObject {
     /// 리모컨 측에서 표시할, 플레이어가 보내온 현재 곡 정보
     @Published var nowPlaying: NowPlayingMessage?
     /// 지금 재생을 맡은 엔진. 재생 화면·미니 플레이어는 이쪽의 정보를 보여 주고 버튼도 이쪽으로 간다.
-    @Published var activeEngine: PlaybackEngine = .appleMusic
+    /// 앱을 다시 켜면 마지막에 쓰던 엔진(파일/Apple Music)으로 시작한다.
+    @Published var activeEngine: PlaybackEngine = PlaybackEngine(rawValue: UserDefaults.standard.string(forKey: "apphone.lastEngine") ?? "") ?? .appleMusic {
+        didSet { UserDefaults.standard.set(activeEngine.rawValue, forKey: "apphone.lastEngine") }
+    }
     /// 지금 재생 중인 엔진과 다른 엔진의 곡을 대기열에 더하면 여기에 쌓인다(그 엔진의 대기열이 끝나면 이어서 재생).
     @Published var pendingChain: [PendingItem] = []
     /// 대기열에서 행을 끌어 옮기는 중(목록 스크롤을 잠근다)
@@ -340,7 +343,12 @@ final class AppModel: ObservableObject {
                 // 외장하드(파일)를 재생 중이면 Apple Music 쪽 정보로 화면을 덮어쓰지 않는다.
                 // 단, Apple Music 이 실제로 재생 중이라고 알려 오면(이 폰에서 직접 시작한 경우 등) 엔진을 되돌린다.
                 if self.activeEngine == .files {
-                    guard np.isPlaying, Date() >= self.engineGuardUntil else { return }
+                    // 파일 쪽에 보여 줄 곡이 있으면(재생 중이든 멈춰 있든) Apple Music 이 실제로 재생 중일 때만 되돌린다.
+                    // 파일 쪽에 곡이 하나도 없으면 Apple Music 의 마지막 곡을 그대로 보여 준다.
+                    let fileHasItem = self.fw.state.map { st in st.currentIndex.map { st.queue.indices.contains($0) } ?? false } ?? false
+                    if fileHasItem {
+                        guard np.isPlaying, Date() >= self.engineGuardUntil else { return }
+                    }
                     self.activeEngine = .appleMusic
                 }
                 if Date() < self.optimisticPlayUntil { np.isPlaying = self.optimisticPlaying }
