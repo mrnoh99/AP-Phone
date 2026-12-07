@@ -166,6 +166,14 @@ final class SourceRegistry: ObservableObject {
     }
     #endif
 
+    #if DEBUG
+    /// 단위 테스트용: 영속 저장소를 거치지 않고 상태를 직접 지정한다.
+    func setStateForTesting(sources: [any FileSource], missing: [MissingFolder]) {
+        self.sources = sources
+        self.missingFolders = missing
+    }
+    #endif
+
     func source(for id: String) -> (any FileSource)? {
         sources.first { $0.id == id }
     }
