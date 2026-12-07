@@ -28,6 +28,8 @@ final class BackgroundKeepAlive {
 
     /// 켜져 있어야 하는데 멈췄다면 세션을 다시 활성화하고 재생한다(백그라운드 점검용).
     func ensureRunning() {
+        // AP-Phone: 이 앱의 재생 엔진이 오디오 세션과 백그라운드 유지를 직접 맡는다. 여기서 세션을 또 건드리면 서로 충돌한다.
+        guard !LocalLoopback.isOn else { return }
         guard Self.isEnabled() else { return }
         if player == nil { start(); return }
         if player?.isPlaying == false {
@@ -54,6 +56,7 @@ final class BackgroundKeepAlive {
     }
 
     func apply(enabled: Bool) {
+        guard !LocalLoopback.isOn else { return }
         enabled ? start() : stop()
     }
 
