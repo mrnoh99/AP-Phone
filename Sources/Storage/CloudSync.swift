@@ -39,7 +39,7 @@ final class CloudSync: ObservableObject {
     /// iCloud 에 로그인돼 있고 앱에 iCloud 권한이 있는가
     var isAvailable: Bool { FileManager.default.ubiquityIdentityToken != nil }
 
-    init(registry: SourceRegistry, playlists: PlaylistManager) {
+    nonisolated init(registry: SourceRegistry, playlists: PlaylistManager) {
         self.registry = registry
         self.playlists = playlists
     }
