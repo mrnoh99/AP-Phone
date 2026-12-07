@@ -13,6 +13,7 @@ new=${1:-$((current + 1))}
 
 sed -i.bak -E "s/(CURRENT_PROJECT_VERSION: )\"[0-9]+\"/\1\"$new\"/" project.yml
 for pbx in ./*.xcodeproj/project.pbxproj; do
+  [ -f "$pbx" ] || continue
   sed -i.bak -E "s/(CURRENT_PROJECT_VERSION = )[0-9]+;/\1$new;/" "$pbx"
   rm -f "$pbx.bak"
 done
