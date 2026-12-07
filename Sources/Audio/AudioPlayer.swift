@@ -1024,6 +1024,8 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func startPlayback(playable: PlayableAudio, sourceURL: URL, track: Track, sourceID: String, autoPlay: Bool = true) async {
         cleanupTemp()
         let isCD = registry.source(for: sourceID)?.kind == .audioCD
+        // 유지용 무음 재생이 mixWithOthers 로 남겨 둔 세션을, 실제 재생 전에 배타 카테고리로 되돌린다
+        configureAudioSession()
         // Suspend the audio-CD detection poll BEFORE we touch the disc (the
         // header read below, then streaming): probing the drive concurrently
         // with reads ejects the disc.
@@ -1355,6 +1357,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// Starts a DSD track straight from a share's ranged reads. False if it can't
     /// (the caller then downloads the file as before).
     private func startStreamedDSD(source: any FileSource, streaming: ByteStreamingSource, track: Track) async -> Bool {
+        configureAudioSession()   // 유지용 무음 재생이 남긴 mixWithOthers 세션을 배타 카테고리로 되돌린다
         let ext = (track.path as NSString).pathExtension.lowercased()
         let mode: DSDOutputMode = doPPlaybackProblem(assumingDoP: true) == nil ? .dop : .pcm
         let reader: DSDStreamReader
@@ -1401,6 +1404,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// Starts a FLAC / WAV / AIFF file straight from a share's ranged reads. False if it
     /// can't (the caller then downloads the file as before).
     private func startStreamedFLAC(source: any FileSource, streaming: ByteStreamingSource, track: Track) async -> Bool {
+        configureAudioSession()   // 유지용 무음 재생이 남긴 mixWithOthers 세션을 배타 카테고리로 되돌린다
         let decoder: StreamedPCMDecoder
         let ext = (track.path as NSString).pathExtension.lowercased()
         let openStart = ProcessInfo.processInfo.systemUptime
@@ -1879,7 +1883,10 @@ final class BackgroundAudioKeepAlive {
         queue.async { [self] in active = false }
     }
 
-    func stop() {
+    /// `restoreExclusive`: false 면 mixWithOthers 를 그대로 둔다. Apple Music 이 재생 중일 때 배타 카테고리로 바꾸면
+    /// 그 재생이 끼어들기로 멈추기 때문이다(백그라운드 → 포그라운드로 돌아오는 순간 음악이 멈추던 원인).
+    /// 파일 재생을 시작할 때 `configureAudioSession()` 이 배타 카테고리를 다시 맞춘다.
+    func stop(restoreExclusive: Bool = true) {
         queue.async { [self] in
             if heartbeat != nil { DiagnosticsLog.log("background", "keep-alive stopped"); heartbeat?.cancel(); heartbeat = nil }
             let wasMixing = AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers)
@@ -1889,7 +1896,7 @@ final class BackgroundAudioKeepAlive {
             // Keep the (cheap) player instance around for fast restarts.
             player?.currentTime = 0
             // Back to the exclusive category real playback needs (bit-perfect output to the DAC).
-            if wasMixing { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
+            if wasMixing && restoreExclusive { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
         }
     }
 

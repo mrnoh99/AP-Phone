@@ -131,7 +131,9 @@ extension AudioPlayer {
         if backgroundRemoteEnabled && isInBackground && !isPlaying {
             keepAlive.start()
         } else {
-            keepAlive.stop()
+            // Apple Music 이 재생 중이면 오디오 세션을 배타 카테고리로 바꾸지 않는다(바꾸면 Apple Music 이 멈춘다)
+            let appleMusicPlaying = MPMusicPlayerController.systemMusicPlayer.playbackState == .playing
+            keepAlive.stop(restoreExclusive: !appleMusicPlaying)
         }
         #endif
     }
