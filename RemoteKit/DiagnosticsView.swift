@@ -19,6 +19,7 @@ struct DiagnosticsView: View {
                     row("LAN 직접 연결", net.lanStatus.isEmpty ? "-" : net.lanStatus)
                     row("Multipeer", net.statusDetail)
                     if let ms = net.rttMs { row("지연", String(format: "%.0f ms", ms)) }
+                    ForEach(net.netSummaryLines, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                     if !net.connectedPeerNames.isEmpty { row("상대 기기", net.connectedPeerNames.joined(separator: ", ")) }
                 }
 

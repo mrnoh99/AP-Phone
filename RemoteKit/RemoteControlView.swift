@@ -389,30 +389,13 @@ struct RemoteControlView: View {
                 if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
                     ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }
                 }
-                ForEach(app.nowPlaying?.outputLines ?? [], id: \.self) { Text($0) }
+                // 긴 안내 문구(※ …)는 메뉴를 화면보다 길게 만들어 아래 항목을 못 누르게 하므로 뺀다(연결 진단 화면에서 볼 수 있다)
+                ForEach((app.nowPlaying?.outputLines ?? []).filter { !$0.hasPrefix("※") }, id: \.self) { Text($0) }
             }
             if app.activeEngine == .appleMusic, net.isConnected, !net.connectedPeerNames.isEmpty {
                 Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
             }
-            if app.activeEngine == .appleMusic, net.isConnected, !net.netSummaryLines.isEmpty {
-                Divider()
-                ForEach(net.netSummaryLines, id: \.self) { Text($0) }
-            }
             Divider()
-            Section {
-                ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-                    Button { app.setSleepTimer(minutes: m) } label: { Label("\(m)분 뒤 멈춤", systemImage: "moon.zzz") }
-                }
-                if app.sleepTimerEnd != nil {
-                    Button(role: .destructive) { app.setSleepTimer(minutes: nil) } label: { Label("슬립 타이머 끄기", systemImage: "moon.zzz.fill") }
-                }
-            } header: {
-                if let end = app.sleepTimerEnd {
-                    Text("슬립 타이머 — \(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분 남음")
-                } else {
-                    Text("슬립 타이머")
-                }
-            }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
         } label: {
