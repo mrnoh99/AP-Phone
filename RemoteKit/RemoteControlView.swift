@@ -119,6 +119,7 @@ struct RemoteControlView: View {
             NextUpRow(app: app)
             bottomRow
             Spacer(minLength: 0)
+            Text(AppInfo.credit).font(.system(size: 9)).foregroundStyle(.white.opacity(0.35))
         }
         .padding(.horizontal, compact ? 22 : 28)
         .padding(.top, compact ? 10 : 18)

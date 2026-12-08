@@ -43,7 +43,7 @@ struct RemoteRootView: View {
 
     private var mainContent: some View {
         tabs
-            .overlay(alignment: .top) { HostPINPrompt(fw: app.fw) }
+            .safeAreaInset(edge: .top, spacing: 0) { HostPINPrompt(fw: app.fw) }   // 겹치지 않고 공간을 차지해 안테나 버튼 등을 가리지 않는다
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
             .sheet(isPresented: nowPlayingBinding(regular: false)) {
                 RemoteControlView(app: app, net: net)
