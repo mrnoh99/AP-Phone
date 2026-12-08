@@ -270,8 +270,18 @@ final class RemoteControlServer: ObservableObject {
         listener?.cancel()
         listener = nil
         isRestarting = false
-        startListener()
+        // 옛 Bonjour 등록이 사라지기 전에 같은 이름으로 다시 등록하면 "이름 (2)" 로 이름이 바뀌어 리모트에 본체가 둘로 보인다.
+        // 옛 등록이 내려갈 시간을 준 뒤에 새로 올린다.
+        guard !isRelisting else { return }
+        isRelisting = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard let self else { return }
+            self.isRelisting = false
+            self.startListener()
+        }
     }
+    private var isRelisting = false
 
     private func scheduleListenerRestart() {
         guard !isRestarting else { return }
