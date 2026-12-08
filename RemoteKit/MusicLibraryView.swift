@@ -7,6 +7,13 @@ import SACD30nKit
 struct RemoteRootView: View {
     @ObservedObject var app: AppModel
     @ObservedObject var net: MultipeerService
+    /// iPad(넓은 화면)이면 재생 화면을 시트가 아닌 전체 화면으로 펼친다 — 시트는 작게 떠서 2단 레이아웃이 안 나온다
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private func nowPlayingBinding(regular: Bool) -> Binding<Bool> {
+        Binding(get: { app.showNowPlaying && (sizeClass == .regular) == regular },
+                set: { if !$0 { app.showNowPlaying = false } })
+    }
 
     private var hasTrack: Bool {
         guard let np = app.nowPlaying else { return false }
@@ -16,10 +23,13 @@ struct RemoteRootView: View {
     var body: some View {
         tabs
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
-            .sheet(isPresented: $app.showNowPlaying) {
+            .sheet(isPresented: nowPlayingBinding(regular: false)) {
                 RemoteControlView(app: app, net: net)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.hidden)
+            }
+            .fullScreenCover(isPresented: nowPlayingBinding(regular: true)) {
+                RemoteControlView(app: app, net: net)
             }
             .overlay(alignment: .bottom) {
                 if let toast = app.enqueueToast {
@@ -51,6 +61,11 @@ struct RemoteRootView: View {
     }
 
     private var tabView: some View {
+        tabViewContent
+            .modifier(AdaptiveTabStyle())
+    }
+
+    private var tabViewContent: some View {
         TabView(selection: $app.remoteTab) {
             AppleMusicHomeView(app: app, net: net, mode: .home)
                 .miniPlayerInset(app: app, net: net)
@@ -78,6 +93,21 @@ struct RemoteRootView: View {
                 .tag(RemoteTab.sacd)
                 .tabItem { Label("리모콘", systemImage: "av.remote") }
         }
+    }
+}
+
+/// iPad(iPadOS 18+)에서는 탭이 위쪽 바 ↔ 왼쪽 사이드바로 바뀔 수 있게 한다(iPhone 은 그대로 하단 탭).
+private struct AdaptiveTabStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.0)
+        if #available(iOS 18.0, *) {
+            content.tabViewStyle(.sidebarAdaptable)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
