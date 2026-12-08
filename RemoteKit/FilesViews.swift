@@ -89,8 +89,8 @@ private struct FilesRootScreen: View {
                 if let note = fw.protocolNote {
                     Text(note).font(.caption).foregroundStyle(.orange)
                 }
-                // 같은 와이파이에 FWPlayer 가 둘 이상 보이면(예: Mac) 고른다
-                if fw.players.count > 1 {
+                // 같은 와이파이에 FWPlayer 가 둘 이상 보이면(예: Mac) 고른다 — 연결된 뒤에는 연결된 본체의 소스만 보인다
+                if !fw.isConnected, fw.players.count > 1 {
                     ForEach(fw.players) { p in
                         Button { fw.connect(to: p) } label: {
                             Label(p.name, systemImage: "externaldrive.connected.to.line.below")
