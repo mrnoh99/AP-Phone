@@ -597,6 +597,7 @@ private struct CatalogSongRow: View {
     let enabled: Bool
     let onPlay: () -> Void
     let onPlayFromHere: (() -> Void)?
+    var fromHere: (() -> [QueueEntry])? = nil
 
     /// 보관함 곡의 앨범아트 주소는 인터넷 주소가 아니라 화면에 못 쓴다 — http(s) 인 것만 쓰고, 아니면 카탈로그 곡 ID 로 받아 온다
     private var webArtworkURL: URL? {
@@ -614,7 +615,7 @@ private struct CatalogSongRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
-            TrackMenu(app: app, item: item, onPlayFromHere: onPlayFromHere)
+            TrackMenu(app: app, item: item, onPlayFromHere: onPlayFromHere, fromHere: fromHere)
         }
     }
 }
@@ -658,7 +659,13 @@ private struct PlaylistTracksSheet: View {
                                                        duration: song.duration)
                                 CatalogSongRow(app: app, item: item, artworkURL: song.artwork?.url(width: 100, height: 100),
                                                enabled: net.isConnected,
-                                               onPlay: { play(track) }, onPlayFromHere: { play(track) })
+                                               onPlay: { play(track) }, onPlayFromHere: { play(track) },
+                                               fromHere: {
+                                                   tracks.dropFirst(idx).compactMap { t -> QueueEntry? in
+                                                       guard case .song(let sg) = t, let id = catalogID(of: sg) else { return nil }
+                                                       return app.queueEntry(LibraryItem(id: "store:\(id)", title: sg.title, subtitle: sg.artistName ?? ""))
+                                                   }
+                                               })
                             } else {
                                 Button { } label: { row(track, index: idx) }
                                     .buttonStyle(.plain)

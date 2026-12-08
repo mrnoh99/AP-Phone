@@ -51,7 +51,8 @@ struct QueueView: View {
             }
             .buttonStyle(.plain)
             // 여기부터 재생: 이 곡부터 가장 최근에 들은 곡까지를 대기열 맨 앞에 넣는다
-            TrackMenu(app: app, item: song, onPlayFromHere: { app.playFromHistory(at: index) })
+            TrackMenu(app: app, item: song, onPlayFromHere: { app.playFromHistory(at: index) },
+                      fromHere: { Array(app.appQueueHistory[index...]) })
         }
     }
 
@@ -269,7 +270,7 @@ struct QueueView: View {
                                     TrackMenu(app: app, item: item, onPlayFromHere: {
                                         onPlay(item, shuffleOn)
                                         dismiss()
-                                    })
+                                    }, fromHere: { items[index...].map { app.queueEntry($0) } })
                                 }
                             }
                         }
