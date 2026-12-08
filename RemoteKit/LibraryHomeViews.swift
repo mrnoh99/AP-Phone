@@ -99,7 +99,7 @@ struct LibraryHome: View {
         } else if let err = app.libraryLists[recentRequest]?.error {
             Text(err).font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16)
         } else if !net.isConnected {
-            Text("이 폰의 플레이어 연결을 기다리는 중")
+            Text("플레이어 연결을 기다리는 중")
                 .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 16)
         } else {
             HStack(spacing: 10) {

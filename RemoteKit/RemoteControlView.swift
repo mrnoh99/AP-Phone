@@ -387,8 +387,8 @@ struct RemoteControlView: View {
             Text(linked
                  ? (app.activeEngine == .files
                     ? (LocalLoopback.isOn ? "출력: 이 기기(외장하드 파일)" : "출력: \(app.fw.playerName ?? "본체")")
-                    : "출력: 이 아이폰 Music")
-                 : (app.activeEngine == .files ? "이 앱의 플레이어 연결 안 됨" : "이 폰의 플레이어 연결 안 됨"))
+                    : (LocalLoopback.isOn ? "출력: 이 기기 Music" : "출력: \(net.connectedPeerNames.first ?? app.fw.playerName ?? "본체") Music"))
+                 : (LocalLoopback.isOn ? "이 기기의 플레이어 연결 안 됨" : "본체 연결 안 됨"))
             if linked {
                 if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
                     ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }
@@ -440,7 +440,7 @@ struct RemoteControlView: View {
                     }
                 }
                 Section {
-                    Text("DAC 표시창에 나오는 샘플레이트가 실제로 들어간 신호입니다. 이 화면의 값은 아이폰이 읽은 참고 값입니다.")
+                    Text("DAC 표시창에 나오는 샘플레이트가 실제로 들어간 신호입니다. 이 화면의 값은 재생하는 기기가 읽은 참고 값입니다.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -463,7 +463,7 @@ struct RemoteControlView: View {
             }
             return "파일"
         }
-        return app.nowPlaying?.output?.rateText ?? "iPhone"
+        return app.nowPlaying?.output?.rateText ?? (LocalLoopback.isOn ? "이 기기" : (net.connectedPeerNames.first ?? app.fw.playerName ?? "본체"))
     }
 
     /// 출력이 곡의 샘플레이트와 달라 변환되고 있는가(배지를 주황색으로)

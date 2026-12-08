@@ -170,6 +170,11 @@ final class LANTransport {
     }
 
     private func accept(_ conn: NWConnection) {
+        if LoopbackGuard.shouldRefuse(conn) {
+            setStatus("단독 모드 — 이 기기 밖에서 온 접속을 거절")
+            conn.cancel()
+            return
+        }
         // 여러 리모컨이 함께 붙을 수 있다. 너무 많으면 인증 안 된 것부터, 없으면 가장 오래된 것을 버린다.
         if conns.count >= Self.maxPeers {
             let victim = conns.first { !readyConns.contains(ObjectIdentifier($0)) } ?? conns[0]

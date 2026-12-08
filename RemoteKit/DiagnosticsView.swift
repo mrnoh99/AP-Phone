@@ -30,15 +30,15 @@ struct DiagnosticsView: View {
                             BackgroundKeepAlive.shared.apply(enabled: on)
                         }
                 } header: { Text("백그라운드") } footer: {
-                    Text("무음 오디오로 앱이 멈추지 않게 합니다(다른 앱 소리와 섞임). 아이폰(리모컨)은 소리 경로가 아니라 켜 두어도 안전합니다.")
+                    Text("무음 오디오로 앱이 멈추지 않게 합니다(다른 앱 소리와 섞임). 리모트로 쓰는 기기는 소리 경로가 아니라 켜 두어도 안전합니다.")
                 }
 
                 Section("앱 정보") {
                     row("이 기기", "v\(AppInfo.version) (\(AppInfo.build)) · 리모컨")
                     if let peer = net.peerBuild {
-                        row("이 폰 앱 빌드", peer)
+                        row("본체 앱 빌드", peer)
                     } else if net.isConnected {
-                        row("이 폰 앱 빌드", "확인 중…")
+                        row("본체 앱 빌드", "확인 중…")
                     }
                     if net.isConnected {
                         Button("상대 기기(이 폰) 로그 가져오기") { app.sendCommand(.requestLog) }

@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let server: RemoteControlServer
     let onPINChanged: (String) -> Void
+    var onLiveSwitch: ((AppRole) -> Void)? = nil
     @EnvironmentObject private var cloud: CloudSync
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var registry: SourceRegistry
@@ -19,7 +20,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                RoleSettingsSection(server: server, onPINChanged: onPINChanged)
+                RoleSettingsSection(server: server, onPINChanged: onPINChanged, onLiveSwitch: onLiveSwitch)
                 Section("출력") {
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")

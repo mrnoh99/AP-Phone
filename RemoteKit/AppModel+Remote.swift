@@ -15,7 +15,7 @@ extension AppModel {
             return false
         }
         guard !multipeer.isConnected else { return true }
-        showToast("⚠️ 이 폰와 연결되어 있지 않아 명령을 보내지 못했습니다")
+        showToast("⚠️ 본체와 연결되어 있지 않아 명령을 보내지 못했습니다")
         return false
     }
 
@@ -109,7 +109,7 @@ extension AppModel {
     /// 해제한 척 화면만 바꾸면 실제 상태와 어긋나므로, 해제는 하지 않고 안내만 한다.
     func explainNoUnfavorite() {
         Haptics.light()
-        showToast("즐겨찾기 해제는 이 폰의 Music 앱에서 해 주세요")
+        showToast("즐겨찾기 해제는 재생하는 기기의 Music 앱에서 해 주세요")
     }
 
     /// 곡 행 별 버튼: 목록·보관함 곡 번호까지 반영한 현재 상태를 뒤집는다.

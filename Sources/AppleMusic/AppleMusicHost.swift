@@ -84,6 +84,12 @@ final class AppleMusicHost: ObservableObject {
         startPositionUpdates()
     }
 
+    /// 단독 ↔ 본체 전환: 광고 여부가 바뀌었으니 LAN·Multipeer 를 새로 시작한다(이 앱 안의 화면은 자동으로 다시 붙는다).
+    func restartNetworking() {
+        guard started else { return }
+        multipeer.start(role: .player, code: pairingCode)
+    }
+
     // MARK: - 백그라운드 자가 복구
 
     private var healTimer: Timer?

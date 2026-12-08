@@ -1179,7 +1179,7 @@ private struct SaveFilesQueueSheet: View {
                     Toggle("이미 재생한 곡 포함 (\(current)곡)", isOn: $includePlayed)
                         .disabled(current == 0)
                 } footer: {
-                    Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 이 폰에 새 플레이리스트로 만들어집니다.")
+                    Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 재생하는 기기에 새 플레이리스트로 만들어집니다.")
                 }
             }
             .navigationTitle("플레이리스트로 저장")

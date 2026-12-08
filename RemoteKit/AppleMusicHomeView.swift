@@ -76,7 +76,7 @@ struct AppleMusicHomeView: View {
                 } else {
                     List {
                         if !net.isConnected {
-                            Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
+                            Text("플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(sections) { section in
@@ -162,7 +162,7 @@ struct AppleMusicHomeView: View {
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
                 if !net.isConnected {
-                    Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
+                    Text("플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
                 }
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
@@ -647,7 +647,7 @@ private struct PlaylistTracksSheet: View {
                 } else {
                     List {
                         if !net.isConnected {
-                            Text("이 폰의 플레이어가 연결되면 탭해서 재생할 수 있습니다.")
+                            Text("플레이어가 연결되면 탭해서 재생할 수 있습니다.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(Array(tracks.enumerated()), id: \.offset) { idx, track in

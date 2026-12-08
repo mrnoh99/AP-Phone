@@ -68,6 +68,14 @@ public enum AppRole: String, CaseIterable, Identifiable {
         return p
     }
 
+    /// 단독 ↔ 본체: 재시작 없이 광고 여부만 바꾼다(엔진이 이미 돌고 있을 때). 포트·코드는 건드리지 않는다.
+    public static func applyAdvertise(_ role: AppRole, to d: UserDefaults = .standard) {
+        d.set(role.advertises, forKey: advertiseKey)
+    }
+
+    /// 앱을 다시 열지 않고 바꿀 수 있는 전환인가(양쪽 다 엔진이 도는 역할끼리)
+    public static func canSwitchLive(from a: AppRole, to b: AppRole) -> Bool { a.runsEngine && b.runsEngine }
+
     /// 역할에 맞게 엔진·화면이 읽는 플래그를 맞춘다(앱 시작·역할 선택 때, 엔진과 화면을 만들기 전에 부른다).
     public static func applyFlags(_ role: AppRole, to d: UserDefaults = .standard) {
         d.set(role.usesLoopback, forKey: LocalLoopback.modeKey)

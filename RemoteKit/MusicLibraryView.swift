@@ -286,7 +286,7 @@ struct MiniPlayerBar: View {
     }
 }
 
-/// 라이브러리 탭: 이 폰의 플레이어의 음악 목록을 받아와 보여주고, 탭하면 이 폰에서 재생한다.
+/// 라이브러리 탭: 플레이어의 음악 목록을 받아와 보여주고, 탭하면 이 폰에서 재생한다.
 /// - 플레이리스트: Apple Music 의 폴더(트리) 구조 그대로
 /// - 앨범: 지금 재생 중인 곡이 속한 앨범의 수록곡(목차)
 struct MusicLibraryView: View {
@@ -898,7 +898,7 @@ private struct CurrentAlbumView: View {
     var body: some View {
         Group {
             if !net.isConnected && app.libraryLists[request] == nil {
-                LibraryPlaceholder(icon: "iphone", text: "이 폰의 플레이어 연결을 기다리는 중")
+                LibraryPlaceholder(icon: "iphone", text: "플레이어 연결을 기다리는 중")
             } else if !hasTrack {
                 LibraryPlaceholder(icon: "square.stack", text: "재생 중인 곡이 없습니다.")
             } else {

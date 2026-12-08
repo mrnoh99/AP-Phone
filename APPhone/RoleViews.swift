@@ -60,11 +60,14 @@ struct RolePickerView: View {
 struct RoleSettingsSection: View {
     let server: RemoteControlServer?
     let onPINChanged: (String) -> Void
+    /// 단독 ↔ 본체 전환을 재시작 없이 적용(엔진 쪽 네트워크를 새로 시작)
+    var onLiveSwitch: ((AppRole) -> Void)? = nil
     @State private var pending: AppRole?
     @State private var changed = false
+    @State private var liveNote: String?
     @State private var showPIN = false
     @State private var pinText = ""
-    private let current = AppRole.stored() ?? .standalone
+    @State private var current = AppRole.stored() ?? .standalone
 
     var body: some View {
         Section {
@@ -77,6 +80,9 @@ struct RoleSettingsSection: View {
             if changed {
                 Text("역할을 바꿨습니다. 앱을 완전히 종료한 뒤 다시 여세요.").font(.footnote).foregroundStyle(.orange)
             }
+            if let note = liveNote {
+                Text(note).font(.footnote).foregroundStyle(.green)
+            }
             if current == .host, let server {
                 HostPINRows(server: server, showPIN: $showPIN, pinText: $pinText)
             }
@@ -87,11 +93,27 @@ struct RoleSettingsSection: View {
                             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                             titleVisibility: .visible) {
             Button("바꾸기", role: .destructive) {
-                if let r = pending { AppRole.save(r); changed = true }
+                if let r = pending {
+                    let live = AppRole.canSwitchLive(from: current, to: r) && onLiveSwitch != nil
+                    AppRole.save(r)
+                    if live {
+                        AppRole.applyAdvertise(r)
+                        current = r
+                        onLiveSwitch?(r)
+                        liveNote = r == .host ? "본체로 바꿨습니다. 근처 리모트가 이 기기를 찾을 수 있습니다." : "단독으로 바꿨습니다. 다른 기기의 접속을 받지 않습니다."
+                        changed = false
+                    } else {
+                        changed = true; liveNote = nil
+                    }
+                }
                 pending = nil
             }
             Button("취소", role: .cancel) { pending = nil }
-        } message: { Text("재생 중이면 멈춥니다. 바꾼 역할은 앱을 다시 열면 적용됩니다.") }
+        } message: {
+            Text(pending.map { AppRole.canSwitchLive(from: current, to: $0) && onLiveSwitch != nil }  == true
+                 ? "재생은 계속됩니다. 이 앱 안의 연결이 잠깐 다시 맺어질 수 있습니다."
+                 : "재생 중이면 멈춥니다. 바꾼 역할은 앱을 다시 열면 적용됩니다.")
+        }
         .alert("PIN 바꾸기", isPresented: $showPIN) {
             TextField("4자리 숫자", text: $pinText).keyboardType(.numberPad)
             Button("바꾸기") {

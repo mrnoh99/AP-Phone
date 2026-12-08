@@ -43,3 +43,23 @@ final class AppRoleTests: XCTestCase {
         XCTAssertTrue(d.bool(forKey: LocalLoopback.modeKey)); XCTAssertFalse(d.bool(forKey: AppRole.advertiseKey))
     }
 }
+
+final class AppRoleSwitchTests: XCTestCase {
+    func testLiveSwitchOnlyBetweenEngineRoles() {
+        XCTAssertTrue(AppRole.canSwitchLive(from: .standalone, to: .host))
+        XCTAssertTrue(AppRole.canSwitchLive(from: .host, to: .standalone))
+        XCTAssertFalse(AppRole.canSwitchLive(from: .standalone, to: .remote))
+        XCTAssertFalse(AppRole.canSwitchLive(from: .remote, to: .host))
+    }
+
+    func testApplyAdvertiseTouchesOnlyAdvertise() {
+        let d = UserDefaults(suiteName: "AppRoleSwitchTests")!
+        d.removePersistentDomain(forName: "AppRoleSwitchTests")
+        d.set(5555, forKey: LocalLoopback.filePortKey)
+        AppRole.applyAdvertise(.host, to: d)
+        XCTAssertTrue(d.bool(forKey: AppRole.advertiseKey))
+        XCTAssertEqual(d.integer(forKey: LocalLoopback.filePortKey), 5555)   // 포트는 그대로
+        AppRole.applyAdvertise(.standalone, to: d)
+        XCTAssertFalse(d.bool(forKey: AppRole.advertiseKey))
+    }
+}

@@ -463,7 +463,7 @@ extension NowPlayingMessage {
     /// 음질·출력 정보 문구(메뉴·상세 화면 표시용). 표시할 정보가 없으면 빈 배열.
     var outputLines: [String] {
         var lines: [String] = []
-        // 외장하드 파일 재생(FWPlayer): FWPlayer 가 알려 준 음원 형식. 이 폰 오디오 세션 값이 아니다.
+        // 외장하드 파일 재생(FWPlayer): FWPlayer 가 알려 준 음원 형식. 재생하는 기기의 오디오 세션 값이 아니다.
         if let out = output, out.portType == "FWPlayer" {
             if let format = out.portName, !format.isEmpty { lines.append("음원 형식(AllPlayer가 알려 준 값): \(format)") }
             if let c = catalog?.source, !c.isEmpty { lines.append("곡 정보: \(c)") }
@@ -477,7 +477,7 @@ extension NowPlayingMessage {
             lines.append(hint)
         }
         if !lines.isEmpty {
-            lines.append("※ 샘플레이트는 이 폰 오디오 세션 값, 제공 음질은 카탈로그 정보입니다. 실제 값은 DAC 표시를 확인하세요.")
+            lines.append("※ 샘플레이트는 재생하는 기기의 오디오 세션 값, 제공 음질은 카탈로그 정보입니다. 실제 값은 DAC 표시를 확인하세요.")
         }
         return lines
     }

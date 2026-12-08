@@ -133,8 +133,8 @@ final class FWPlayerClient: ObservableObject {
                 let done: Bool = await MainActor.run {
                     guard let self, self.started else { return true }
                     guard self.endpoint == nil, let port = LocalLoopback.filePort else { return false }
-                    self.playerName = "이 아이폰"
-                    self.currentPlayerName = "이 아이폰"
+                    self.playerName = "이 기기"
+                    self.currentPlayerName = "이 기기"
                     self.endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
                     self.connect()
                     return true
@@ -227,7 +227,7 @@ final class FWPlayerClient: ObservableObject {
     func rescan() {
         guard started else { start(); return }
         if LocalLoopback.isOn {
-            AppLog.shared.add("AllPlayer", "이 아이폰의 엔진에 다시 연결")
+            AppLog.shared.add("AllPlayer", "이 기기의 엔진에 다시 연결")
             reconnectTask?.cancel(); reconnectTask = nil
             endpoint = nil
             teardown(); resetCachedData()
@@ -398,7 +398,7 @@ final class FWPlayerClient: ObservableObject {
             do { try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000) } catch { return }
             await MainActor.run {
                 guard let self, !Task.isCancelled, self.status == .connecting, !self.isBackgrounded else { return }
-                AppLog.shared.add("AllPlayer", "4초 안에 응답이 없어 다시 연결(이 폰에서 AllPlayer 가 앞에 있는지 확인)")
+                AppLog.shared.add("AllPlayer", "4초 안에 응답이 없어 다시 연결(본체에서 AllPlayer 가 앞에 있는지 확인)")
                 self.reconnect()
             }
         }

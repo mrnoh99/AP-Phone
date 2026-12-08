@@ -345,6 +345,11 @@ final class RemoteControlServer: ObservableObject {
     // MARK: - Connections
 
     private func accept(_ connection: NWConnection) {
+        if LoopbackGuard.shouldRefuse(connection) {
+            AppLog.shared.add("파일 연결", "단독 모드 — 이 기기 밖에서 온 접속을 거절")
+            connection.cancel()
+            return
+        }
         let link = RemoteLink(connection: connection)
         AppLog.shared.add("파일 연결", "리모컨이 접속 시도")
         let id = ObjectIdentifier(link)

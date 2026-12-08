@@ -170,7 +170,7 @@ final class LANTransport {
         adopt(conn)
         conn.start(queue: .main)
         armHelloTimeout(conn)
-        setStatus("이 아이폰의 플레이어에 접속 중")
+        setStatus("이 기기의 플레이어에 접속 중")
     }
 
     private func startBrowsing() {
