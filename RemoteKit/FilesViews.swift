@@ -518,15 +518,15 @@ private struct FileTrackRow: View {
                     isCurrent: isCurrent,
                     onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
             Button { app.playFilesNow([track]) } label: { Label("지금 재생", systemImage: "play.fill") }
-            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
             Button { app.queueFiles([track], next: true, label: track.title) } label: {
                 Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
             }
             Button { app.queueFiles([track], next: false, label: track.title) } label: {
                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
             }
+            Divider()
+            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
             if index + 1 < folderTracks.count {
-                Divider()
                 Button { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") } label: {
                     Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
@@ -663,14 +663,15 @@ private struct FilesPlaylistScreen: View {
                                     dim: off != nil,
                                     onTap: { if off == nil { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } }) {
                             Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
-                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
-                                Label("여기부터 재생", systemImage: "play.circle")
-                            }
                             Button { app.queueFiles([t], next: true, label: t.title) } label: {
                                 Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
                             }
                             Button { app.queueFiles([t], next: false, label: t.title) } label: {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                            Divider()
+                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
+                                Label("여기부터 재생", systemImage: "play.circle")
                             }
                             let rest = shown[i...].filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
                             if rest.count > 1 {

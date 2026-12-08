@@ -210,6 +210,9 @@ final class MusicController: ObservableObject {
 
     // MARK: - 곡 정보 수집 (Music + Classical)
 
+    /// Mac(iPad 용 앱을 Mac 에서 실행): Music 앱의 재생 정보를 읽을 길이 막혀 있을 때(MediaRemote 차단) 앱이 시작한 곡으로 대신한다.
+    var fallbackNowPlaying: (() -> NowPlayingMessage?)?
+
     private func bestMessage() -> NowPlayingMessage {
         let volume = AVAudioSession.sharedInstance().outputVolume
         let fromSystem = messageFromSystemPlayer(volume: volume)
@@ -233,7 +236,8 @@ final class MusicController: ObservableObject {
         }
         let candidates = order.compactMap { $0 }
         // 텍스트는 제목이 유효한 첫 소스 기준
-        guard var best = candidates.first(where: { isValidTrack($0) }) else {
+        guard var best = candidates.first(where: { isValidTrack($0) })
+                ?? (Platform.isMacLike ? fallbackNowPlaying?() : nil) else {
             return emptyMessage(volume: volume)
         }
         // 앨범아트가 비어 있으면 다른 소스의 아트로 채운다.

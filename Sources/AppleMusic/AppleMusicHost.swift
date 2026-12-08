@@ -211,7 +211,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// 이 화면의 다음/이전 버튼: 리모컨 명령과 같은 경로를 거쳐, Apple Music 대기열 끝에서 '이어서 재생 예정'으로 넘어가게 한다
-    func uiTogglePlayPause() { lastUserPauseAt = Date(); music.togglePlayPause() }
+    func uiTogglePlayPause() { lastUserPauseAt = Date(); music.togglePlayPause(); macNote(.playPause) }
     func uiNext() { handle(CommandMessage(command: .next)) }
     func uiPrev() { handle(CommandMessage(command: .prev)) }
 
@@ -324,8 +324,9 @@ final class AppleMusicHost: ObservableObject {
     }
 
     func fileEngineDidStart() {
-        let wasActive = appleMusicActive
+        let wasActive = appleMusicActive || macFallbackOn
         appleMusicActive = false
+        macFallbackOn = false
         if Platform.isMacLike {
             // Mac: systemMusicPlayer 의 재생 상태를 믿을 수 없어 playbackState 로는 멈춰야 하는지 알 수 없다.
             // Music 앱이 재생 중이었다고 보이면 멈춘다.
@@ -363,6 +364,7 @@ final class AppleMusicHost: ObservableObject {
 
     private func wire() {
         library.nowPlayingHint = { [weak self] in self?.music.current }
+        music.fallbackNowPlaying = { [weak self] in self?.macFallbackMessage() }
         library.onPlaybackStarted = { [weak self] in
             self?.music.publishBurst(force: true)
             self?.sendPosition()
@@ -444,7 +446,49 @@ final class AppleMusicHost: ObservableObject {
         }
     }
 
+    // MARK: Mac 대체 곡 정보 · 앱 창 되찾기
+    // Mac(iPad 용 앱을 Mac 에서 실행)에서는 Music 앱의 재생 정보를 읽을 수 없다(MediaRemote 차단). 앱이 시작·조작한 곡을 관리 대기열에서 찾아 대신 보여 준다.
+    private var macFallbackOn = false
+    private var macFallbackIndex = 0
+    private var macFallbackPlaying = false
+
+    private func macNote(_ command: AMRemoteCommand) {
+        guard Platform.isMacLike else { return }
+        switch command {
+        case .playLibrary: macFallbackOn = true; macFallbackIndex = 0; macFallbackPlaying = true; reactivateAppWindow()
+        case .play: macFallbackPlaying = true
+        case .pause: macFallbackPlaying = false
+        case .playPause: macFallbackPlaying.toggle()
+        case .next: macFallbackIndex = min(macFallbackIndex + 1, max(0, library.managedQueue.count - 1)); macFallbackPlaying = true
+        case .prev: macFallbackIndex = max(0, macFallbackIndex - 1); macFallbackPlaying = true
+        default: return
+        }
+        music.publishBurst(force: true)
+    }
+
+    func macFallbackMessage() -> NowPlayingMessage? {
+        guard Platform.isMacLike, macFallbackOn, !(fileEngineIsActive?() ?? false) else { return nil }
+        let q = library.managedQueue
+        guard !q.isEmpty else { return nil }
+        let e = q[min(macFallbackIndex, q.count - 1)]
+        return NowPlayingMessage(title: e.title, artist: e.artist ?? "", album: "", isPlaying: macFallbackPlaying,
+                                 volume: AVAudioSession.sharedInstance().outputVolume, artworkJPEG: nil)
+    }
+
+    /// Mac: Music 앱이 앞으로 나와 이 앱 창이 가려지면, 재생을 시작한 직후 이 앱 창을 다시 앞으로 가져온다(되도록 몇 번 시도).
+    private func reactivateAppWindow() {
+        guard Platform.isMacLike else { return }
+        for delay in [0.6, 1.6, 3.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                let app = UIApplication.shared
+                guard let session = app.openSessions.first else { return }
+                app.requestSceneSessionActivation(session, userActivity: nil, options: nil, errorHandler: nil)
+            }
+        }
+    }
+
     private func handle(_ cmd: CommandMessage) {
+        defer { macNote(cmd.command) }
         let sp = MPMusicPlayerController.systemMusicPlayer
         if cmd.command == .pause || cmd.command == .playPause { lastUserPauseAt = Date() }
         if cmd.command != .playPause || sp.playbackState != .playing { yieldFileEngineIfNeeded(for: cmd.command) }
