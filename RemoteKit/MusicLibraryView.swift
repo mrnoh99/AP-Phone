@@ -43,6 +43,7 @@ struct RemoteRootView: View {
 
     private var mainContent: some View {
         tabs
+            .background(HostPINPrompt(fw: app.fw))
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
             .sheet(isPresented: nowPlayingBinding(regular: false)) {
                 RemoteControlView(app: app, net: net)
@@ -1529,5 +1530,29 @@ private struct FullAlbumInlineList: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+
+/// 리모트 역할: 본체가 PIN 을 요구하면 어느 탭에서든 곧바로 입력창을 띄운다(예전엔 파일 탭에서만 물었다).
+/// 입력한 PIN 은 Apple Music 연결 코드로도 쓰인다(FWPlayerClient.onAuthenticated).
+private struct HostPINPrompt: View {
+    @ObservedObject var fw: FWPlayerClient
+    @State private var show = false
+    @State private var pin = ""
+
+    var body: some View {
+        Color.clear
+            .onChange(of: fw.needsPINEntry) { _, needs in
+                if needs, !LocalLoopback.isOn { pin = ""; show = true }
+            }
+            .onAppear { if fw.needsPINEntry, !LocalLoopback.isOn { pin = ""; show = true } }
+            .alert("본체 PIN", isPresented: $show) {
+                TextField("4자리 PIN", text: $pin).keyboardType(.numberPad)
+                Button("연결") { fw.authenticate(with: pin.trimmingCharacters(in: .whitespaces)) }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("\(fw.playerName ?? "본체")의 설정 ▸ 역할에 있는 PIN 을 입력하세요." + (fw.authError.map { "\n" + $0 } ?? ""))
+            }
     }
 }
