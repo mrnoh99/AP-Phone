@@ -45,6 +45,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var players: [FWDiscoveredPlayer] = []
     @Published private(set) var playerName: String?
     @Published private(set) var needsPINEntry = false
+    private var fallbackTried = Set<String>()
+    private static let lastPINAccount = "__last__"
     @Published private(set) var authError: String?
     @Published private(set) var state: FWPlaybackState?
     /// 이 폰가 소유한 '이어서 재생 예정' 목록(이 폰가 보낸 것을 그대로 보여 준다)
@@ -545,6 +547,11 @@ final class FWPlayerClient: ObservableObject {
             } else if let id = playerName, let saved = FWPINStore.pin(for: id) {
                 needsPINEntry = false
                 authenticate(with: saved)
+            } else if let id = playerName, !fallbackTried.contains(id), let last = FWPINStore.pin(for: Self.lastPINAccount) {
+                // 본체 이름을 바꾸면 저장해 둔 PIN 을 못 찾는다 — 마지막으로 성공한 PIN 을 이름마다 한 번만 시도한다(틀리면 입력창)
+                fallbackTried.insert(id)
+                needsPINEntry = false
+                authenticate(with: last)
             } else if let auto = autoPIN {
                 needsPINEntry = false
                 authenticate(with: auto)
@@ -557,6 +564,7 @@ final class FWPlayerClient: ObservableObject {
             if result.success {
                 if let pin = pendingPIN, let id = playerName {
                     FWPINStore.save(pin, for: id)
+                    FWPINStore.save(pin, for: Self.lastPINAccount)
                 }
                 if let pin = pendingPIN { onAuthenticated?(pin) }
                 pendingPIN = nil
@@ -567,7 +575,8 @@ final class FWPlayerClient: ObservableObject {
                 send(.requestLibrary)
             } else {
                 pendingPIN = nil
-                if let id = playerName { FWPINStore.remove(for: id) }
+                // 잠금("Too many wrong PINs")은 PIN 이 틀린 것이 아니므로 저장된 PIN 을 지우지 않는다
+                if let id = playerName, result.message?.contains("Too many") != true { FWPINStore.remove(for: id) }
                 authError = result.message ?? "PIN 이 맞지 않습니다."
                 needsPINEntry = true
                 status = .awaitingPIN
