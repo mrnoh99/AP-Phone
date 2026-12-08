@@ -30,6 +30,7 @@ struct RolePickerView: View {
                     .multilineTextAlignment(.trailing)
                     .submitLabel(.done)
                     .onSubmit { DeviceName.save(nameText); nameChanged = true }
+                    .onChange(of: nameText) { _, v in DeviceName.save(v); nameChanged = true }   // 입력하는 대로 저장(엔터를 안 눌러도 남는다)
             }
             Text(current == .remote
                  ? "본체에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요."

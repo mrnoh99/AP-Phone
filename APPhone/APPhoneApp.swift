@@ -15,6 +15,7 @@ struct APPhoneApp: App {
     @State private var backgroundedAt: Date?
 
     init() {
+        DeviceName.restoreIfNeeded()   // 재설치로 지워진 기기 이름을 키체인에서 되살린다(엔진이 이름을 읽기 전에)
         let stored = AppRole.stored()
         _role = State(initialValue: stored)
         if let stored {
