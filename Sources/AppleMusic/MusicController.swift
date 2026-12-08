@@ -145,6 +145,14 @@ final class MusicController: ObservableObject {
         }
     }
 
+    /// 음량의 미세한 흔들림만으로는 다시 보내지 않는다 (매초 재전송 방지).
+    private static func differs(_ a: NowPlayingMessage, _ b: NowPlayingMessage?) -> Bool {
+        guard let b else { return true }
+        var x = a
+        x.volume = b.volume
+        return x != b || abs(a.volume - b.volume) >= 0.02
+    }
+
     private func applyPublishedMessage(force: Bool = false) {
         let msg = enrichArtwork(bestMessage())
         let playingChanged = msg.isPlaying != lastSent?.isPlaying
@@ -154,7 +162,7 @@ final class MusicController: ObservableObject {
             || msg.album != lastSent?.album
         current = msg
         // 제목·아티스트는 앨범아트보다 먼저 보내 리모컨에 빨리 표시한다.
-        if force || metadataChanged || playingChanged || artworkChanged || msg != lastSent {
+        if force || metadataChanged || playingChanged || artworkChanged || Self.differs(msg, lastSent) {
             lastSent = msg
             onNowPlayingChanged?(msg)
         }
@@ -215,7 +223,8 @@ final class MusicController: ObservableObject {
 
     private func bestMessage() -> NowPlayingMessage {
         let volume = AVAudioSession.sharedInstance().outputVolume
-        let fromSystem = messageFromSystemPlayer(volume: volume)
+        // Mac 에서는 systemMusicPlayer 가 부정확하고 매 폴링마다 ITMediaItem 경고만 남기므로 읽지 않는다.
+        let fromSystem = Platform.isMacLike ? nil : messageFromSystemPlayer(volume: volume)
         let fromRemote = systemRemote.currentInfo().flatMap { messageFromInfoDict($0, volume: volume) }
         let fromCenter = MPNowPlayingInfoCenter.default().nowPlayingInfo
             .flatMap { messageFromInfoDict($0, volume: volume) }
