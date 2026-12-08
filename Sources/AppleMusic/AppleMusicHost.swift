@@ -324,9 +324,16 @@ final class AppleMusicHost: ObservableObject {
     }
 
     func fileEngineDidStart() {
+        let wasActive = appleMusicActive
         appleMusicActive = false
-        let sp = MPMusicPlayerController.systemMusicPlayer
-        if sp.playbackState == .playing { sp.pause() }
+        if Platform.isMacLike {
+            // Mac: systemMusicPlayer 의 재생 상태를 믿을 수 없어 playbackState 로는 멈춰야 하는지 알 수 없다.
+            // Music 앱이 재생 중이었다고 보이면 Music 앱 쪽 원격 명령(pause)으로 멈춘다.
+            if wasActive || music.current?.isPlaying == true { music.pause() }
+        } else {
+            let sp = MPMusicPlayerController.systemMusicPlayer
+            if sp.playbackState == .playing { sp.pause() }
+        }
         // 파일이 재생을 맡았으니 'Apple Music 재생 중이었다' 기억을 지운다. 지우지 않으면 파일 재생 중에 Apple Music 곡을
         // '다음에 재생'으로 추가하는 순간(예약 구간이 생김) 폴링이 멈춰 있는 Apple Music 을 '끝났다'로 오판해 즉시 넘어간다.
         appleMusicWasPlaying = false
