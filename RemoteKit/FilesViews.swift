@@ -525,6 +525,15 @@ private struct FileTrackRow: View {
             Button { app.queueFiles([track], next: false, label: track.title) } label: {
                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
             }
+            if index + 1 < folderTracks.count {
+                Divider()
+                Button { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") } label: {
+                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                Button { app.queueFiles(Array(folderTracks[index...]), next: false, label: "여기부터 \(folderTracks.count - index)곡") } label: {
+                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+            }
         }
         // 다른 곡 목록과 같은 스와이프: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 대기열에 추가
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -662,6 +671,15 @@ private struct FilesPlaylistScreen: View {
                             }
                             Button { app.queueFiles([t], next: false, label: t.title) } label: {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                            }
+                            let rest = shown[i...].filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
+                            if rest.count > 1 {
+                                Button { app.queueFiles(Array(rest), next: true, label: "여기부터 \(rest.count)곡") } label: {
+                                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                }
+                                Button { app.queueFiles(Array(rest), next: false, label: "여기부터 \(rest.count)곡") } label: {
+                                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                                }
                             }
                             Divider()
                             Button(role: .destructive) {
