@@ -328,8 +328,15 @@ final class AppleMusicHost: ObservableObject {
         appleMusicActive = false
         if Platform.isMacLike {
             // Mac: systemMusicPlayer 의 재생 상태를 믿을 수 없어 playbackState 로는 멈춰야 하는지 알 수 없다.
-            // Music 앱이 재생 중이었다고 보이면 Music 앱 쪽 원격 명령(pause)으로 멈춘다.
-            if wasActive || music.current?.isPlaying == true { music.pause() }
+            // Music 앱이 재생 중이었다고 보이면 멈춘다.
+            // MediaRemote 의 pause 는 '지금 재생 중인 앱'에 가는데, 파일이 막 재생을 시작해 그 앱이 이 앱이 되어 있을 수 있다 —
+            // 그래서 Music 앱을 직접 조작하는 시스템 플레이어로 멈춘다(조금 뒤 한 번 더).
+            if wasActive || appleMusicWasPlaying || music.current?.isPlaying == true {
+                let sp = MPMusicPlayerController.systemMusicPlayer
+                sp.pause()
+                AppLog.shared.add("대기열", "Mac: 파일 재생 시작 — Music 앱 재생을 멈춤")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { sp.pause() }
+            }
         } else {
             let sp = MPMusicPlayerController.systemMusicPlayer
             if sp.playbackState == .playing { sp.pause() }
