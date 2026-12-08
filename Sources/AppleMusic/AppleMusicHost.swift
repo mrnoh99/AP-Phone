@@ -830,12 +830,18 @@ final class AppleMusicHost: ObservableObject {
         guard started else { return }
         let sp = MPMusicPlayerController.systemMusicPlayer
         pollAppleMusicQueueEnd()
+        if Platform.isMacLike { MacNowPlayingFetcher.shared.refreshPosition() }
         let pos: PlaybackPosition
-        if let item = sp.nowPlayingItem, item.playbackDuration > 0 {
+        if !Platform.isMacLike || !appleMusicActive, let item = sp.nowPlayingItem, item.playbackDuration > 0 {
             macEstimateKey = nil
             pos = PlaybackPosition(elapsed: sp.currentPlaybackTime,
                                    duration: item.playbackDuration,
                                    isPlaying: sp.playbackState == .playing)
+        } else if Platform.isMacLike, appleMusicActive, !(fileEngineIsActive?() ?? false),
+                  let mp = MacNowPlayingFetcher.shared.currentPosition() {
+            // Mac: Music 앱에서 실제 재생 위치를 읽는다 (건너뛰기·되감기도 반영).
+            macEstimateKey = nil
+            pos = PlaybackPosition(elapsed: mp.elapsed, duration: mp.duration, isPlaying: mp.isPlaying)
         } else if let est = estimatedMacPosition() {
             pos = est
         } else {

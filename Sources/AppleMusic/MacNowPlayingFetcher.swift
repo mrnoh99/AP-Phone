@@ -25,6 +25,46 @@ final class MacNowPlayingFetcher {
         cachedInfo
     }
 
+    /// Music 앱의 실제 재생 위치(초)·길이(초). 진행 막대용. 최근(3초 이내)에 읽은 값만 돌려준다.
+    struct MusicPosition { var elapsed: Double; var duration: Double; var isPlaying: Bool }
+    private var cachedPosition: (MusicPosition, Date)?
+    private var isFetchingPosition = false
+
+    func currentPosition() -> MusicPosition? {
+        guard let (pos, at) = cachedPosition, Date().timeIntervalSince(at) < 3 else { return nil }
+        var p = pos
+        if p.isPlaying { p.elapsed = min(p.duration, p.elapsed + Date().timeIntervalSince(at)) }
+        return p
+    }
+
+    func refreshPosition() {
+        #if targetEnvironment(macCatalyst)
+        queue.async { [weak self] in
+            guard let self, !self.isFetchingPosition else { return }
+            self.isFetchingPosition = true
+            defer { self.isFetchingPosition = false }
+            let script = """
+            tell application "Music"
+                if player state is not stopped then
+                    return ((player position) as text) & tab & ((duration of current track) as text) & tab & ((player state is playing) as text)
+                end if
+            end tell
+            return ""
+            """
+            guard let out = Self.runAppleScript(script)?.stringValue, !out.isEmpty else {
+                DispatchQueue.main.async { self.cachedPosition = nil }
+                return
+            }
+            let parts = out.split(separator: "\t").map(String.init)
+            // 지역 설정에 따라 소수점이 쉼표로 올 수 있다.
+            func num(_ t: String) -> Double? { Double(t.replacingOccurrences(of: ",", with: ".")) }
+            guard parts.count >= 3, let e = num(parts[0]), let d = num(parts[1]), d > 0 else { return }
+            let pos = MusicPosition(elapsed: e, duration: d, isPlaying: parts[2].lowercased() == "true")
+            DispatchQueue.main.async { self.cachedPosition = (pos, Date()) }
+        }
+        #endif
+    }
+
     func refresh(completion: (() -> Void)? = nil) {
         guard Platform.isMacLike else {
             completion?()
