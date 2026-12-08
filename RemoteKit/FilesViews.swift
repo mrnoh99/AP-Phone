@@ -383,6 +383,7 @@ struct FileRowEdit {
     var canMoveUp: Bool
     var canMoveDown: Bool
     var remove: (() -> Void)?
+    var removeLabel = "대기열에서 제거"
 }
 
 private struct FileSongRow<MenuItems: View>: View {
@@ -422,22 +423,7 @@ private struct FileSongRow<MenuItems: View>: View {
             }
             .buttonStyle(.plain)
             Menu {
-                menu()
-                if let track {
-                    locateButton(track)
-                    addToPlaylistMenu(track)
-                }
-                if let edit {
-                    Divider()
-                    Button(action: edit.moveUp) { Label("위로 이동", systemImage: "arrow.up") }
-                        .disabled(!edit.canMoveUp)
-                    Button(action: edit.moveDown) { Label("아래로 이동", systemImage: "arrow.down") }
-                        .disabled(!edit.canMoveDown)
-                    if let remove = edit.remove {
-                        Divider()
-                        Button(role: .destructive, action: remove) { Label("대기열에서 제거", systemImage: "trash") }
-                    }
-                }
+                fullMenu
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.body)
@@ -448,13 +434,7 @@ private struct FileSongRow<MenuItems: View>: View {
             }
             .buttonStyle(.plain)
         }
-        .contextMenu {      // 행을 길게 눌러도 같은 메뉴
-            menu()
-            if let track {
-                locateButton(track)
-                addToPlaylistMenu(track)
-            }
-        }
+        .contextMenu { fullMenu }      // 행을 길게 눌러도 같은 메뉴
         .onAppear { if let track { fw.requestThumbnail(for: track) } }
         .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
             TextField("이름", text: $newPlaylistName)
@@ -467,10 +447,30 @@ private struct FileSongRow<MenuItems: View>: View {
         }
     }
 
-    /// "파일 위치 보기" — 그 곡이 들어 있는 폴더를 연다
+    /// Apple Music 곡 메뉴와 같은 순서: 재생·대기열 항목 → 플레이리스트에 추가 → 위/아래 이동·제거 → 폴더로 이동(Apple Music 의 "앨범으로 이동" 자리)
+    @ViewBuilder private var fullMenu: some View {
+        menu()
+        if let track { addToPlaylistMenu(track) }
+        if let edit {
+            Divider()
+            Button(action: edit.moveUp) { Label("위로 이동", systemImage: "arrow.up") }
+                .disabled(!edit.canMoveUp)
+            Button(action: edit.moveDown) { Label("아래로 이동", systemImage: "arrow.down") }
+                .disabled(!edit.canMoveDown)
+            if let remove = edit.remove {
+                Button(role: .destructive, action: remove) { Label(edit.removeLabel, systemImage: "trash") }
+            }
+        }
+        if let track {
+            Divider()
+            locateButton(track)
+        }
+    }
+
+    /// "폴더로 이동" — 그 곡이 들어 있는 폴더를 연다
     private func locateButton(_ track: FWRemoteQueueTrack) -> some View {
         Button { app.showFileLocation(sourceID: track.sourceID, path: track.path) } label: {
-            Label("파일 위치 보기", systemImage: "folder")
+            Label("폴더로 이동", systemImage: "folder")
         }
     }
 
@@ -518,14 +518,13 @@ private struct FileTrackRow: View {
                     isCurrent: isCurrent,
                     onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
             Button { app.playFilesNow([track]) } label: { Label("지금 재생", systemImage: "play.fill") }
+            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
             Button { app.queueFiles([track], next: true, label: track.title) } label: {
                 Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
             }
             Button { app.queueFiles([track], next: false, label: track.title) } label: {
                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
             }
-            Divider()
-            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
             if index + 1 < folderTracks.count {
                 Button { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") } label: {
                     Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -661,17 +660,23 @@ private struct FilesPlaylistScreen: View {
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                                     isCurrent: isCurrent,
                                     dim: off != nil,
+                                    edit: FileRowEdit(
+                                        moveUp: { fw.send(.movePlaylistEntry(playlistID: playlistID, from: [real], to: real - 1)); refreshSoon() },
+                                        moveDown: { fw.send(.movePlaylistEntry(playlistID: playlistID, from: [real], to: real + 2)); refreshSoon() },
+                                        canMoveUp: filterSource == nil && real > 0,
+                                        canMoveDown: filterSource == nil && real < playlist.tracks.count - 1,
+                                        remove: { fw.send(.removePlaylistEntry(playlistID: playlistID, at: [real])); refreshSoon() },
+                                        removeLabel: "플레이리스트에서 제거"),
                                     onTap: { if off == nil { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } }) {
                             Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
+                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
+                                Label("여기부터 재생", systemImage: "play.circle")
+                            }
                             Button { app.queueFiles([t], next: true, label: t.title) } label: {
                                 Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
                             }
                             Button { app.queueFiles([t], next: false, label: t.title) } label: {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                            }
-                            Divider()
-                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
-                                Label("여기부터 재생", systemImage: "play.circle")
                             }
                             let rest = shown[i...].filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
                             if rest.count > 1 {
@@ -682,11 +687,6 @@ private struct FilesPlaylistScreen: View {
                                     Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                                 }
                             }
-                            Divider()
-                            Button(role: .destructive) {
-                                fw.send(.removePlaylistEntry(playlistID: playlistID, at: [real]))
-                                refreshSoon()
-                            } label: { Label("플레이리스트에서 제거", systemImage: "minus.circle") }
                         }
                     }
                     .onMove(perform: filterSource == nil ? { from, to in
