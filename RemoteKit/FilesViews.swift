@@ -264,6 +264,10 @@ private struct FilesFolderScreen: View {
         let tracks = FWMapping.audioTracks(in: listing)
         return ScrollViewReader { proxy in
             List {
+                if let via = listing.via {
+                    Label("이 서버에 닿지 않아 '\(via)' 의 같은 폴더를 보여 줍니다", systemImage: "arrow.triangle.swap")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
                 ForEach(listing.items) { item in
                     switch item.kind {
                     case .directory:

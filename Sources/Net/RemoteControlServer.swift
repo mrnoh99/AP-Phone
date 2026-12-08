@@ -867,9 +867,13 @@ final class RemoteControlServer: ObservableObject {
     }
 
     private func buildListing(sourceID: String, path: String, forceRefresh: Bool) async -> RemoteListing {
-        guard let source = registry.source(for: sourceID) else {
+        guard let original = registry.source(for: sourceID) else {
             return RemoteListing(sourceID: sourceID, path: path, items: [], error: "Source not found.")
         }
+        // 이 서버에 닿지 않으면 연결된 다른 SMB 서버의 같은 경로를 대신 보여 준다(곡의 sourceID 는 그대로 둔다)
+        let alt = registry.browsingAlternative(forUnreachable: sourceID)
+        let source = alt ?? original
+        let via: String? = alt.map { $0.displayName }
 
         do {
             var entries = try await (forceRefresh ? source.refresh(path: path) : source.list(path: path))
@@ -888,13 +892,16 @@ final class RemoteControlServer: ObservableObject {
                     return nil
                 }
             }
-            return RemoteListing(sourceID: sourceID, path: path, items: items, error: nil)
+            return RemoteListing(sourceID: sourceID, path: path, items: items, error: nil, via: via)
         } catch {
+            let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return RemoteListing(
                 sourceID: sourceID,
                 path: path,
                 items: [],
-                error: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                error: alt != nil
+                    ? "'\(original.displayName)' 에 닿지 않아 '\(via ?? "")' 에서 찾았지만 같은 폴더가 없습니다. (\(reason))"
+                    : reason
             )
         }
     }

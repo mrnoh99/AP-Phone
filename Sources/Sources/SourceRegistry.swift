@@ -243,6 +243,12 @@ final class SourceRegistry: ObservableObject {
         return sources.first { $0.id != id && $0.kind == .smb && !unreachableSMB.contains($0.id) }
     }
 
+    /// 닿지 않는 SMB 서버의 폴더를 둘러볼 때 대신 보여 줄 연결된 다른 SMB 서버(없으면 nil).
+    func browsingAlternative(forUnreachable id: String) -> (any FileSource)? {
+        guard source(for: id)?.kind == .smb, unreachableSMB.contains(id) else { return nil }
+        return sources.first { $0.id != id && $0.kind == .smb && !unreachableSMB.contains($0.id) }
+    }
+
     /// 곡이 있던 폴더(드라이브)가 연결돼 있지 않으면, 연결된 다른 폴더에서 같은 경로의 파일을 찾아 그 소스를 돌려준다.
     /// (사무실/집 드라이브에 같은 음악이 같은 구조로 들어 있는 경우를 위한 자동 연결)
     func source(for id: String, path: String) -> (any FileSource)? {

@@ -181,6 +181,8 @@ struct RemoteListing: Codable, Hashable {
     var path: String
     var items: [RemoteFileItem]
     var error: String?
+    /// 원래 서버에 닿지 않아 이 서버의 같은 폴더를 대신 보여 줄 때 그 서버 이름. 없을 수 있다.
+    var via: String? = nil
 }
 
 /// One source's matches in a library search.

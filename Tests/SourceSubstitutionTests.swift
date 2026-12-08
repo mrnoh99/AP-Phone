@@ -81,6 +81,16 @@ final class SourceSubstitutionTests: XCTestCase {
         XCTAssertEqual(reg.source(for: home.id, path: "A/b.flac")?.id, home.id)
     }
 
+    func testBrowsingAlternative() {
+        let home = smb("home"), office = smb("office")
+        let reg = SourceRegistry()
+        reg.setStateForTesting(sources: [home, office], missing: [], unreachable: [home.id])
+        XCTAssertEqual(reg.browsingAlternative(forUnreachable: home.id)?.id, office.id)
+        XCTAssertNil(reg.browsingAlternative(forUnreachable: office.id))   // 닿는 서버는 대체 없음
+        reg.setStateForTesting(sources: [home, office], missing: [], unreachable: [home.id, office.id])
+        XCTAssertNil(reg.browsingAlternative(forUnreachable: home.id))
+    }
+
     func testBothUnreachableKeepsOriginal() {
         let home = smb("home"), office = smb("office")
         let reg = SourceRegistry()
