@@ -142,6 +142,7 @@
 		D57193FA2E09AA387E18D784 /* BoundedCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C4D239538A559F5A0CD4E7B /* BoundedCache.swift */; };
 		D5796BB5BEA205DCD49A459A /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C90A7BBB74296CE826E7954 /* CloudSync.swift */; };
 		D9B4BD6B8D6AA0454F7EB00C /* AddToPlaylistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC267E833E36B8E27AFE01F /* AddToPlaylistView.swift */; };
+		DDB833A559C394A1EF8C0B42 /* PlaylistAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */; };
 		DDD0C9CB94CCCD8910BAC795 /* ITunesSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67AB879BB5B570E0BE94FB98 /* ITunesSearch.swift */; };
 		DFF14D690BA8741DE8D93E27 /* FolderListingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3726263D3B3AAD0456A5FE80 /* FolderListingCache.swift */; };
 		E092FA16F206EACFF7F43A40 /* CDDiscLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18D2F45A09F10E7B2F40EEA9 /* CDDiscLookup.swift */; };
@@ -189,6 +190,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistAvailability.swift; sourceTree = "<group>"; };
 		039BF38B713C0A5A2578F829 /* PCMDecimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PCMDecimator.swift; sourceTree = "<group>"; };
 		05C3D7798E4094D768060839 /* FileLocationLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileLocationLogic.swift; sourceTree = "<group>"; };
 		08EFBF0695785231C447643D /* dst_ac.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = dst_ac.h; sourceTree = "<group>"; };
@@ -519,6 +521,7 @@
 			isa = PBXGroup;
 			children = (
 				8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */,
+				017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */,
 				540878CA8BAE05E915C79006 /* RemoteControlServer.swift */,
 				5AA23086466678BF37629F0E /* RemotePairingGuard.swift */,
 			);
@@ -927,6 +930,7 @@
 				525AC7E18266650F4D1D576F /* PlaybackRowInteraction.swift in Sources */,
 				BD1F1A99F175B104A312EFD6 /* PlayerView.swift in Sources */,
 				AECC8127BF8144F133EB98DA /* Playlist.swift in Sources */,
+				DDB833A559C394A1EF8C0B42 /* PlaylistAvailability.swift in Sources */,
 				D2E84CF1ED532B400723548C /* PlaylistDetailView.swift in Sources */,
 				E6DCD09798EA925F2E6A9A3F /* PlaylistManager.swift in Sources */,
 				7586EC548353B0B78B908505 /* PlaylistStore.swift in Sources */,
