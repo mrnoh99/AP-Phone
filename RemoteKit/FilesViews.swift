@@ -140,7 +140,9 @@ private struct FilesRootScreen: View {
                     }
                     ForEach(fw.library?.playlists ?? []) { p in
                         NavigationLink(value: FilesRoute.playlist(id: p.id, title: p.name)) {
-                            LibraryRow(title: p.name, subtitle: "\(p.tracks.count)곡", leading: .icon("music.note.list"))
+                            LibraryRow(title: p.name,
+                                       subtitle: "\(p.tracks.count)곡" + ((p.partialPaths?.count ?? 0) > 0 ? " · 한쪽 서버에만 있는 곡 \(p.partialPaths!.count)" : ""),
+                                       leading: .icon("music.note.list"))
                         }
                         .contextMenu { editMenu(p) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -629,7 +631,8 @@ private struct FilesPlaylistScreen: View {
                         let off = unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
                                     subtitle: off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" }
-                                        ?? (substituted(t) ? "다른 드라이브의 같은 곡으로 재생" : nil),
+                                        ?? (substituted(t) ? "다른 드라이브의 같은 곡으로 재생"
+                                            : (playlist.partialPaths?.contains(t.path) == true ? "⚠︎ 일부 서버에만 있는 곡" : nil)),
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                                     isCurrent: isCurrent,
                                     dim: off != nil,

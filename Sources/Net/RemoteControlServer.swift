@@ -478,6 +478,7 @@ final class RemoteControlServer: ObservableObject {
             if player.bitPerfectMode { pushState(to: link) }
 
         case .requestLibrary:
+            schedulePartialScan()
             link.send(.library(buildLibrary()))
 
         case .browse(let sourceID, let path):
@@ -664,7 +665,41 @@ final class RemoteControlServer: ObservableObject {
         link.send(.state(makePlaybackState()))
     }
 
+    // MARK: 한쪽 서버에만 있는 곡 미리 확인
+
+    private var partialCache: [UUID: (signature: String, paths: Set<String>)] = [:]
+    private var partialScanRunning = false
+
+    /// 파일 서버가 둘 이상 연결돼 있으면 플레이리스트 곡을 백그라운드로 확인해 캐시한다(바뀐 것만).
+    private func schedulePartialScan() {
+        guard !partialScanRunning else { return }
+        let sources = registry.sources.filter { ($0.kind == .smb || $0.kind == .localFolder) && !registry.unreachableSMB.contains($0.id) }
+        let sig = sources.map(\.id).sorted().joined(separator: ",")
+        let todo = playlists.playlists.filter {
+            !PlaylistManager.isBuiltIn($0.id) && !$0.entries.isEmpty
+                && partialCache[$0.id]?.signature != sig + "|" + String($0.entries.hashValue)
+        }
+        guard sources.count >= 2, !todo.isEmpty else { return }
+        partialScanRunning = true
+        Task { [weak self] in
+            var results: [(UUID, String, Set<String>)] = []
+            for p in todo {
+                let paths = await PlaylistAvailability.partialPaths(tracks: p.entries, sources: sources)
+                results.append((p.id, sig + "|" + String(p.entries.hashValue), paths))
+            }
+            guard let self else { return }
+            var changed = false
+            for (id, signature, paths) in results {
+                if self.partialCache[id]?.paths != paths { changed = true }
+                self.partialCache[id] = (signature, paths)
+            }
+            self.partialScanRunning = false
+            if changed { self.broadcastLibrary() }
+        }
+    }
+
     private func broadcastLibrary() {
+        schedulePartialScan()
         let library = buildLibrary()
         for client in clients.values where client.isAuthenticated {
             client.link.send(.library(library))
@@ -824,7 +859,8 @@ final class RemoteControlServer: ObservableObject {
                     name: playlist.name,
                     tracks: playlist.entries.map {
                         RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)
-                    }
+                    },
+                    partialPaths: partialCache[playlist.id].map { Array($0.paths) }
                 )
             },
             missingSources: registry.missingFolders.map {

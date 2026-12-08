@@ -28,6 +28,18 @@ final class SourceSubstitutionTests: XCTestCase {
         LocalFileSource(id: id, displayName: id, rootURL: root, kind: .localFolder, isSecurityScoped: false)
     }
 
+    func testPartialPathsFindsOneSidedTracks() async throws {
+        let home = local("home", try makeRoot(files: ["A/both.flac", "A/homeonly.flac", "B/x.flac"]))
+        let office = local("office", try makeRoot(files: ["A/both.flac", "A/officeonly.flac"]))
+        let entries = ["A/both.flac", "A/homeonly.flac", "A/officeonly.flac", "B/x.flac"].map {
+            PlaylistEntry(sourceID: "home", path: $0, title: $0)
+        }
+        let partial = await PlaylistAvailability.partialPaths(tracks: entries, sources: [home, office])
+        XCTAssertEqual(partial, ["A/homeonly.flac", "A/officeonly.flac", "B/x.flac"])
+        let single = await PlaylistAvailability.partialPaths(tracks: entries, sources: [home])
+        XCTAssertTrue(single.isEmpty)
+    }
+
     func testHasFile() throws {
         let src = local("home", try makeRoot(files: ["A/b.flac"]))
         XCTAssertTrue(src.hasFile(atPath: "A/b.flac"))

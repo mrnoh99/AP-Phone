@@ -149,6 +149,8 @@ struct RemotePlaylist: Codable, Hashable, Identifiable {
     var tracks: [RemoteQueueTrack]
     /// 최근 삭제 목록의 항목이면 지운 시각(초, 1970 기준)
     var deletedAt: Double? = nil
+    /// 연결된 파일 서버 중 일부에만 있는 곡의 경로(집·학교 서버 한쪽에만 있는 곡). 없을 수 있다.
+    var partialPaths: [String]? = nil
 }
 
 /// The player's library: the sources you can browse and the playlists you can
