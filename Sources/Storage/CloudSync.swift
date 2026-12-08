@@ -8,19 +8,13 @@ import Combine
 /// - 이 기기에만 있는 것(외장하드 폴더, 최근 재생 목록)은 올리지 않는다.
 @MainActor
 final class CloudSync: ObservableObject {
-    private struct Item<T: Codable>: Codable {
-        var value: T?          // nil 이면 삭제됨
-        var modified: Date
-    }
     private struct Doc: Codable {
-        var playlists: [String: Item<Playlist>] = [:]
-        var smb: [String: Item<SMBServerConfig>] = [:]
+        var playlists: [String: CloudItem<Playlist>] = [:]
+        var smb: [String: CloudItem<SMBServerConfig>] = [:]
     }
-    /// 이 기기가 마지막으로 맞춘 값의 지문과 시각(내 변경을 알아내는 기준)
-    private struct Known: Codable { var hash: String; var modified: Date; var deleted: Bool }
     private struct State: Codable {
-        var playlists: [String: Known] = [:]
-        var smb: [String: Known] = [:]
+        var playlists: [String: CloudKnown] = [:]
+        var smb: [String: CloudKnown] = [:]
     }
 
     private let docKey = "cloud.doc.v1"
@@ -79,7 +73,7 @@ final class CloudSync: ObservableObject {
 
         var cloudChanged = false
         var applied = 0
-        cloudChanged = merge(local: localPlaylists, cloud: &doc.playlists, known: &state.playlists,
+        cloudChanged = CloudMerge.merge(local: localPlaylists, cloud: &doc.playlists, known: &state.playlists,
                              firstSightUnion: { id, l, c in
                                  // 기본 즐겨찾기는 처음 만났을 때 양쪽 곡을 합친다
                                  guard id == PlaylistManager.favoritesID.uuidString, var merged = c else { return nil }
@@ -90,7 +84,7 @@ final class CloudSync: ObservableObject {
                                  guard let uuid = UUID(uuidString: id) else { return }
                                  self.playlists.applyCloud(id: uuid, playlist: value); applied += 1
                              }) || cloudChanged
-        cloudChanged = merge(local: localSMB, cloud: &doc.smb, known: &state.smb,
+        cloudChanged = CloudMerge.merge(local: localSMB, cloud: &doc.smb, known: &state.smb,
                              firstSightUnion: { _, _, _ in nil },
                              apply: { id, value in
                                  guard let uuid = UUID(uuidString: id) else { return }
@@ -113,62 +107,5 @@ final class CloudSync: ObservableObject {
         if cloudChanged || applied > 0 {
             DiagnosticsLog.log("icloud", "\(reason): 올림 \(cloudChanged ? "예" : "아니오"), 받아서 반영 \(applied)건")
         }
-    }
-
-    /// 한 종류(플레이리스트 또는 SMB)를 합친다. 클라우드에 올려야 할 변경이 있으면 true.
-    private func merge<T: Codable & Equatable>(
-        local: [String: T], cloud: inout [String: Item<T>], known: inout [String: Known],
-        firstSightUnion: (String, T, T?) -> T?, apply: (String, T?) -> Void
-    ) -> Bool {
-        var changed = false
-        let now = Date()
-        for id in Set(local.keys).union(cloud.keys).union(known.keys) {
-            let l = local[id], k = known[id], c = cloud[id]
-            // 이 기기의 값과 마지막으로 바뀐 시각
-            let localMod: Date
-            if let l {
-                let h = Self.hash(l)
-                if let k, !k.deleted, k.hash == h { localMod = k.modified }
-                else if k == nil, let c, c.value != nil {
-                    // 이 기기가 처음 보는 항목인데 클라우드에 이미 있다 → 클라우드 쪽을 받는다(새 기기가 덮어쓰지 않게)
-                    if let merged = firstSightUnion(id, l, c.value) {
-                        apply(id, merged)
-                        known[id] = Known(hash: Self.hash(merged), modified: now, deleted: false)
-                        cloud[id] = Item(value: merged, modified: now); changed = true
-                    } else {
-                        apply(id, c.value)
-                        known[id] = Known(hash: Self.hash(c.value!), modified: c.modified, deleted: false)
-                    }
-                    continue
-                } else { localMod = now; known[id] = Known(hash: h, modified: now, deleted: false) }
-            } else if let k {
-                if k.deleted { localMod = k.modified }
-                else { localMod = now; known[id] = Known(hash: "", modified: now, deleted: true) }
-            } else {
-                // 이 기기엔 없고 처음 보는 항목: 클라우드에 있으면 받는다
-                if let c {
-                    apply(id, c.value)
-                    known[id] = Known(hash: c.value.map(Self.hash) ?? "", modified: c.modified, deleted: c.value == nil)
-                }
-                continue
-            }
-            guard let c else {
-                cloud[id] = Item(value: l, modified: localMod); changed = true
-                continue
-            }
-            if c.modified > localMod.addingTimeInterval(0.5) {
-                apply(id, c.value)
-                known[id] = Known(hash: c.value.map(Self.hash) ?? "", modified: c.modified, deleted: c.value == nil)
-            } else if localMod > c.modified.addingTimeInterval(0.5) {
-                cloud[id] = Item(value: l, modified: localMod); changed = true
-            }
-        }
-        return changed
-    }
-
-    private static func hash<T: Encodable>(_ value: T) -> String {
-        let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
-        let data = (try? enc.encode(value)) ?? Data()
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
