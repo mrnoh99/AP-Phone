@@ -171,7 +171,7 @@ struct QueueView: View {
                                     TrackMenu(app: app, item: song, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
-                                    }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
+                                    }, fromHere: { Array(managedRows[index...]) }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
                                        moveDown: isCur ? nil : { moveRow(index, by: 1) },
                                        canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
                                        onRemove: isCur ? nil : { removeRow(index) })
@@ -221,7 +221,7 @@ struct QueueView: View {
                                     }, onPlayFromHere: {
                                         // 대기열 안에서 이 곡부터 끝까지만 남겨 재생
                                         app.playEntries(Array(managedRows[index...]))
-                                    }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
+                                    }, fromHere: { Array(managedRows[index...]) }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
                                        moveDown: isCur ? nil : { moveRow(index, by: 1) },
                                        canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
                                        onRemove: isCur ? nil : { removeRow(index) })
@@ -414,6 +414,8 @@ struct TrackMenu: View {
     let item: LibraryItem
     /// '여기서부터 재생' — 이 곡이 속한 목록에서 이 곡부터 끝까지 재생(목록마다 방식이 달라 호출한 쪽이 정한다)
     var onPlayFromHere: (() -> Void)? = nil
+    /// '여기부터 다음에 재생/대기열에 추가' — 이 곡부터 끝까지의 곡들(목록마다 호출한 쪽이 정한다)
+    var fromHere: (() -> [QueueEntry])? = nil
     /// 순서를 바꿀 수 있는 목록(대기열·내 순서 편집)에서만: 위로/아래로 이동, 제거
     var moveUp: (() -> Void)? = nil
     var moveDown: (() -> Void)? = nil
@@ -427,7 +429,7 @@ struct TrackMenu: View {
             TrackActions(app: app, item: item, onAddToPlaylist: {
                 app.requestLibrary(.playlistTree)   // 목록이 없으면 받아 둔다
                 showPlaylistPicker = true
-            }, onPlayFromHere: onPlayFromHere, moveUp: moveUp, moveDown: moveDown,
+            }, onPlayFromHere: onPlayFromHere, fromHere: fromHere, moveUp: moveUp, moveDown: moveDown,
                canMoveUp: canMoveUp, canMoveDown: canMoveDown, onRemove: onRemove)
         } label: {
             Image(systemName: "ellipsis")
@@ -452,6 +454,8 @@ struct TrackActions: View {
     let onAddToPlaylist: () -> Void
     /// "여기서부터 재생" — 목록 안에서 이 곡부터 끝까지. 정해 주지 않으면 항목을 보이지 않는다.
     var onPlayFromHere: (() -> Void)? = nil
+    /// '여기부터 다음에 재생/대기열에 추가'용 — 이 곡부터 끝까지
+    var fromHere: (() -> [QueueEntry])? = nil
     /// 순서를 바꿀 수 있는 목록(대기열·내 순서 편집)에서만 넘긴다
     var moveUp: (() -> Void)? = nil
     var moveDown: (() -> Void)? = nil
@@ -477,6 +481,16 @@ struct TrackActions: View {
         Button {
             app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false)
         } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
+        if let fromHere {
+            Button {
+                let e = fromHere()
+                app.enqueueEntries(e, next: true, label: "여기부터 \(e.count)곡")
+            } label: { Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
+            Button {
+                let e = fromHere()
+                app.enqueueEntries(e, next: false, label: "여기부터 \(e.count)곡")
+            } label: { Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
+        }
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
 
         if moveUp != nil || moveDown != nil {

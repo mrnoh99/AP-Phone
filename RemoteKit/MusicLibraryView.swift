@@ -1147,6 +1147,7 @@ struct TrackList: View {
                             }
                             .buttonStyle(.plain)
                             TrackMenu(app: app, item: item, onPlayFromHere: { onSelect(item) },
+                                      fromHere: { filtered[index...].map { app.queueEntry($0) } },
                                       moveUp: onMove.map { m in { m(IndexSet(integer: index), index - 1) } },
                                       moveDown: onMove.map { m in { m(IndexSet(integer: index), index + 2) } },
                                       canMoveUp: index > 0, canMoveDown: index < filtered.count - 1)
@@ -1171,6 +1172,7 @@ struct TrackList: View {
                                 app.requestLibrary(.playlistTree)
                                 pickerSong = item
                             }, onPlayFromHere: { onSelect(item) },
+                               fromHere: { filtered[index...].map { app.queueEntry($0) } },
                                moveUp: onMove.map { m in { m(IndexSet(integer: index), index - 1) } },
                                moveDown: onMove.map { m in { m(IndexSet(integer: index), index + 2) } },
                                canMoveUp: index > 0, canMoveDown: index < filtered.count - 1)
@@ -1424,6 +1426,14 @@ private struct FullAlbumInlineList: View {
     /// 길게 누르기 메뉴의 "플레이리스트에 추가"로 고른 곡
     @State private var pickerSong: LibraryItem?
 
+
+    /// 이 곡부터 끝까지(보관함에 ID 가 있는 곡만)
+    private func entriesFromHere(_ idx: Int) -> [QueueEntry] {
+        (tracks ?? []).dropFirst(idx).compactMap { t in
+            t.storeID.map { app.queueEntry(LibraryItem(id: "store:" + $0, title: t.title, subtitle: artist)) }
+        }
+    }
+
     var body: some View {
         if loading && tracks == nil {
             VStack(spacing: 10) {
@@ -1480,7 +1490,7 @@ private struct FullAlbumInlineList: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!playable)
-                            if let item { TrackMenu(app: app, item: item, onPlayFromHere: { if playable { onPlay(tr) } }) }
+                            if let item { TrackMenu(app: app, item: item, onPlayFromHere: { if playable { onPlay(tr) } }, fromHere: { entriesFromHere(idx) }) }
                         }
                         .id(idx)
                         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -1504,7 +1514,7 @@ private struct FullAlbumInlineList: View {
                                 TrackActions(app: app, item: item, onAddToPlaylist: {
                                     app.requestLibrary(.playlistTree)
                                     pickerSong = item
-                                }, onPlayFromHere: { if playable { onPlay(tr) } })
+                                }, onPlayFromHere: { if playable { onPlay(tr) } }, fromHere: { entriesFromHere(idx) })
                             }
                         }
                     }
