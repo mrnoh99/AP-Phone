@@ -1,0 +1,38 @@
+name: CI retry
+
+# GitHub 의 macOS 러너가 부족해 CI 잡이 "cancelled" 로 끝나는 경우가 잦다(코드 문제가 아님).
+# 그런 실행을 최대 2번까지 자동으로 다시 돌린다. 빌드/테스트가 진짜 실패한 경우(cancelled 잡이 없음)와,
+# 더 새로운 CI 실행이 이미 있는 경우(새 푸시가 이전 실행을 취소한 것)에는 다시 돌리지 않는다.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'cancelled' || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run cancelled jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$ATTEMPT" -ge 3 ]; then echo "이미 ${ATTEMPT}번째 실행 — 그만 다시 돌린다"; exit 0; fi
+          newer=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$BRANCH&per_page=10" \
+                  --jq "[.workflow_runs[] | select(.run_number > $RUN_NUMBER)] | length")
+          if [ "$newer" -gt 0 ]; then echo "더 새로운 CI 실행이 있다 — 건너뜀"; exit 0; fi
+          cancelled=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=50" \
+                      --jq '[.jobs[] | select(.conclusion == "cancelled")] | length')
+          if [ "$cancelled" -eq 0 ]; then echo "취소된 잡이 없다(진짜 실패) — 다시 돌리지 않음"; exit 0; fi
+          echo "취소된 잡 ${cancelled}개 — 실패한 잡만 다시 실행"
+          gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
