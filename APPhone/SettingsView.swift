@@ -93,7 +93,7 @@ struct SettingsView: View {
                         Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                             .foregroundStyle(.secondary)
                     }
-                    Text(AppInfo.credit).font(.caption2).foregroundStyle(.secondary)
+                    Text(RemoteKit.AppInfo.credit).font(.caption2).foregroundStyle(.secondary)
                 }
                 if !registry.missingFolders.isEmpty {
                     Section {
