@@ -208,6 +208,7 @@ private struct FilesFolderScreen: View {
     let sourceID: String
     let path: String
     let title: String
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         Group {
@@ -263,14 +264,29 @@ private struct FilesFolderScreen: View {
     }
 
     private func list(_ listing: FWRemoteListing) -> some View {
+        let dirs = listing.items.filter { $0.kind == .directory }
+        let audio = listing.items.filter { $0.kind != .directory }
+        // iPad(넓은 화면): 폴더 | 곡 두 칸으로 나눠 보여 준다
+        if sizeClass == .regular, !dirs.isEmpty, !audio.isEmpty {
+            return AnyView(HStack(spacing: 0) {
+                itemList(listing, items: dirs, showVia: true)
+                    .frame(maxWidth: 360)
+                Divider()
+                itemList(listing, items: audio, showVia: false)
+            })
+        }
+        return AnyView(itemList(listing, items: listing.items, showVia: true))
+    }
+
+    private func itemList(_ listing: FWRemoteListing, items: [FWRemoteFileItem], showVia: Bool) -> some View {
         let tracks = FWMapping.audioTracks(in: listing)
         return ScrollViewReader { proxy in
             List {
-                if let via = listing.via {
+                if showVia, let via = listing.via {
                     Label("이 서버에 닿지 않아 '\(via)' 의 같은 폴더를 보여 줍니다", systemImage: "arrow.triangle.swap")
                         .font(.footnote).foregroundStyle(.orange)
                 }
-                ForEach(listing.items) { item in
+                ForEach(items) { item in
                     switch item.kind {
                     case .directory:
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {

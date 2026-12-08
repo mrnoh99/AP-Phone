@@ -20,7 +20,28 @@ struct RemoteRootView: View {
         return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
 
+    private var queuePanelVisible: Bool { sizeClass == .regular && app.showQueuePanel }
+
     var body: some View {
+        HStack(spacing: 0) {
+            mainContent
+            if queuePanelVisible {
+                Divider()
+                Group {
+                    if app.activeEngine == .files {
+                        FilesQueueView(app: app, fw: app.fw)
+                    } else {
+                        QueueView(app: app, title: "재생 대기열", items: []) { _, _ in }
+                    }
+                }
+                .frame(width: 360)
+                .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: queuePanelVisible)
+    }
+
+    private var mainContent: some View {
         tabs
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
             .sheet(isPresented: nowPlayingBinding(regular: false)) {
@@ -175,6 +196,7 @@ struct MiniPlayerBar: View {
     /// 탭 바가 줄어든 상태 — 다음 곡 버튼을 숨긴다
     var compact = false
     @State private var art: UIImage?
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var hasTrack: Bool {
         guard let np = app.nowPlaying else { return false }
@@ -199,6 +221,15 @@ struct MiniPlayerBar: View {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3)
                 }
                 .buttonStyle(.plain).foregroundStyle(.white)
+                if sizeClass == .regular {
+                    Button { app.showQueuePanel.toggle() } label: {
+                        Image(systemName: "list.bullet").font(.title3)
+                            .foregroundStyle(app.showQueuePanel ? app.themeAccent : .white)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 6)
+                    .accessibilityLabel("재생 대기열 패널")
+                }
                 if !compact {
                     Button { app.sendCommand(.next) } label: {
                         Image(systemName: "forward.fill").font(.title3)

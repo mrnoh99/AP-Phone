@@ -116,6 +116,8 @@ final class AppModel: ObservableObject {
     }
     /// 재생 화면(Now Playing)을 미니플레이어에서 펼쳐 전체화면으로 표시 중인지
     @Published var showNowPlaying = false
+    /// iPad(넓은 화면): 오른쪽에 재생 대기열 패널을 펼쳐 둔다
+    @Published var showQueuePanel = false
     /// 리모컨: 플레이어에게 받은 라이브러리 목록 (요청별 캐시)
     @Published var libraryLists: [LibraryRequest: LibraryListMessage] = [:]
     /// 리모컨: 응답을 기다리는 요청
