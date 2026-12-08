@@ -151,6 +151,10 @@ struct RemoteControlView: View {
         .padding(.horizontal, 56)
         .padding(.vertical, 40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            Text(AppInfo.credit).font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
+                .padding(.bottom, 10)
+        }
     }
 
     // MARK: - 앨범아트 (재생 중이면 크게+그림자, 일시정지면 축소 — Apple Music breathing)
