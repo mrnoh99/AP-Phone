@@ -525,7 +525,7 @@ private struct FileTrackRow: View {
             Button { app.queueFiles([track], next: false, label: track.title) } label: {
                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
             }
-            if index + 1 < folderTracks.count {
+            do {
                 Button { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") } label: {
                     Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
                 }
@@ -679,7 +679,7 @@ private struct FilesPlaylistScreen: View {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                             }
                             let rest = shown[i...].filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
-                            if rest.count > 1 {
+                            do {
                                 Button { app.queueFiles(Array(rest), next: true, label: "여기부터 \(rest.count)곡") } label: {
                                     Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
                                 }
@@ -1018,6 +1018,7 @@ struct FilesQueueView: View {
                            duration: t.duration, dim: true,
                            onTap: { fw.playIndex(index) }) {
             Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
+            Button { fw.playIndex(index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
             if let qt {
                 Button { app.queueFiles([qt], next: true, label: t.title) } label: {
                     Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -1026,7 +1027,18 @@ struct FilesQueueView: View {
                     Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
             }
+                Button { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") } label: {
+                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                Button { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") } label: {
+                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
         }
+    }
+
+    /// 대기열의 이 곡부터 끝까지(파일 곡만)
+    private func fromHere(_ index: Int) -> [FWRemoteQueueTrack] {
+        queue.dropFirst(index).compactMap { FWMapping.queueTrack(from: $0) }
     }
 
     /// 현재 곡 + 남은 곡. 현재 곡은 앨범아트 위에 스피커 배지, ≡ 자리는 비워 ⋯ 위치를 맞춘다.
@@ -1045,6 +1057,7 @@ struct FilesQueueView: View {
                             remove: isCurrent ? nil : { fw.removeFromQueue(at: [index]) }),
                         onTap: { fw.playIndex(index) }) {
                 Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
+            Button { fw.playIndex(index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
                 if let qt {
                     Button { app.queueFiles([qt], next: true, label: t.title) } label: {
                         Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -1052,6 +1065,12 @@ struct FilesQueueView: View {
                     Button { app.queueFiles([qt], next: false, label: t.title) } label: {
                         Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
+                }
+                Button { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") } label: {
+                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                Button { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") } label: {
+                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
             }
             if !isCurrent {
