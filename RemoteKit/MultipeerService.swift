@@ -48,7 +48,7 @@ final class MultipeerService: NSObject, ObservableObject {
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
-        displayName: "\(UIDevice.current.name)#\(String(UUID().uuidString.prefix(4)))")
+        displayName: "\(DeviceName.current)#\(String(UUID().uuidString.prefix(4)))")
     private var session: MCSession!
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
@@ -119,7 +119,7 @@ final class MultipeerService: NSObject, ObservableObject {
         pairToken = makeToken(code: code)
         pendingPeers.removeAll()
         setStatusOnMain("상대 기기 검색 중…", failed: false)
-        lan.start(role: role, code: code, deviceName: UIDevice.current.name)
+        lan.start(role: role, code: code, deviceName: DeviceName.current)
 
         makeDiscovery()
         updateConnectionStateOnMain()

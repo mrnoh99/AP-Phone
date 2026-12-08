@@ -20,6 +20,10 @@ final class LANTransport {
 
     private(set) var isReady = false
     private(set) var peerName: String?
+    /// 본체: 연결된 리모트들의 이름(이 앱 안의 화면(loopback)은 뺀다)
+    private var connNames: [ObjectIdentifier: String] = [:]
+    var remoteNames: [String] { conns.compactMap { connNames[ObjectIdentifier($0)] } }
+    var onPeersChanged: (() -> Void)?
 
     private var role: DeviceRole = .unset
     private var deviceName = ""
@@ -74,7 +78,7 @@ final class LANTransport {
         let wasReady = isReady
         connection?.cancel(); connection = nil
         for c in conns { c.stateUpdateHandler = nil; c.cancel() }
-        conns.removeAll(); readyConns.removeAll()
+        conns.removeAll(); readyConns.removeAll(); connNames.removeAll()
         isReady = false
         peerName = nil
         reconnectScheduled = false
@@ -303,6 +307,8 @@ final class LANTransport {
         if role == .player {
             guard conns.contains(where: { $0 === conn }) else { return }
             conns.removeAll { $0 === conn }
+            connNames.removeValue(forKey: ObjectIdentifier(conn))
+            onPeersChanged?()
             let wasReady = readyConns.remove(ObjectIdentifier(conn)) != nil
             isReady = !readyConns.isEmpty
             if isReady { return }            // 다른 리모컨은 계속 연결돼 있다
@@ -366,7 +372,11 @@ final class LANTransport {
         case LANFrameCodec.tagHello:
             guard !connReady(conn) else { return true }
             let name = String(decoding: payload, as: UTF8.self)
-            if role == .player { readyConns.insert(ObjectIdentifier(conn)) }
+            if role == .player {
+                readyConns.insert(ObjectIdentifier(conn))
+                if !LoopbackGuard.isLoopback(conn.endpoint) { connNames[ObjectIdentifier(conn)] = name.isEmpty ? "상대 기기" : name }
+                onPeersChanged?()
+            }
             isReady = true
             peerName = name.isEmpty ? "상대 기기" : name
             if role == .player { sendFrame(tag: LANFrameCodec.tagHello, payload: Data(deviceName.utf8), on: conn) }

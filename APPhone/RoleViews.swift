@@ -24,7 +24,21 @@ struct RolePickerView: View {
                     Text("이 기기를 어떻게 쓸까요?").font(.title2.bold())
                     Text("설정에서 언제든 바꿀 수 있습니다(바꾼 뒤에는 앱을 다시 열어야 합니다).")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
+                    HStack {
+                Label("이 기기 이름", systemImage: "tag")
+                TextField(DeviceName.systemDefault, text: $nameText)
+                    .multilineTextAlignment(.trailing)
+                    .submitLabel(.done)
+                    .onSubmit { DeviceName.save(nameText); nameChanged = true }
+            }
+            Text(current == .remote
+                 ? "본체에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요."
+                 : "리모트에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요.")
+                .font(.caption2).foregroundStyle(.secondary)
+            if nameChanged {
+                Text("이름을 바꿨습니다. 앱을 완전히 종료한 뒤 다시 열면 적용됩니다.").font(.footnote).foregroundStyle(.orange)
+            }
+            Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
                         .font(.footnote)
                     if OutputRouteInfo.hasUSBDAC {
                         Text("USB DAC 가 연결돼 있습니다. 이 기기에서 재생하려면 '본체'(다른 기기에서도 조작하려면) 또는 '단독'을 고르세요.")
@@ -59,6 +73,7 @@ struct RolePickerView: View {
 /// 설정 안의 "역할" 구역(본체 PIN·연결된 리모트 포함). `server` 가 없으면(리모트) 역할 변경만 보인다.
 struct RoleSettingsSection: View {
     let server: RemoteControlServer?
+    var peers: MultipeerService? = nil
     let onPINChanged: (String) -> Void
     /// 단독 ↔ 본체 전환을 재시작 없이 적용(엔진 쪽 네트워크를 새로 시작)
     var onLiveSwitch: ((AppRole) -> Void)? = nil
@@ -68,6 +83,8 @@ struct RoleSettingsSection: View {
     @State private var showPIN = false
     @State private var pinText = ""
     @State private var current = AppRole.stored() ?? .standalone
+    @State private var nameText = DeviceName.stored
+    @State private var nameChanged = false
 
     var body: some View {
         Section {
@@ -84,7 +101,7 @@ struct RoleSettingsSection: View {
                 Text(note).font(.footnote).foregroundStyle(.green)
             }
             if current == .host, let server {
-                HostPINRows(server: server, showPIN: $showPIN, pinText: $pinText)
+                HostPINRows(server: server, peers: peers, showPIN: $showPIN, pinText: $pinText)
             }
         } header: { Text("역할") } footer: {
             if current == .host { Text("리모트로 쓰는 기기에서 이 본체를 고르고 위의 PIN 을 입력하면 연결됩니다. 같은 와이파이에 있어야 합니다.") }
@@ -124,8 +141,21 @@ struct RoleSettingsSection: View {
     }
 }
 
+/// 지금 붙어 있는 리모트 이름(Apple Music 연결 기준 — 파일 연결만 있는 리모트는 이름이 나오지 않을 수 있다)
+private struct ConnectedRemoteNames: View {
+    @ObservedObject var peers: MultipeerService
+    var body: some View {
+        if !peers.remoteNames.isEmpty {
+            ForEach(peers.remoteNames, id: \.self) { n in
+                Label(n, systemImage: "iphone.gen3.radiowaves.left.and.right").font(.footnote)
+            }
+        }
+    }
+}
+
 private struct HostPINRows: View {
     @ObservedObject var server: RemoteControlServer
+    var peers: MultipeerService?
     @Binding var showPIN: Bool
     @Binding var pinText: String
 
@@ -139,6 +169,7 @@ private struct HostPINRows: View {
         Button("연결된 리모트 모두 끊기") { server.disconnectAllRemotes() }
             .disabled(server.otherRemoteCount == 0)
         Text("다른 기기에서 연결된 리모트: \(server.otherRemoteCount)대").font(.footnote).foregroundStyle(.secondary)
+        if let peers { ConnectedRemoteNames(peers: peers) }
     }
 }
 

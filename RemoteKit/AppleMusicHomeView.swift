@@ -114,7 +114,12 @@ struct AppleMusicHomeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        if net.isConnected, !net.connectedPeerNames.isEmpty {
+                        if LocalLoopback.isOn {
+                            // 단독·본체: 이 기기 이름과, 본체면 지금 붙어 있는 리모트 이름
+                            Text("이 기기: \(DeviceName.current)")
+                            let remotes = RemoteKitHooks.connectedRemotes?() ?? []
+                            if !remotes.isEmpty { Text("연결된 리모트: \(remotes.joined(separator: ", "))") }
+                        } else if net.isConnected, !net.connectedPeerNames.isEmpty {
                             Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
                         } else {
                             Text(net.statusDetail)

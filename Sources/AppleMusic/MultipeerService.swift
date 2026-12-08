@@ -14,6 +14,8 @@ final class MultipeerService: NSObject, ObservableObject {
 
     @Published var isConnected: Bool = false
     @Published var connectedPeerNames: [String] = []
+    /// 본체: 다른 기기에서 붙은 리모트의 이름(이 앱 안의 화면은 뺀다)
+    @Published var remoteNames: [String] = []
     @Published var statusDetail: String = "대기 중"
     @Published var startFailed: Bool = false
     @Published var nearbyMatchCount: Int = 0
@@ -48,7 +50,7 @@ final class MultipeerService: NSObject, ObservableObject {
 
     private let serviceType = "ammusic-rc"
     private let myPeerID = MCPeerID(
-        displayName: "\(UIDevice.current.name)#\(String(UUID().uuidString.prefix(4)))")
+        displayName: "\(HostDeviceName.current)#\(String(UUID().uuidString.prefix(4)))")
     private var session: MCSession!
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
@@ -80,6 +82,7 @@ final class MultipeerService: NSObject, ObservableObject {
                 self?.setStatusOnMain("연결됨 (LAN 직접 연결)", failed: false)
             }
         }
+        lan.onPeersChanged = { [weak self] in self?.runOnMain { self?.remoteNames = self?.lan.remoteNames ?? [] } }
         lan.onClosed = { [weak self] in
             self?.runOnMain {
                 self?.updateConnectionStateOnMain()
@@ -119,7 +122,7 @@ final class MultipeerService: NSObject, ObservableObject {
         pairToken = makeToken(code: code)
         pendingPeers.removeAll()
         setStatusOnMain("상대 기기 검색 중…", failed: false)
-        lan.start(role: role, code: code, deviceName: UIDevice.current.name)
+        lan.start(role: role, code: code, deviceName: HostDeviceName.current)
 
         makeDiscovery()
         updateConnectionStateOnMain()

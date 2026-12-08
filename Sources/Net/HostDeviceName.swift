@@ -6,7 +6,13 @@ import UIKit
 
 /// Resolves the human-readable host name for Bonjour advertising and pairing UI.
 enum HostDeviceName {
+    /// 사용자가 정한 이름(설정 ▸ 이 기기 이름)이 있으면 그것을, 없으면 기기 이름을 쓴다.
     static var current: String {
+        let stored = (UserDefaults.standard.string(forKey: "apphone.deviceName") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return stored.isEmpty ? systemName : stored
+    }
+
+    private static var systemName: String {
         #if targetEnvironment(macCatalyst)
         catalystName()
         #else

@@ -4,6 +4,7 @@ import SwiftUI
 /// 설정: 음악 소스(외장하드·Files 앱의 폴더, SMB 공유) 추가·이름 변경·삭제, 출력 옵션, 앱 정보.
 struct SettingsView: View {
     let server: RemoteControlServer
+    let peers: MultipeerService
     let onPINChanged: (String) -> Void
     var onLiveSwitch: ((AppRole) -> Void)? = nil
     @EnvironmentObject private var cloud: CloudSync
@@ -21,7 +22,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                RoleSettingsSection(server: server, onPINChanged: onPINChanged, onLiveSwitch: onLiveSwitch)
+                RoleSettingsSection(server: server, peers: peers, onPINChanged: onPINChanged, onLiveSwitch: onLiveSwitch)
                 Section("출력") {
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
