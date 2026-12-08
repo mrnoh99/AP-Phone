@@ -22,6 +22,9 @@ jobs:
             configuration: Debug
           - name: iOS Simulator, Release
             configuration: Release
+          - name: Mac Catalyst
+            configuration: Debug
+            destination: generic/platform=macOS,variant=Mac Catalyst
     steps:
       - uses: actions/checkout@v5
 
@@ -38,7 +41,7 @@ jobs:
             -project AP-Phone.xcodeproj \
             -scheme AP-Phone \
             -configuration ${{ matrix.configuration }} \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination '${{ matrix.destination || 'generic/platform=iOS Simulator' }}' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \

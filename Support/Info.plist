@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>AllPlayer plays and controls your Apple Music library for the remote, and looks up album artwork, release year, and genre in the Apple Music catalog.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Mac에서 Music 앱의 현재 재생 곡 정보를 읽기 위해 Apple Events 접근이 필요합니다.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>AllPlayer connects to SMB shares and advertises itself on your local network so AllPlayerRemote can control playback.</string>
 	<key>NSBonjourServices</key>

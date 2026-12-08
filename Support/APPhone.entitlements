@@ -8,6 +8,13 @@
     <!-- iCloud 키-값 저장소: SMB 서버 정보·파일 플레이리스트 동기화(비밀번호는 iCloud 키체인) -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+    <!-- Mac Catalyst: Music 앱에 AppleScript 로 곡 정보를 묻는다(시스템 설정 ▸ 개인정보 보호 및 보안 ▸ 자동화 에서 AP-Phone ▸ Music 을 켠다) -->
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <key>com.apple.security.temporary-exception.apple-events</key>
+    <array>
+        <string>com.apple.Music</string>
+    </array>
     <!-- Bonjour remote-control listener (Mac Catalyst) -->
     <key>com.apple.security.network.server</key>
     <true/>
