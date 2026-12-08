@@ -24,21 +24,6 @@ struct RolePickerView: View {
                     Text("이 기기를 어떻게 쓸까요?").font(.title2.bold())
                     Text("설정에서 언제든 바꿀 수 있습니다(바꾼 뒤에는 앱을 다시 열어야 합니다).")
                         .font(.footnote).foregroundStyle(.secondary)
-                    HStack {
-                Label("이 기기 이름", systemImage: "tag")
-                TextField(DeviceName.systemDefault, text: $nameText)
-                    .multilineTextAlignment(.trailing)
-                    .submitLabel(.done)
-                    .onSubmit { DeviceName.save(nameText); nameChanged = true }
-                    .onChange(of: nameText) { _, v in DeviceName.save(v); nameChanged = true }   // 입력하는 대로 저장(엔터를 안 눌러도 남는다)
-            }
-            Text(current == .remote
-                 ? "본체에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요."
-                 : "리모트에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요.")
-                .font(.caption2).foregroundStyle(.secondary)
-            if nameChanged {
-                Text("이름을 바꿨습니다. 앱을 완전히 종료한 뒤 다시 열면 적용됩니다.").font(.footnote).foregroundStyle(.orange)
-            }
             Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
                         .font(.footnote)
                     if OutputRouteInfo.hasUSBDAC {
@@ -93,6 +78,21 @@ struct RoleSettingsSection: View {
                 ForEach(AppRole.allCases) { Text($0.title).tag($0) }
             }
             Text(current.summary).font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                Label("이 기기 이름", systemImage: "tag")
+                TextField(DeviceName.systemDefault, text: $nameText)
+                    .multilineTextAlignment(.trailing)
+                    .submitLabel(.done)
+                    .onSubmit { DeviceName.save(nameText); nameChanged = true }
+                    .onChange(of: nameText) { _, v in DeviceName.save(v); nameChanged = true }   // 입력하는 대로 저장(엔터를 안 눌러도 남는다)
+            }
+            Text(current == .remote
+                 ? "본체에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요."
+                 : "리모트에 이 이름으로 표시됩니다. 여러 기기를 구별할 수 있게 정해 두세요.")
+                .font(.caption2).foregroundStyle(.secondary)
+            if nameChanged {
+                Text("이름을 바꿨습니다. 앱을 완전히 종료한 뒤 다시 열면 적용됩니다.").font(.footnote).foregroundStyle(.orange)
+            }
             Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
                 .font(.footnote)
             if changed {
