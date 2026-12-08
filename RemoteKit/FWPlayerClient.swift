@@ -71,6 +71,8 @@ final class FWPlayerClient: ObservableObject {
     /// 저장된 PIN 이 없으면 `autoPIN`(FWPlayer 의 고정 PIN)으로 곧바로 인증한다. 리모컨 역할에서는 쓰지 않는다.
     var monitorPlayerName: String?
     var autoPIN: String?
+    /// 인증에 성공했을 때(그때 쓴 PIN). 리모트가 Apple Music 연결 코드를 맞추는 데 쓴다.
+    var onAuthenticated: ((String) -> Void)?
 
     var isConnected: Bool { status == .connected }
     var isPlaying: Bool { state?.isPlaying ?? false }
@@ -536,7 +538,11 @@ final class FWPlayerClient: ObservableObject {
         case .pairingRequired(let pairing):
             playerName = pairing.deviceName
             authError = nil
-            if let id = playerName, let saved = FWPINStore.pin(for: id) {
+            if LocalLoopback.isOn {
+                // 같은 앱 안의 엔진: 저장된 PIN 이 아니라 지금의 본체 PIN 으로 바로 인증(PIN 을 바꿔도 다시 묻지 않는다)
+                needsPINEntry = false
+                authenticate(with: AppRole.hostPIN())
+            } else if let id = playerName, let saved = FWPINStore.pin(for: id) {
                 needsPINEntry = false
                 authenticate(with: saved)
             } else if let auto = autoPIN {
@@ -552,6 +558,7 @@ final class FWPlayerClient: ObservableObject {
                 if let pin = pendingPIN, let id = playerName {
                     FWPINStore.save(pin, for: id)
                 }
+                if let pin = pendingPIN { onAuthenticated?(pin) }
                 pendingPIN = nil
                 authError = nil
                 needsPINEntry = false

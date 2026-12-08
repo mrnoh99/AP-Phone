@@ -35,9 +35,13 @@ final class RemoteControlServer: ObservableObject {
     private var lastTimeSync = Date.distantPast
 
     private var listener: NWListener?
-    private var clients: [ObjectIdentifier: Client] = [:]
+    private var clients: [ObjectIdentifier: Client] = [:] {
+        didSet { if oldValue.count != clients.count { objectWillChange.send() } }   // 설정 화면의 접속 수 갱신
+    }
     /// 지금 연결된 리모컨 수(화면 표시용)
     var connectedRemoteCount: Int { clients.count }
+    /// 이 앱 안의 화면(127.0.0.1)을 뺀, 다른 기기에서 붙은 리모트 수(화면이 항상 하나 붙어 있다고 본다)
+    var otherRemoteCount: Int { max(0, clients.count - 1) }
     private var cancellables = Set<AnyCancellable>()
     private let queue = DispatchQueue(label: "com.mrnoh99.allplayer.remote.server")
     private let deviceName: String
@@ -94,12 +98,24 @@ final class RemoteControlServer: ObservableObject {
         self.artwork = artwork
         self.deviceName = HostDeviceName.current
         self.bonjourName = HostDeviceName.bonjourServiceName
-        // The PIN is fixed; a random PIN saved by an older version is replaced.
-        let pin = Self.fixedPIN
+        // PIN: 앱이 역할을 정할 때 만든 본체 PIN(없으면 예전 고정값)
+        let saved = UserDefaults.standard.string(forKey: "apphone.hostPIN")
+        let pin = (saved?.count == 4) ? saved! : Self.fixedPIN
         UserDefaults.standard.set(pin, forKey: Self.pinKey)
         self.displayPIN = pin
         self.requiresPIN = UserDefaults.standard.object(forKey: Self.requiresPINKey) as? Bool ?? true
     }
+
+    /// 본체 PIN 을 바꾼다(4자리 숫자). 지금 붙은 리모트는 모두 끊어 새 PIN 으로 다시 인증하게 한다.
+    func setPIN(_ pin: String) {
+        guard pin.count == 4, pin.allSatisfy({ $0 >= "0" && $0 <= "9" }), pin != displayPIN else { return }
+        UserDefaults.standard.set(pin, forKey: "apphone.hostPIN")
+        UserDefaults.standard.set(pin, forKey: Self.pinKey)
+        displayPIN = pin
+        disconnectAll()
+    }
+
+    func disconnectAllRemotes() { disconnectAll() }
 
     /// Drops every remote; they reconnect on their own and pair if a PIN is required.
     private func disconnectAll() {
@@ -193,7 +209,7 @@ final class RemoteControlServer: ObservableObject {
             // Advertise on every available interface (Wi‑Fi *and* wired
             // Ethernet on a multi-homed Mac) plus peer-to-peer, so a remote on
             // any of them can find and reach the player.
-            let localOnly = UserDefaults.standard.bool(forKey: "apphone.localMode")   // AP-Phone: 같은 앱 안의 화면만 접속
+            let localOnly = !UserDefaults.standard.bool(forKey: "apphone.advertise")   // AP-Phone: 본체가 아니면 같은 앱 안의 화면만 접속
             params.includePeerToPeer = !localOnly
             let listener = try NWListener(using: params)
             if !localOnly { listener.service = NWListener.Service(name: bonjourName, type: fwRemoteServiceType) }

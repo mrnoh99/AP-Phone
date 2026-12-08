@@ -31,7 +31,10 @@ final class AppModel: ObservableObject {
 
     /// 두 기기에 같은 값을 입력하면 그 코드끼리만 연결되는 페어링 코드(PIN). 비우면 같은 앱끼리 연결.
     @Published var pairingCode: String {
-        didSet { UserDefaults.standard.set(pairingCode, forKey: "pairingCode") }
+        didSet {
+            UserDefaults.standard.set(pairingCode, forKey: "pairingCode")
+            if !LocalLoopback.isOn { UserDefaults.standard.set(pairingCode, forKey: AppRole.remoteCodeKey) }   // 리모트 역할의 코드를 따로 기억
+        }
     }
     /// 리모컨 측에서 표시할, 플레이어가 보내온 현재 곡 정보
     @Published var nowPlaying: NowPlayingMessage?
@@ -420,8 +423,25 @@ final class AppModel: ObservableObject {
 
     /// FWPlayer 의 상태·앨범아트가 바뀌면 파일 재생 중인 화면을 갱신한다(@Published 는 값이 바뀌기 직전에 알리므로 한 박자 뒤에 읽는다)
     private func wireFilesBridge() {
-        // AllPlayer 의 PIN 은 모든 기기에서 4822 로 고정이다 — 새로 설치한 리모컨도 PIN 입력 없이 바로 연결한다.
-        fw.autoPIN = "4822"
+        // 같은 앱 안의 엔진(단독·본체)에는 본체 PIN 으로 자동 인증한다. 리모트는 본체의 PIN 을 직접 입력한다.
+        fw.autoPIN = LocalLoopback.isOn ? AppRole.hostPIN() : nil
+        // 리모트: 본체에서 인증받은 PIN 을 Apple Music 연결 코드로도 쓴다
+        // 본체 PIN 이 바뀌면(설정) 같은 앱 안의 Apple Music 연결 코드도 맞춘다
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in LocalLoopback.isOn ? AppRole.hostPIN() : "" }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] pin in
+                guard let self, !pin.isEmpty, self.pairingCode != pin else { return }
+                self.pairingCode = pin
+                self.multipeer.start(role: .remote, code: pin)
+            }
+            .store(in: &cancellables)
+        fw.onAuthenticated = { [weak self] pin in
+            guard let self, !LocalLoopback.isOn, self.pairingCode != pin else { return }
+            self.pairingCode = pin
+            self.multipeer.start(role: .remote, code: pin)
+        }
         fw.onPlayerError = { [weak self] message in
             DispatchQueue.main.async { self?.showToast("⚠️ AllPlayer 재생 오류: \(message)") }
         }

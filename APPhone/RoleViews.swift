@@ -1,0 +1,137 @@
+import AVFoundation
+import RemoteKit
+import SwiftUI
+
+/// 지금 이 기기의 오디오 출력(예: "USB DAC 이름")과 USB DAC 여부
+enum OutputRouteInfo {
+    static var names: String {
+        let outs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return outs.isEmpty ? "연결된 출력 없음" : outs.map(\.portName).joined(separator: ", ")
+    }
+    static var hasUSBDAC: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .usbAudio }
+    }
+}
+
+/// 처음 실행할 때 역할을 고르는 화면
+struct RolePickerView: View {
+    let onPick: (AppRole) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("이 기기를 어떻게 쓸까요?").font(.title2.bold())
+                    Text("설정에서 언제든 바꿀 수 있습니다(바꾼 뒤에는 앱을 다시 열어야 합니다).")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
+                        .font(.footnote)
+                    if OutputRouteInfo.hasUSBDAC {
+                        Text("USB DAC 가 연결돼 있습니다. 이 기기에서 재생하려면 '본체'(다른 기기에서도 조작하려면) 또는 '단독'을 고르세요.")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                    ForEach(AppRole.allCases) { role in
+                        Button { onPick(role) } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: role.symbol).font(.title2).frame(width: 34)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(role.title).font(.headline)
+                                    Text(role.summary).font(.footnote).foregroundStyle(.secondary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(14)
+                            .background(RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(20)
+            }
+            .navigationTitle("AP-Phone")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .preferredColorScheme(.dark)
+    }
+}
+
+/// 설정 안의 "역할" 구역(본체 PIN·연결된 리모트 포함). `server` 가 없으면(리모트) 역할 변경만 보인다.
+struct RoleSettingsSection: View {
+    let server: RemoteControlServer?
+    let onPINChanged: (String) -> Void
+    @State private var pending: AppRole?
+    @State private var changed = false
+    @State private var showPIN = false
+    @State private var pinText = ""
+    private let current = AppRole.stored() ?? .standalone
+
+    var body: some View {
+        Section {
+            Picker("역할", selection: Binding(get: { current }, set: { if $0 != current { pending = $0 } })) {
+                ForEach(AppRole.allCases) { Text($0.title).tag($0) }
+            }
+            Text(current.summary).font(.footnote).foregroundStyle(.secondary)
+            Label("현재 출력: \(OutputRouteInfo.names)", systemImage: OutputRouteInfo.hasUSBDAC ? "cable.connector" : "speaker.wave.2")
+                .font(.footnote)
+            if changed {
+                Text("역할을 바꿨습니다. 앱을 완전히 종료한 뒤 다시 여세요.").font(.footnote).foregroundStyle(.orange)
+            }
+            if current == .host, let server {
+                HostPINRows(server: server, showPIN: $showPIN, pinText: $pinText)
+            }
+        } header: { Text("역할") } footer: {
+            if current == .host { Text("리모트로 쓰는 기기에서 이 본체를 고르고 위의 PIN 을 입력하면 연결됩니다. 같은 와이파이에 있어야 합니다.") }
+        }
+        .confirmationDialog(pending.map { "'\($0.title)' 로 바꿀까요?" } ?? "",
+                            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                            titleVisibility: .visible) {
+            Button("바꾸기", role: .destructive) {
+                if let r = pending { AppRole.save(r); changed = true }
+                pending = nil
+            }
+            Button("취소", role: .cancel) { pending = nil }
+        } message: { Text("재생 중이면 멈춥니다. 바꾼 역할은 앱을 다시 열면 적용됩니다.") }
+        .alert("PIN 바꾸기", isPresented: $showPIN) {
+            TextField("4자리 숫자", text: $pinText).keyboardType(.numberPad)
+            Button("바꾸기") {
+                if AppRole.isValidPIN(pinText) { server?.setPIN(pinText); onPINChanged(pinText) }
+            }
+            Button("취소", role: .cancel) {}
+        } message: { Text("지금 연결된 리모트는 모두 끊기고 새 PIN 으로 다시 연결해야 합니다.") }
+    }
+}
+
+private struct HostPINRows: View {
+    @ObservedObject var server: RemoteControlServer
+    @Binding var showPIN: Bool
+    @Binding var pinText: String
+
+    var body: some View {
+        HStack {
+            Label("본체 PIN", systemImage: "key.fill")
+            Spacer()
+            Text(server.displayPIN).font(.system(.title3, design: .monospaced)).foregroundStyle(.secondary)
+        }
+        Button("PIN 바꾸기") { pinText = ""; showPIN = true }
+        Button("연결된 리모트 모두 끊기") { server.disconnectAllRemotes() }
+            .disabled(server.otherRemoteCount == 0)
+        Text("다른 기기에서 연결된 리모트: \(server.otherRemoteCount)대").font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+/// 리모트 역할의 설정 시트: 역할 변경만 있다(음악 소스는 본체에서 관리)
+struct RemoteRoleSettings: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                RoleSettingsSection(server: nil, onPINChanged: { _ in })
+                Section { Text("음악 소스(외장하드·SMB)와 플레이리스트는 본체에서 관리합니다.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("역할 · 연결")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
+        }
+    }
+}

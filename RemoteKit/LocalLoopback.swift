@@ -21,4 +21,6 @@ enum LocalLoopback {
 public enum RemoteKitHooks {
     /// 음악 소스(외장하드 폴더·SMB) 추가/삭제 화면. 설정돼 있으면 파일 탭에 "소스 추가·관리" 가 나타난다.
     public static var manageSources: (() -> AnyView)?
+    /// 파일 탭 설정 버튼의 문구(리모트에서는 "역할 · 연결 설정")
+    public static var manageTitle = "설정 · 음악 소스 관리 (외장하드·SMB)"
 }

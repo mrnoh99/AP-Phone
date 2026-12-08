@@ -4,42 +4,71 @@ import SwiftUI
 
 /// AP-Phone: AllPlayerRemote 와 같은 화면(RemoteKit)을 쓰되, 재생은 이 아이폰 안의 AllPlayer 엔진이 한다.
 /// 엔진(파일 재생·Apple Music·대기열 = RemoteControlServer/AppleMusicHost)은 AllPlayer 의 코드를 그대로 쓰고,
-/// 리모컨 화면은 같은 기기의 엔진을 평소의 네트워크 경로로 찾아 연결한다.
+/// 역할(AppRole): 단독·본체는 이 기기의 엔진으로 재생하고(본체는 근처 리모트도 받는다), 리모트는 엔진 없이 근처 본체를 조작한다.
 @main
 struct APPhoneApp: App {
-    private let services: Services
-    private var registry: SourceRegistry { services.registry }
-    private var playlists: PlaylistManager { services.playlists }
-    private var player: AudioPlayer { services.player }
-    private var remoteServer: RemoteControlServer { services.remoteServer }
-    private var appleMusic: AppleMusicHost { services.appleMusic }
-    private var cloud: CloudSync { services.cloud }
+    /// 이 기기의 역할(처음엔 없음 → 역할 선택 화면). 바꾼 역할은 앱을 다시 열면 적용된다.
+    @State private var role: AppRole?
+    /// 단독·본체일 때만 만든다. 리모트는 오디오 엔진을 만들지 않는다.
+    @State private var services: Services?
     @Environment(\.scenePhase) private var scenePhase
     @State private var backgroundedAt: Date?
 
     init() {
-        // 리모컨 화면은 같은 앱 안의 엔진에만(127.0.0.1) 붙는다 — 근처 다른 기기를 찾지 않는다.
-        UserDefaults.standard.set(true, forKey: "apphone.localMode")
-        UserDefaults.standard.removeObject(forKey: "apphone.local.filePort")
-        UserDefaults.standard.removeObject(forKey: "apphone.local.lanPort")
+        let stored = AppRole.stored()
+        _role = State(initialValue: stored)
+        if let stored {
+            _services = State(initialValue: Self.activate(stored))
+        }
+    }
+
+    /// 역할에 맞는 플래그를 맞추고, 엔진이 필요한 역할이면 엔진 묶음을 만든다. 설정 화면 연결도 여기서 한다.
+    @MainActor private static func activate(_ role: AppRole) -> Services? {
+        AppRole.applyFlags(role)
+        guard role.runsEngine else {
+            RemoteKitHooks.manageTitle = "설정 · 역할 · 연결"
+            RemoteKitHooks.manageSources = { AnyView(RemoteRoleSettings()) }
+            return nil
+        }
         let registry = SourceRegistry()
         let playlists = PlaylistManager()
         let artwork = ArtworkStore()
         let player = AudioPlayer(registry: registry, playlists: playlists, artwork: artwork)
-        services = Services(
+        let s = Services(
             registry: registry, playlists: playlists, artwork: artwork, player: player,
             remoteServer: RemoteControlServer(player: player, registry: registry,
                                               playlists: playlists, artwork: artwork),
             appleMusic: AppleMusicHost())
-        let reg = registry
-        let audio = player
-        let cl = services.cloud
-        RemoteKitHooks.manageSources = { AnyView(SettingsView().environmentObject(reg).environmentObject(audio).environmentObject(cl)) }
+        let host = s.appleMusic
+        RemoteKitHooks.manageSources = { [weak s] in
+            guard let s else { return AnyView(EmptyView()) }
+            return AnyView(SettingsView(server: s.remoteServer, onPINChanged: { host.setPairingCode($0) })
+                .environmentObject(s.registry).environmentObject(s.player).environmentObject(s.cloud))
+        }
+        return s
     }
 
     var body: some Scene {
         WindowGroup {
-            RemoteKitRoot()
+            if role == nil {
+                RolePickerView { picked in
+                    AppRole.save(picked)
+                    services = Self.activate(picked)
+                    role = picked
+                }
+            } else if let services {
+                engineRoot(services)
+            } else {
+                RemoteKitRoot()
+            }
+        }
+    }
+
+    /// 단독·본체: 리모컨 화면 + 이 기기의 엔진
+    private func engineRoot(_ services: Services) -> some View {
+        let registry = services.registry, playlists = services.playlists, player = services.player
+        let remoteServer = services.remoteServer, appleMusic = services.appleMusic, cloud = services.cloud
+        return RemoteKitRoot()
                 .onAppear {
                     guard !services.started else { return }
                     services.started = true
@@ -100,7 +129,6 @@ struct APPhoneApp: App {
                         break
                     }
                 }
-        }
     }
 }
 
