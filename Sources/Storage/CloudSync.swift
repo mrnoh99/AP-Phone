@@ -67,9 +67,9 @@ final class CloudSync: ObservableObject {
         var doc = (store.data(forKey: docKey).flatMap { try? JSONDecoder().decode(Doc.self, from: $0) }) ?? Doc()
         var state = (UserDefaults.standard.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(State.self, from: $0) }) ?? State()
 
-        let localPlaylists = Dictionary(uniqueKeysWithValues: playlists.playlists
-            .filter { $0.id != PlaylistManager.playedID }.map { ($0.id.uuidString, $0) })
-        let localSMB = Dictionary(uniqueKeysWithValues: registry.smbConfigs.map { ($0.id.uuidString, $0) })
+        let localPlaylists = Dictionary(playlists.playlists
+            .filter { $0.id != PlaylistManager.playedID }.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+        let localSMB = Dictionary(registry.smbConfigs.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
 
         var cloudChanged = false
         var applied = 0

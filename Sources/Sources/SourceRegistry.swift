@@ -381,6 +381,11 @@ final class SourceRegistry: ObservableObject {
     // MARK: - SMB servers
 
     func addSMBServer(_ config: SMBServerConfig, password: String) {
+        // 같은 서버가 이미 있으면 새로 늘리지 않고 갱신한다(중복 id 가 iCloud 동기화를 죽이던 문제)
+        if sources.contains(where: { $0.id == config.sourceID }) {
+            updateSMBServer(config, password: password)
+            return
+        }
         smbStore.add(config, password: password)
         noteSMBPassword(config, password)
         let source = SMBFileSource(config: config, password: password)
