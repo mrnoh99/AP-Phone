@@ -1,3 +1,4 @@
+import RemoteKit
 import SwiftUI
 
 /// 설정: 음악 소스(외장하드·Files 앱의 폴더, SMB 공유) 추가·이름 변경·삭제, 출력 옵션, 앱 정보.
