@@ -144,6 +144,7 @@
 		D519A9AB25CA98116AF8E17A /* CatalogArtStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6912CF3AC69C60CAC64BD63E /* CatalogArtStore.swift */; };
 		D57193FA2E09AA387E18D784 /* BoundedCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C4D239538A559F5A0CD4E7B /* BoundedCache.swift */; };
 		D5796BB5BEA205DCD49A459A /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C90A7BBB74296CE826E7954 /* CloudSync.swift */; };
+		D776F90E149AB923DFE01593 /* DeviceName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2116081F2B3A067641D05C1A /* DeviceName.swift */; };
 		D9B4BD6B8D6AA0454F7EB00C /* AddToPlaylistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC267E833E36B8E27AFE01F /* AddToPlaylistView.swift */; };
 		DDB833A559C394A1EF8C0B42 /* PlaylistAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */; };
 		DDD0C9CB94CCCD8910BAC795 /* ITunesSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67AB879BB5B570E0BE94FB98 /* ITunesSearch.swift */; };
@@ -214,6 +215,7 @@
 		1B64FEBBB4C2AD3C3561FA8B /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		1D0492F1D1628D0C20B5D692 /* FWProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWProtocol.swift; sourceTree = "<group>"; };
 		2061C608D16943A24D35CA31 /* fwdst.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = fwdst.h; sourceTree = "<group>"; };
+		2116081F2B3A067641D05C1A /* DeviceName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceName.swift; sourceTree = "<group>"; };
 		217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackGuard.swift; sourceTree = "<group>"; };
 		277BA337A1543DE02046E0CE /* AudioRoutePickerButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRoutePickerButton.swift; sourceTree = "<group>"; };
 		283C7E35FE65E986F556137E /* AppleMusicSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicSection.swift; sourceTree = "<group>"; };
@@ -649,6 +651,7 @@
 				6912CF3AC69C60CAC64BD63E /* CatalogArtStore.swift */,
 				B0AB29B144285E140DA5A59F /* CatalogArtwork.swift */,
 				A6D274576DBB715B46D698BD /* ContentView.swift */,
+				2116081F2B3A067641D05C1A /* DeviceName.swift */,
 				6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */,
 				18737C01A40CA4179DE77DCF /* FavoriteLogic.swift */,
 				05C3D7798E4094D768060839 /* FileLocationLogic.swift */,
@@ -1003,6 +1006,7 @@
 				D519A9AB25CA98116AF8E17A /* CatalogArtStore.swift in Sources */,
 				0FBA2DE647EC30D7AE40F8A0 /* CatalogArtwork.swift in Sources */,
 				31055C94E71142B4190D6066 /* ContentView.swift in Sources */,
+				D776F90E149AB923DFE01593 /* DeviceName.swift in Sources */,
 				95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */,
 				2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */,
 				2E79470FB3B6DC4ACA2AF1FB /* FWMapping.swift in Sources */,
