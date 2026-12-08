@@ -386,12 +386,14 @@ struct RemoteControlView: View {
         Menu {
             Text(linked
                  ? (app.activeEngine == .files
-                    ? "출력: 이 아이폰(외장하드 파일)"
+                    ? (LocalLoopback.isOn ? "출력: 이 기기(외장하드 파일)" : "출력: \(app.fw.playerName ?? "본체")")
                     : "출력: 이 아이폰 Music")
                  : (app.activeEngine == .files ? "이 앱의 플레이어 연결 안 됨" : "이 폰의 플레이어 연결 안 됨"))
             if linked {
                 if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
                     ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }
+                } else if app.activeEngine == .files, let dev = app.fw.state?.outputDevice {
+                    Text("출력 장치: \(dev)")   // 재생 전에도 본체의 DAC 를 보여 준다
                 }
                 // 긴 안내 문구(※ …)는 메뉴를 화면보다 길게 만들어 아래 항목을 못 누르게 하므로 뺀다(연결 진단 화면에서 볼 수 있다)
                 ForEach((app.nowPlaying?.outputLines ?? []).filter { !$0.hasPrefix("※") }, id: \.self) { Text($0) }
@@ -421,6 +423,9 @@ struct RemoteControlView: View {
         NavigationStack {
             List {
                 Section("지금 출력") {
+                    if !LocalLoopback.isOn, let host = app.fw.playerName {
+                        Label("본체: \(host)", systemImage: "hifispeaker.fill")
+                    }
                     Text(outputBadgeText)
                     if app.activeEngine == .files, let info = app.fw.state?.outputInfo {
                         ForEach(info.components(separatedBy: "\n"), id: \.self) { Text($0) }

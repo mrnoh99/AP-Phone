@@ -86,6 +86,8 @@ struct PlaybackState: Codable, Hashable {
     var outputInfo: String? = nil
     /// 사용자가 누르지 않았는데 재생이 멈춘 이유(전화·장치 분리 등). 없으면 nil.
     var pauseReason: String? = nil
+    /// 지금 소리가 나가는 장치(예: "USB 오디오 · 장치 이름"). 곡이 없어도 항상 보낸다. 없을 수 있다.
+    var outputDevice: String? = nil
 }
 
 extension PlaybackState {
@@ -109,6 +111,7 @@ extension PlaybackState {
         volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 1.0
         outputInfo = try c.decodeIfPresent(String.self, forKey: .outputInfo)
         pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason)
+        outputDevice = try c.decodeIfPresent(String.self, forKey: .outputDevice)
     }
 }
 

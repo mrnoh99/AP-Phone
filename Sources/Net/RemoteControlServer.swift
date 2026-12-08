@@ -803,30 +803,35 @@ final class RemoteControlServer: ObservableObject {
             repeatMode: player.repeatMode.rawValue,
             volume: player.effectiveVolume,
             outputInfo: outputInfoText(),
-            pauseReason: player.pauseReason
+            pauseReason: player.pauseReason,
+            outputDevice: outputDeviceText()
         )
     }
 
     /// 지금 실제로 소리가 나가는 장치와 샘플레이트. 곡의 샘플레이트와 다르면 변환되고 있음을 알린다.
+    /// 곡이 없어도 알 수 있는 현재 출력 장치("USB 오디오 · 이름"). 리모트가 본체의 DAC 를 보여 주는 데 쓴다.
+    private func outputDeviceText() -> String? {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        guard let out = AVAudioSession.sharedInstance().currentRoute.outputs.first else { return "출력 장치 없음" }
+        let kind: String
+        switch out.portType {
+        case .usbAudio: kind = "USB 오디오"
+        case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: kind = "블루투스"
+        case .builtInSpeaker: kind = "내장 스피커"
+        case .headphones: kind = "헤드폰(유선)"
+        case .airPlay: kind = "AirPlay"
+        default: kind = out.portType.rawValue
+        }
+        return "\(kind) · \(out.portName)"
+        #else
+        return player.outputDeviceSummary
+        #endif
+    }
+
     private func outputInfoText() -> String? {
         guard let track = player.currentTrack else { return nil }
         var lines: [String] = []
-        #if os(iOS) && !targetEnvironment(macCatalyst)
-        if let out = AVAudioSession.sharedInstance().currentRoute.outputs.first {
-            let kind: String
-            switch out.portType {
-            case .usbAudio: kind = "USB 오디오"
-            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: kind = "블루투스"
-            case .builtInSpeaker: kind = "내장 스피커"
-            case .headphones: kind = "헤드폰(유선)"
-            case .airPlay: kind = "AirPlay"
-            default: kind = out.portType.rawValue
-            }
-            lines.append("출력 장치: \(kind) · \(out.portName)")
-        }
-        #else
-        if let device = player.outputDeviceSummary { lines.append("출력 장치: \(device)") }
-        #endif
+        if let device = outputDeviceText() { lines.append("출력 장치: \(device)") }
         if let out = player.outputSampleRate {
             var line = "출력 샘플레이트: " + AudioFormatReader.formatSampleRate(out)
             if let file = track.sampleRate {
