@@ -29,6 +29,17 @@ final class LANTransport {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var connection: NWConnection?
+    /// 플레이어(본체): 리모컨 여러 대(이 앱 안의 화면 + 다른 기기)가 동시에 붙는다. 리모트 역할은 `connection` 하나만 쓴다.
+    private var conns: [NWConnection] = []
+    private var readyConns = Set<ObjectIdentifier>()
+    private static let maxPeers = 4
+
+    private func isCurrent(_ c: NWConnection) -> Bool {
+        role == .player ? conns.contains { $0 === c } : c === connection
+    }
+    private func connReady(_ c: NWConnection) -> Bool {
+        role == .player ? readyConns.contains(ObjectIdentifier(c)) : isReady
+    }
     private var reconnectScheduled = false
     private var watchdog: Timer?
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
@@ -62,6 +73,8 @@ final class LANTransport {
         browser?.cancel(); browser = nil
         let wasReady = isReady
         connection?.cancel(); connection = nil
+        for c in conns { c.stateUpdateHandler = nil; c.cancel() }
+        conns.removeAll(); readyConns.removeAll()
         isReady = false
         peerName = nil
         reconnectScheduled = false
@@ -157,8 +170,11 @@ final class LANTransport {
     }
 
     private func accept(_ conn: NWConnection) {
-        // 리모컨이 다시 붙으면 이전 연결은 버린다
-        if let old = connection { drop(old, notify: true) }
+        // 여러 리모컨이 함께 붙을 수 있다. 너무 많으면 인증 안 된 것부터, 없으면 가장 오래된 것을 버린다.
+        if conns.count >= Self.maxPeers {
+            let victim = conns.first { !readyConns.contains(ObjectIdentifier($0)) } ?? conns[0]
+            drop(victim, notify: true)
+        }
         adopt(conn)
         conn.start(queue: .main)
         armHelloTimeout(conn)
@@ -246,10 +262,10 @@ final class LANTransport {
     // MARK: - 연결 공통
 
     private func adopt(_ conn: NWConnection) {
-        connection = conn
+        if role == .player { conns.append(conn) } else { connection = conn }
         let gen = generation
         conn.stateUpdateHandler = { [weak self, weak conn] state in
-            guard let self, let conn, gen == self.generation, conn === self.connection else { return }
+            guard let self, let conn, gen == self.generation, self.isCurrent(conn) else { return }
             switch state {
             case .ready:
                 if self.role == .remote { self.sendFrame(tag: LANFrameCodec.tagHello, payload: Data(self.deviceName.utf8), on: conn) }
@@ -270,7 +286,7 @@ final class LANTransport {
         let gen = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak conn] in
             guard let self, let conn, gen == self.generation,
-                  conn === self.connection, !self.isReady else { return }
+                  self.isCurrent(conn), !self.connReady(conn) else { return }
             self.setStatus("인증 응답 없음 — PIN 불일치이거나 상대 기기가 바쁜 중일 수 있습니다(자동 재시도)")
             self.drop(conn, notify: true)
         }
@@ -279,6 +295,16 @@ final class LANTransport {
     private func drop(_ conn: NWConnection, notify: Bool) {
         conn.stateUpdateHandler = nil
         conn.cancel()
+        if role == .player {
+            guard conns.contains(where: { $0 === conn }) else { return }
+            conns.removeAll { $0 === conn }
+            let wasReady = readyConns.remove(ObjectIdentifier(conn)) != nil
+            isReady = !readyConns.isEmpty
+            if isReady { return }            // 다른 리모컨은 계속 연결돼 있다
+            peerName = nil
+            if wasReady && notify { onClosed?() }
+            return
+        }
         guard conn === connection else { return }
         connection = nil
         let wasReady = isReady
@@ -292,6 +318,11 @@ final class LANTransport {
 
     /// LAN 연결이 준비돼 있으면 보내고 true, 아니면 false(호출자가 Multipeer 로 폴백).
     func send(_ data: Data) -> Bool {
+        if role == .player {
+            guard !readyConns.isEmpty else { return false }
+            for c in conns where readyConns.contains(ObjectIdentifier(c)) { sendFrame(tag: LANFrameCodec.tagData, payload: data, on: c) }
+            return true
+        }
         guard isReady, let conn = connection else { return false }
         sendFrame(tag: LANFrameCodec.tagData, payload: data, on: conn)
         return true
@@ -306,12 +337,12 @@ final class LANTransport {
 
     private func receiveFrame(on conn: NWConnection) {
         conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self, weak conn] head, _, _, error in
-            guard let self, let conn, conn === self.connection else { return }
+            guard let self, let conn, self.isCurrent(conn) else { return }
             guard error == nil, let head, let len = LANFrameCodec.length(fromHeader: head) else {
                 self.drop(conn, notify: true); return
             }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in
-                guard let self, let conn, conn === self.connection else { return }
+                guard let self, let conn, self.isCurrent(conn) else { return }
                 guard error == nil, let body, body.count == len, self.handleFrame(body, on: conn) else {
                     self.drop(conn, notify: true); return
                 }
@@ -328,8 +359,9 @@ final class LANTransport {
         }
         switch tag {
         case LANFrameCodec.tagHello:
-            guard !isReady else { return true }
+            guard !connReady(conn) else { return true }
             let name = String(decoding: payload, as: UTF8.self)
+            if role == .player { readyConns.insert(ObjectIdentifier(conn)) }
             isReady = true
             peerName = name.isEmpty ? "상대 기기" : name
             if role == .player { sendFrame(tag: LANFrameCodec.tagHello, payload: Data(deviceName.utf8), on: conn) }
@@ -337,7 +369,7 @@ final class LANTransport {
             onReady?(peerName ?? "상대 기기")
             return true
         case LANFrameCodec.tagData:
-            guard isReady else { return false }
+            guard connReady(conn) else { return false }
             onData?(payload)
             return true
         default:
