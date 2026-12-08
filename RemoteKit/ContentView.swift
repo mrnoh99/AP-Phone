@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// 앱 버전/빌드 및 제작자 크레딧 문자열
-enum AppInfo {
-    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
-    static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
-    static var credit: String { "Developed by JaiSung NOH MD., 2026  ·  v\(version) (\(build))" }
+public enum AppInfo {
+    public static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
+    public static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+    public static var credit: String { "Developed by JaiSung NOH MD 2026 Dec. ver. \(version) build \(build)" }
 }
 
 struct ContentView: View {

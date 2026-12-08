@@ -60,28 +60,50 @@ final class BackgroundKeepAlive {
         enabled ? start() : stop()
     }
 
+    private static let sessionQueue = DispatchQueue(label: "keepalive.session", qos: .userInitiated)
+    private var starting = false
+
     private func start() {
         guard player == nil else { if player?.isPlaying == false { player?.play() }; return }
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            try session.setActive(true)
-            observeOnce()
-            let p = try AVAudioPlayer(data: Self.silentWAV())
-            p.numberOfLoops = -1
-            p.volume = 1   // 데이터가 무음이라 소리는 나지 않는다. 볼륨 0 은 iOS 가 '재생 안 함'으로 보고 앱을 멈출 수 있다
-            p.prepareToPlay()
-            p.play()
-            player = p
-        } catch {
-            AppLog.shared.add("백그라운드", "유지 시작 실패: \(error.localizedDescription)")
+        guard !starting else { return }
+        starting = true
+        // setActive 는 메인 스레드를 막을 수 있어 백그라운드 큐에서 호출한다.
+        Self.sessionQueue.async { [weak self] in
+            do {
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                try session.setActive(true)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.starting = false
+                    guard self.player == nil else { return }
+                    do {
+                        self.observeOnce()
+                        let p = try AVAudioPlayer(data: Self.silentWAV())
+                        p.numberOfLoops = -1
+                        p.volume = 1   // 데이터가 무음이라 소리는 나지 않는다. 볼륨 0 은 iOS 가 '재생 안 함'으로 보고 앱을 멈출 수 있다
+                        p.prepareToPlay()
+                        p.play()
+                        self.player = p
+                    } catch {
+                        AppLog.shared.add("백그라운드", "유지 시작 실패: \(error.localizedDescription)")
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self?.starting = false
+                    AppLog.shared.add("백그라운드", "유지 시작 실패: \(error.localizedDescription)")
+                }
+            }
         }
     }
 
     private func stop() {
         player?.stop()
         player = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Self.sessionQueue.async {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     /// 1초짜리 무음 16-bit 모노 8kHz WAV

@@ -150,6 +150,7 @@ struct RemoteRoleSettings: View {
             List {
                 RoleSettingsSection(server: nil, onPINChanged: { _ in })
                 Section { Text("음악 소스(외장하드·SMB)와 플레이리스트는 본체에서 관리합니다.").font(.footnote).foregroundStyle(.secondary) }
+                Section { Text(AppInfo.credit).font(.caption2).foregroundStyle(.secondary) }
             }
             .navigationTitle("역할 · 연결")
             .navigationBarTitleDisplayMode(.inline)
