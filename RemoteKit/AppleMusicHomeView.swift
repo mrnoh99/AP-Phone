@@ -189,6 +189,7 @@ struct AppleMusicHomeView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
+            .tint(.pink)   // 앨범아트 포인트 컬러가 흰색이면 글자가 안 보이는 문제 방지
             if auth == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                 Button("설정 열기") { openURL(url) }.font(.footnote)
             }
