@@ -46,6 +46,7 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var playerName: String?
     @Published private(set) var needsPINEntry = false
     private var fallbackTried = Set<String>()
+    private var cachedAddressRetried = false
     private static let lastPINAccount = "__last__"
     @Published private(set) var authError: String?
     @Published private(set) var state: FWPlaybackState?
@@ -574,6 +575,19 @@ final class FWPlayerClient: ObservableObject {
                 AppLog.shared.add("AllPlayer", "연결됨 — \(playerName ?? "")")
                 send(.requestLibrary)
             } else {
+                // 지난번 주소로 바로 붙었는데 PIN 이 거절됐다면, 다른 네트워크에서 그 주소를 쓰는 다른 기기일 수 있다.
+                // 기억해 둔 주소를 버리고 Bonjour 로 찾은 본체에 한 번 다시 붙는다(입력창은 그 뒤에도 거절될 때만).
+                if !LocalLoopback.isOn, !cachedAddressRetried, let direct = directEndpoint, endpoint == direct {
+                    cachedAddressRetried = true
+                    let d = UserDefaults.standard
+                    [Self.cacheHostKey, Self.cachePortKey, Self.cacheNameKey].forEach { d.removeObject(forKey: $0) }
+                    directEndpoint = nil
+                    pendingPIN = nil
+                    endpoint = bonjourEndpoint
+                    AppLog.shared.add("AllPlayer", "지난번 주소에서 PIN 거절 — 주소를 버리고 Bonjour 로 다시 찾음")
+                    if endpoint != nil { attempt = max(attempt, 1); connect() } else { teardown(); status = .searching }
+                    return
+                }
                 pendingPIN = nil
                 // 잠금("Too many wrong PINs")은 PIN 이 틀린 것이 아니므로 저장된 PIN 을 지우지 않는다
                 if let id = playerName, result.message?.contains("Too many") != true { FWPINStore.remove(for: id) }
