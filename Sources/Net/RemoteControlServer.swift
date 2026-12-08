@@ -580,6 +580,14 @@ final class RemoteControlServer: ObservableObject {
             guard let uuid = UUID(uuidString: playlistID) else { return }
             playlists.delete(uuid)
 
+        case .restorePlaylist(let playlistID):
+            guard let uuid = UUID(uuidString: playlistID) else { return }
+            playlists.restore(uuid)
+
+        case .purgePlaylist(let playlistID):
+            guard let uuid = UUID(uuidString: playlistID) else { return }
+            playlists.purgeTrash(uuid)
+
         case .clearPlaylist(let playlistID):
             guard let uuid = UUID(uuidString: playlistID) else { return }
             playlists.removeAll(from: uuid)
@@ -822,7 +830,13 @@ final class RemoteControlServer: ObservableObject {
             missingSources: registry.missingFolders.map {
                 RemoteSource(id: $0.id, displayName: $0.name, symbolName: "externaldrive.badge.xmark")
             },
-            substitutesMissing: registry.canSubstituteMissingFolders
+            substitutesMissing: registry.canSubstituteMissingFolders,
+            trashedPlaylists: playlists.trash.map { t in
+                RemotePlaylist(
+                    id: t.playlist.id.uuidString, name: t.playlist.name,
+                    tracks: t.playlist.entries.map { RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title) },
+                    deletedAt: t.deletedAt.timeIntervalSince1970)
+            }
         )
     }
 

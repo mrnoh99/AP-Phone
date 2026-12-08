@@ -104,3 +104,14 @@ final class ManagedQueueStoreTests: XCTestCase {
         XCTAssertTrue(ManagedQueueStore.load(from: d).isEmpty)
     }
 }
+
+@MainActor
+final class PlaylistTrashTests: XCTestCase {
+    func testPrunedDropsOlderThan30Days() {
+        let now = Date()
+        let fresh = PlaylistManager.Trashed(playlist: Playlist(name: "a"), deletedAt: now.addingTimeInterval(-29 * 86400))
+        let old = PlaylistManager.Trashed(playlist: Playlist(name: "b"), deletedAt: now.addingTimeInterval(-31 * 86400))
+        let out = PlaylistManager.pruned([fresh, old], now: now)
+        XCTAssertEqual(out.map(\.playlist.name), ["a"])
+    }
+}

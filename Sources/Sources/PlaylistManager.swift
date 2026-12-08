@@ -7,6 +7,16 @@ import SwiftUI
 final class PlaylistManager: ObservableObject {
     @Published private(set) var playlists: [Playlist] = []
 
+    /// 최근에 지운 플레이리스트(복구용). 지운 날로부터 30일 뒤 저절로 사라진다.
+    struct Trashed: Codable, Hashable, Identifiable {
+        var playlist: Playlist
+        var deletedAt: Date
+        var id: UUID { playlist.id }
+    }
+    @Published private(set) var trash: [Trashed] = []
+    static let trashDays = 30
+    private let trashKey = "fwplayer.playlistTrash"
+
     private let store: PlaylistStore
 
     /// `defaults` is where playlists are saved (tests pass their own).
@@ -28,6 +38,7 @@ final class PlaylistManager: ObservableObject {
     static func isBuiltIn(_ id: UUID) -> Bool { id == favoritesID || id == playedID }
 
     func load() {
+        loadTrash()
         playlists = store.load()
         ensureFavoritesFirst()
         ensurePlayedSecond()
@@ -125,8 +136,53 @@ final class PlaylistManager: ObservableObject {
 
     func delete(_ id: UUID) {
         guard !Self.isBuiltIn(id) else { return }   // Favorites and Played can't be deleted
+        if let p = playlists.first(where: { $0.id == id }) { moveToTrash(p) }
         playlists.removeAll { $0.id == id }
         persist()
+    }
+
+    // MARK: 최근 삭제
+
+    private func loadTrash() {
+        let all = (store.defaults.data(forKey: trashKey).flatMap { try? JSONDecoder().decode([Trashed].self, from: $0) }) ?? []
+        trash = Self.pruned(all, now: Date())
+    }
+
+    private func saveTrash() {
+        if let data = try? JSONEncoder().encode(trash) { store.defaults.set(data, forKey: trashKey) }
+    }
+
+    /// 보관 기간(30일)이 지난 것을 뺀다
+    static func pruned(_ items: [Trashed], now: Date) -> [Trashed] {
+        let limit = TimeInterval(trashDays * 24 * 3600)
+        return items.filter { now.timeIntervalSince($0.deletedAt) < limit }
+    }
+
+    /// 곡이 하나라도 있는 플레이리스트만 보관한다(빈 것은 복구할 가치가 없다)
+    private func moveToTrash(_ playlist: Playlist) {
+        guard !playlist.entries.isEmpty else { return }
+        trash.removeAll { $0.id == playlist.id }
+        trash.insert(Trashed(playlist: playlist, deletedAt: Date()), at: 0)
+        trash = Self.pruned(trash, now: Date())
+        saveTrash()
+    }
+
+    /// 최근 삭제에서 되살린다(같은 id 가 이미 있으면 새 id 로)
+    @discardableResult
+    func restore(_ id: UUID) -> Bool {
+        guard let item = trash.first(where: { $0.id == id }) else { return false }
+        var p = item.playlist
+        if playlists.contains(where: { $0.id == p.id }) { p = Playlist(name: p.name, entries: p.entries) }
+        playlists.append(p)
+        trash.removeAll { $0.id == id }
+        persist()
+        saveTrash()
+        return true
+    }
+
+    func purgeTrash(_ id: UUID) {
+        trash.removeAll { $0.id == id }
+        saveTrash()
     }
 
     /// Appends a track, skipping it if the same file is already in the playlist.
@@ -185,6 +241,7 @@ final class PlaylistManager: ObservableObject {
             else { playlists.append(playlist) }
         } else {
             guard !Self.isBuiltIn(id) else { return }
+            if let p = playlists.first(where: { $0.id == id }) { moveToTrash(p) }   // 다른 기기에서 지워도 여기서 복구할 수 있다
             playlists.removeAll { $0.id == id }
         }
         persist()

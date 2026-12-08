@@ -8,6 +8,7 @@ enum FilesRoute: Hashable {
     case root
     case folder(sourceID: String, path: String, title: String)
     case playlist(id: String, title: String)
+    case trash
 }
 
 struct FilesRouteView: View {
@@ -23,6 +24,8 @@ struct FilesRouteView: View {
             FilesFolderScreen(app: app, fw: fw, sourceID: sourceID, path: path, title: title)
         case .playlist(let id, let title):
             FilesPlaylistScreen(app: app, fw: fw, playlistID: id, title: title)
+        case .trash:
+            FilesTrashScreen(fw: fw)
         }
     }
 }
@@ -145,6 +148,11 @@ private struct FilesRootScreen: View {
                                 Button(role: .destructive) { deleting = p } label: { Label("삭제", systemImage: "trash") }
                                 Button { nameText = p.name; renaming = p } label: { Label("이름", systemImage: "pencil") }.tint(.blue)
                             }
+                        }
+                    }
+                    if let n = fw.library?.trashedPlaylists?.count, n > 0 {
+                        NavigationLink(value: FilesRoute.trash) {
+                            LibraryRow(title: "최근 삭제", subtitle: "\(n)개 · 30일 동안 복구할 수 있음", leading: .icon("trash"))
                         }
                     }
                 }
@@ -1166,5 +1174,49 @@ private struct SaveFilesQueueSheet: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+
+// MARK: - 최근 삭제 (30일 복구)
+
+struct FilesTrashScreen: View {
+    @ObservedObject var fw: FWPlayerClient
+    private var items: [FWRemotePlaylist] { fw.library?.trashedPlaylists ?? [] }
+
+    var body: some View {
+        List {
+            if items.isEmpty {
+                Text("최근에 지운 플레이리스트가 없습니다.").foregroundStyle(.secondary)
+            }
+            ForEach(items) { p in
+                LibraryRow(title: p.name, subtitle: "\(p.tracks.count)곡 · \(note(p))", leading: .icon("music.note.list"))
+                    .swipeActions(edge: .leading) {
+                        Button { act(.restorePlaylist(playlistID: p.id)) } label: { Label("복구", systemImage: "arrow.uturn.backward") }.tint(.green)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { act(.purgePlaylist(playlistID: p.id)) } label: { Label("영구 삭제", systemImage: "trash") }
+                    }
+                    .contextMenu {
+                        Button { act(.restorePlaylist(playlistID: p.id)) } label: { Label("복구", systemImage: "arrow.uturn.backward") }
+                        Button(role: .destructive) { act(.purgePlaylist(playlistID: p.id)) } label: { Label("영구 삭제", systemImage: "trash") }
+                    }
+            }
+        }
+        .listStyle(.plain)
+        .navigationTitle("최근 삭제")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { fw.requestLibrary() }
+    }
+
+    private func note(_ p: FWRemotePlaylist) -> String {
+        guard let d = p.deletedAt else { return "" }
+        let days = Int(Date().timeIntervalSince1970 - d) / 86400
+        return "지운 지 \(days)일 · \(max(0, 30 - days))일 후 자동 삭제"
+    }
+
+    private func act(_ c: FWRemoteCommand) {
+        fw.send(c)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { fw.requestLibrary() }
     }
 }

@@ -147,6 +147,8 @@ struct RemotePlaylist: Codable, Hashable, Identifiable {
     var id: String
     var name: String
     var tracks: [RemoteQueueTrack]
+    /// 최근 삭제 목록의 항목이면 지운 시각(초, 1970 기준)
+    var deletedAt: Double? = nil
 }
 
 /// The player's library: the sources you can browse and the playlists you can
@@ -158,6 +160,8 @@ struct RemoteLibrary: Codable, Hashable {
     var missingSources: [RemoteSource]? = nil
     /// true 면 연결 안 된 드라이브의 곡도 다른 드라이브의 같은 경로 파일로 재생을 시도한다.
     var substitutesMissing: Bool? = nil
+    /// 최근에 지운 플레이리스트(복구용). 옛 버전과 호환되도록 없을 수 있다.
+    var trashedPlaylists: [RemotePlaylist]? = nil
 }
 
 /// A single entry inside a browsed folder.
@@ -254,6 +258,10 @@ enum RemoteCommand: Codable, Hashable {
     case deletePlaylist(playlistID: String)
     /// Remove every track from a playlist (the playlist itself stays).
     case clearPlaylist(playlistID: String)
+    /// 최근 삭제에서 플레이리스트를 되살린다.
+    case restorePlaylist(playlistID: String)
+    /// 최근 삭제에서 플레이리스트를 완전히 지운다.
+    case purgePlaylist(playlistID: String)
     /// Append `tracks` to the playlist with the given id.
     case addToPlaylist(playlistID: String, tracks: [RemoteQueueTrack])
     /// Move the playlist entries at `from` (zero-based) to before index `to`.
