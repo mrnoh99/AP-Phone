@@ -114,16 +114,16 @@ struct AppleMusicHomeView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        // 1) 자신 이외에 연결된 기기 이름  2) 자신의 이름(설정에서 입력한 이름)
                         if LocalLoopback.isOn {
-                            // 단독·본체: 이 기기 이름과, 본체면 지금 붙어 있는 리모트 이름
-                            Text("이 기기: \(DeviceName.current)")
                             let remotes = RemoteKitHooks.connectedRemotes?() ?? []
-                            if !remotes.isEmpty { Text("연결된 리모트: \(remotes.joined(separator: ", "))") }
+                            Text(remotes.isEmpty ? "연결된 기기: 없음" : "연결된 기기: \(remotes.joined(separator: ", "))")
                         } else if net.isConnected, !net.connectedPeerNames.isEmpty {
-                            Text("연결: \(net.connectedPeerNames.joined(separator: ", "))")
+                            Text("연결된 기기: \(net.connectedPeerNames.joined(separator: ", "))")
                         } else {
                             Text(net.statusDetail)
                         }
+                        Text("이 기기: \(DeviceName.current)")
                         Divider()
                         if RemoteKitHooks.manageSources != nil {
                             Button { showSettings = true } label: { Label("설정", systemImage: "gearshape") }
