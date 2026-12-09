@@ -1565,15 +1565,18 @@ private struct HostPINPrompt: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
+                .padding(.trailing, 64)   // 오른쪽 위 안테나 버튼을 가리지 않는다
             } else if !LocalLoopback.isOn, !fw.isConnected {
                 Button { fw.rescan() } label: {
-                    Label("본체 연결 안 됨 — \(fw.status.text) · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
+                    Label("본체 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
                         .font(.footnote.weight(.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Capsule().fill(.ultraThinMaterial))
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
+                .padding(.trailing, 64)   // 오른쪽 위 안테나 버튼을 가리지 않는다
             }
         }
         .onChange(of: needs) { _, now in if now { pin = ""; show = true } }
