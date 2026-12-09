@@ -675,6 +675,12 @@ final class FWPlayerClient: ObservableObject {
         if thumbFlushTask == nil { flushThumbnailsLater() }
     }
 
+    /// 이 곡의 앨범아트를 본체에서 다시 찾게 한다(캐시·실패 기록을 지우고 온라인까지 시도).
+    func refreshArtwork(for track: FWRemoteQueueTrack) {
+        guard isConnected else { return }
+        send(.refreshArtwork(tracks: [track]))
+    }
+
     private func flushThumbnails() {
         let batch = Array(thumbPending.prefix(30))
         thumbPending.removeFirst(min(30, thumbPending.count))

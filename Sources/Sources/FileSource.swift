@@ -100,6 +100,14 @@ protocol ByteStreamingSource: AnyObject {
     func openByteStream(forPath path: String) async throws -> ByteSource
 }
 
+/// A source whose files can't be opened directly but whose cover art can still be read cheaply
+/// (a few ranged reads, a small image file) for list thumbnails.
+protocol ArtworkReadingSource: AnyObject {
+    func readArtworkBytes(path: String, offset: UInt64, length: Int) async throws -> Data
+    func folderImages(path folder: String) async throws -> [(path: String, name: String, size: Int64)]
+    func readSmallFile(path: String) async throws -> Data
+}
+
 enum FileSourceError: LocalizedError {
     case notConnected
     case folderUnavailable

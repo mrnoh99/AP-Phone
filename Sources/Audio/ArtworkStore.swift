@@ -25,7 +25,20 @@ final class ArtworkStore: ObservableObject {
     private var evicted: Set<String> = []
     private var memoryWarning: NSObjectProtocol?
     private var inFlight: Set<String> = []
-    private var missing: Set<String> = []
+    /// Keys with no cover found, and until when not to look again: a genuine "no art" is
+    /// retried after an hour, a network failure after a minute (so it isn't stuck until restart).
+    private var missing: [String: Date] = [:]
+    private static let missingTTL: TimeInterval = 3600
+    private static let transientTTL: TimeInterval = 60
+    /// Cover image per share folder (nil = no image there), shared by every track in it.
+    private var folderCovers: [String: (data: Data?, expires: Date)] = [:]
+
+    private func isMissing(_ key: String) -> Bool {
+        guard let until = missing[key] else { return false }
+        if until > Date() { return true }
+        missing[key] = nil
+        return false
+    }
     private let diskDir: URL
     private let session = URLSession(configuration: .default)
 
@@ -113,7 +126,7 @@ final class ArtworkStore: ObservableObject {
     /// readable (local) file. Skips the network to keep browsing cheap.
     func resolveLocalThumbnail(track: Track, directURL: URL?) {
         let key = Self.key(for: track)
-        guard !memory.contains(key), !inFlight.contains(key), !missing.contains(key) else { return }
+        guard !memory.contains(key), !inFlight.contains(key), !isMissing(key) else { return }
         if let disk = loadDisk(key) { cache(key, disk); return }
         guard let directURL else { return }
         inFlight.insert(key)
@@ -125,18 +138,82 @@ final class ArtworkStore: ObservableObject {
     }
 
     /// A small JPEG cover for a list row, for sending to a remote: from the cache, else the
-    /// file's embedded picture or a cover image beside it. Needs a directly readable (local)
-    /// file; returns nil otherwise (no network, to keep browsing cheap).
-    func thumbnailJPEG(track: Track, directURL: URL?, maxDimension: CGFloat = 96) async -> Data? {
+    /// file's embedded picture or a cover image beside it. A local file is read directly; a
+    /// file on a share (`remote`) is read with a few ranged reads and one cover image per
+    /// folder. No online lookup here, to keep browsing cheap.
+    func thumbnailJPEG(track: Track, directURL: URL?, remote: ArtworkReadingSource? = nil,
+                       maxDimension: CGFloat = 96) async -> Data? {
         let key = Self.key(for: track)
         if cachedImage(key) == nil, let disk = loadDisk(key) { cache(key, disk) }
         if cachedImage(key) == nil {
-            guard !missing.contains(key), !inFlight.contains(key), let directURL else { return nil }
-            inFlight.insert(key)
-            var data = await AlbumArtwork.embedded(from: directURL)
-            if data == nil { data = AlbumArtwork.sidecar(in: directURL.deletingLastPathComponent()) }
-            finish(key: key, data: data, maxDimension: 300)
+            guard !isMissing(key), !inFlight.contains(key) else { return nil }
+            if let directURL {
+                inFlight.insert(key)
+                var data = await AlbumArtwork.embedded(from: directURL)
+                if data == nil { data = AlbumArtwork.sidecar(in: directURL.deletingLastPathComponent()) }
+                finish(key: key, data: data, maxDimension: 300)
+            } else if let remote {
+                inFlight.insert(key)
+                do {
+                    var data = try await AlbumArtwork.embeddedRemote(path: track.path, source: remote)
+                    if data == nil {
+                        data = try await folderCover(source: remote, sourceID: track.sourceID,
+                                                     folder: (track.path as NSString).deletingLastPathComponent)
+                    }
+                    finish(key: key, data: data, maxDimension: 300)
+                } catch {
+                    finish(key: key, data: nil, maxDimension: 300, transientFailure: true)
+                }
+            } else {
+                return nil
+            }
         }
+        return cachedImage(key)?.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
+    }
+
+    /// The best cover image in a share folder, looked up once and remembered. Throws on a
+    /// network error (nothing is remembered then); nil means the folder has no cover image.
+    private func folderCover(source: ArtworkReadingSource, sourceID: String, folder: String) async throws -> Data? {
+        let cacheKey = sourceID + "::" + folder
+        if let hit = folderCovers[cacheKey], hit.expires > Date() { return hit.data }
+        let images = try await source.folderImages(path: folder)
+        var data: Data?
+        if let index = AlbumArtwork.pickCover(images.map { ($0.name, $0.size) }) {
+            data = try await source.readSmallFile(path: images[index].path)
+        }
+        if folderCovers.count > 40 { folderCovers.removeAll() }
+        folderCovers[cacheKey] = (data, Date().addingTimeInterval(Self.missingTTL))
+        return data
+    }
+
+    /// Forgets what is cached or remembered as missing for this track's cover (and its folder's),
+    /// so the next lookup starts over — the manual "find the cover again".
+    func forget(track: Track) {
+        let key = Self.key(for: track)
+        missing[key] = nil
+        inFlight.remove(key)
+        memory.remove(key)
+        memoryKeys.remove(key)
+        evicted.remove(key)
+        try? FileManager.default.removeItem(at: diskURL(key))
+        folderCovers[track.sourceID + "::" + (track.path as NSString).deletingLastPathComponent] = nil
+        generation &+= 1
+    }
+
+    /// Looks the cover up again including the online sources, for a manual refresh.
+    func refreshJPEG(track: Track, directURL: URL?, remote: ArtworkReadingSource?,
+                     maxDimension: CGFloat = 96) async -> Data? {
+        forget(track: track)
+        if let jpeg = await thumbnailJPEG(track: track, directURL: directURL, remote: remote, maxDimension: maxDimension) {
+            return jpeg
+        }
+        guard track.artist != nil || track.album != nil || !track.title.isEmpty else { return nil }
+        let key = Self.key(for: track)
+        inFlight.insert(key)
+        var data = await MusicKitCatalog.artwork(artist: track.artist, album: track.album ?? track.title,
+                                                 maxDimension: 600, session: session)
+        if data == nil { data = await AlbumArtwork.online(artist: track.artist, album: track.album ?? track.title, session: session) }
+        finish(key: key, data: data, maxDimension: 600)
         return cachedImage(key)?.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
     }
 
@@ -179,9 +256,13 @@ final class ArtworkStore: ObservableObject {
         resolveOnline(track: track)
     }
 
-    private func finish(key: String, data: Data?, maxDimension: CGFloat) {
+    private func finish(key: String, data: Data?, maxDimension: CGFloat, transientFailure: Bool = false) {
         inFlight.remove(key)
-        guard let data, let image = UIImage(data: data) else { missing.insert(key); return }
+        guard let data, let image = UIImage(data: data) else {
+            missing[key] = Date().addingTimeInterval(transientFailure ? Self.transientTTL : Self.missingTTL)
+            return
+        }
+        missing[key] = nil
         let scaled = image.fwDownscaled(to: maxDimension)
         cache(key, scaled)
         storeDisk(key, scaled)
@@ -281,7 +362,24 @@ enum AlbumArtwork {
         return Data(bytes[i..<(i + dataLen)])
     }
 
-    /// A cover image file living in the same folder as the track.
+    private static let coverWords = ["cover", "folder", "front", "album"]
+    private static let skipWords = ["back", "booklet", "inlay", "disc", "cd"]
+
+    /// Which image to use as the album cover among a folder's images (name, size): the largest
+    /// one whose name looks like a cover (cover/folder/front/album), else the largest of the
+    /// rest. Back covers, booklets and disc scans only count when nothing else is there.
+    static func pickCover(_ images: [(name: String, size: Int64)]) -> Int? {
+        let usable = images.indices.filter { images[$0].size <= 20 << 20 }
+        func lower(_ i: Int) -> String { images[i].name.lowercased() }
+        func largest(_ list: [Int]) -> Int? { list.max { images[$0].size < images[$1].size } }
+        let named = usable.filter { i in coverWords.contains { lower(i).contains($0) } }
+        if let best = largest(named.filter { i in !skipWords.contains { lower(i).contains($0) } }) { return best }
+        let plain = usable.filter { i in !skipWords.contains { lower(i).contains($0) } }
+        return largest(plain) ?? largest(named) ?? largest(usable)
+    }
+
+    /// A cover image file living in the same folder as the track: the usual names first,
+    /// otherwise the best-looking image in the folder.
     static func sidecar(in folder: URL) -> Data? {
         let names = ["cover", "folder", "front", "album", "Cover", "Folder", "AlbumArt", "albumart"]
         let exts = ["jpg", "jpeg", "png"]
@@ -290,6 +388,102 @@ enum AlbumArtwork {
                 let url = folder.appendingPathComponent("\(name).\(ext)")
                 if let data = try? Data(contentsOf: url) { return data }
             }
+        }
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else { return nil }
+        let images = urls.filter { exts.contains($0.pathExtension.lowercased()) }
+        let sized = images.map { ($0.lastPathComponent, Int64((try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)) }
+        guard let index = pickCover(sized) else { return nil }
+        return try? Data(contentsOf: images[index])
+    }
+
+    // MARK: Embedded art of a file on a share (ranged reads, no download)
+
+    private static func readFully(_ source: ArtworkReadingSource, path: String, offset: UInt64, length: Int) async throws -> Data {
+        var out = Data()
+        while out.count < length {
+            let part = try await source.readArtworkBytes(path: path, offset: offset + UInt64(out.count), length: length - out.count)
+            if part.isEmpty { break }
+            out.append(part)
+        }
+        return out
+    }
+
+    /// The picture embedded in a file on a share: ID3 (mp3), FLAC, others via a header copy.
+    /// nil = the file has none; throws when the share can't be read.
+    static func embeddedRemote(path: String, source: ArtworkReadingSource) async throws -> Data? {
+        if SACDVirtualPath.split(path) != nil { return nil }
+        let ext = (path as NSString).pathExtension.lowercased()
+        let head = try await readFully(source, path: path, offset: 0, length: 10)
+        let h = [UInt8](head)
+        if h.count == 10, Array(h[0..<3]) == [0x49, 0x44, 0x33] {                 // "ID3"
+            let size = (Int(h[6]) << 21) | (Int(h[7]) << 14) | (Int(h[8]) << 7) | Int(h[9])
+            guard size > 0, size <= 12 << 20 else { return nil }
+            let tag = try await readFully(source, path: path, offset: 0, length: size + 10)
+            return id3Picture(tag)
+        }
+        if h.count >= 4, Array(h[0..<4]) == Array("fLaC".utf8) {
+            var offset: UInt64 = 4
+            for _ in 0..<64 {
+                let bh = [UInt8](try await readFully(source, path: path, offset: offset, length: 4))
+                guard bh.count == 4 else { return nil }
+                let isLast = (bh[0] & 0x80) != 0
+                let type = bh[0] & 0x7F
+                let length = (Int(bh[1]) << 16) | (Int(bh[2]) << 8) | Int(bh[3])
+                if type == 6 {
+                    guard length <= 12 << 20 else { return nil }
+                    let block = try await readFully(source, path: path, offset: offset + 4, length: length)
+                    return block.count == length ? parseFlacPicture(block) : nil
+                }
+                if isLast { return nil }
+                offset += 4 + UInt64(length)
+            }
+            return nil
+        }
+        // Other containers (m4a …): AVFoundation on a copy of the start of the file.
+        guard ["m4a", "m4b", "mp4", "aac", "alac"].contains(ext) else { return nil }
+        let chunk = try await readFully(source, path: path, offset: 0, length: 4 << 20)
+        guard !chunk.isEmpty else { return nil }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("art-\(UUID().uuidString).\(ext)")
+        guard (try? chunk.write(to: tmp)) != nil else { return nil }
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        return await embedded(from: tmp)
+    }
+
+    /// The first attached picture (APIC) of an ID3v2.3/2.4 tag.
+    static func id3Picture(_ tag: Data) -> Data? {
+        let b = [UInt8](tag)
+        guard b.count > 10, Array(b[0..<3]) == [0x49, 0x44, 0x33], b[3] == 3 || b[3] == 4 else { return nil }
+        let v4 = b[3] == 4
+        var pos = 10
+        if b[5] & 0x40 != 0, b.count >= 14 {                                   // extended header
+            let n = (Int(b[10]) << 24) | (Int(b[11]) << 16) | (Int(b[12]) << 8) | Int(b[13])
+            let synch = (Int(b[10]) << 21) | (Int(b[11]) << 14) | (Int(b[12]) << 7) | Int(b[13])
+            pos += v4 ? synch : n + 4
+        }
+        while pos + 10 <= b.count, b[pos] != 0 {
+            let id = String(decoding: b[pos..<pos + 4], as: UTF8.self)
+            let size = v4
+                ? (Int(b[pos + 4]) << 21) | (Int(b[pos + 5]) << 14) | (Int(b[pos + 6]) << 7) | Int(b[pos + 7])
+                : (Int(b[pos + 4]) << 24) | (Int(b[pos + 5]) << 16) | (Int(b[pos + 6]) << 8) | Int(b[pos + 7])
+            guard size > 0, pos + 10 + size <= b.count else { return nil }
+            if id == "APIC" {
+                let body = Array(b[(pos + 10)..<(pos + 10 + size)])
+                guard body.count > 4 else { return nil }
+                let enc = body[0]
+                var i = 1
+                while i < body.count, body[i] != 0 { i += 1 }                   // MIME
+                i += 2                                                          // NUL + picture type
+                if enc == 1 || enc == 2 {                                       // UTF-16 description
+                    while i + 1 < body.count, !(body[i] == 0 && body[i + 1] == 0) { i += 2 }
+                    i += 2
+                } else {
+                    while i < body.count, body[i] != 0 { i += 1 }
+                    i += 1
+                }
+                return i < body.count ? Data(body[i...]) : nil
+            }
+            pos += 10 + size
         }
         return nil
     }

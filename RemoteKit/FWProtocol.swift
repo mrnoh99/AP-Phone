@@ -235,6 +235,8 @@ enum FWRemoteCommand: Codable, Hashable {
     case search(query: String)
     /// Ask for small covers of these files (list rows); answered with `thumbnails`.
     case requestThumbnails(tracks: [FWRemoteQueueTrack])
+    /// Look the cover of these files up again, including online; answered with `thumbnails`.
+    case refreshArtwork(tracks: [FWRemoteQueueTrack])
     /// Toggle shuffle on/off.
     case toggleShuffle
     /// Cycle repeat: off → all → one → off.

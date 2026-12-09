@@ -232,6 +232,9 @@ enum RemoteCommand: Codable, Hashable {
     /// Ask for small covers of these files (list rows); answered with `thumbnails`. Files with no
     /// readable cover (e.g. on a network share) are simply left out of the answer.
     case requestThumbnails(tracks: [RemoteQueueTrack])
+    /// Look the cover of these files up again (forgetting what was cached or found missing,
+    /// and trying the online sources too); answered with `thumbnails`.
+    case refreshArtwork(tracks: [RemoteQueueTrack])
     /// Toggle shuffle on/off.
     case toggleShuffle
     /// Cycle repeat: off → all → one → off.

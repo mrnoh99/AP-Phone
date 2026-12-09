@@ -526,10 +526,27 @@ final class RemoteControlServer: ObservableObject {
                 var batch: [RemoteThumbnail] = []
                 for remote in wanted {
                     let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
-                    let direct = registry.source(for: remote.sourceID, path: remote.path)?.directURL(forPath: remote.path)
-                    guard let jpeg = await artwork.thumbnailJPEG(track: track, directURL: direct) else { continue }
+                    let source = registry.source(for: remote.sourceID, path: remote.path)
+                    let direct = source?.directURL(forPath: remote.path)
+                    guard let jpeg = await artwork.thumbnailJPEG(
+                        track: track, directURL: direct, remote: source as? ArtworkReadingSource) else { continue }
                     batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
                     if batch.count >= 10 { link.send(.thumbnails(batch)); batch = [] }
+                }
+                if !batch.isEmpty { link.send(.thumbnails(batch)) }
+            }
+
+        case .refreshArtwork(let tracks):
+            let wanted = Array(tracks.prefix(10))
+            Task {
+                var batch: [RemoteThumbnail] = []
+                for remote in wanted {
+                    let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
+                    let source = registry.source(for: remote.sourceID, path: remote.path)
+                    let direct = source?.directURL(forPath: remote.path)
+                    guard let jpeg = await artwork.refreshJPEG(
+                        track: track, directURL: direct, remote: source as? ArtworkReadingSource) else { continue }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }

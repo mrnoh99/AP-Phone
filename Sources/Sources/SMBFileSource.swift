@@ -236,6 +236,39 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         #endif
     }
 
+    /// Reads `length` bytes at `offset` (no full download): for embedded cover art in list rows.
+    func readArtworkBytes(path: String, offset: UInt64, length: Int) async throws -> Data {
+        #if canImport(SMBClient)
+        try await downloadConnection.readRange(path: path, offset: offset, length: UInt32(length))
+        #else
+        throw FileSourceError.smbUnavailable
+        #endif
+    }
+
+    /// Image files (name, size) directly inside `folder`, for the cover-image lookup.
+    func folderImages(path folder: String) async throws -> [(path: String, name: String, size: Int64)] {
+        #if canImport(SMBClient)
+        let files = try await downloadConnection.listDirectory(path: folder)
+        let exts: Set<String> = ["jpg", "jpeg", "png"]
+        return files.compactMap { file in
+            guard !file.isDirectory, !file.name.hasPrefix("."),
+                  exts.contains((file.name as NSString).pathExtension.lowercased()) else { return nil }
+            return (folder.isEmpty ? file.name : folder + "/" + file.name, file.name, Int64(exactly: file.size) ?? 0)
+        }
+        #else
+        throw FileSourceError.smbUnavailable
+        #endif
+    }
+
+    /// The whole (small) file, for a cover image.
+    func readSmallFile(path: String) async throws -> Data {
+        #if canImport(SMBClient)
+        try await downloadConnection.download(path: path)
+        #else
+        throw FileSourceError.smbUnavailable
+        #endif
+    }
+
     func releaseTemporaryURL(_ url: URL) {
         // Only files inside our download directory are ever removed.
         TemporaryDownloads.remove(url)
@@ -594,6 +627,7 @@ private func smbIsConnectionError(_ error: Error) -> Bool {
 #endif
 
 extension SMBFileSource: ByteStreamingSource {}
+extension SMBFileSource: ArtworkReadingSource {}
 
 #if canImport(SMBClient)
 private final class ResultBox<T>: @unchecked Sendable {

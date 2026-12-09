@@ -466,6 +466,10 @@ private struct FileSongRow<MenuItems: View>: View {
         if let track {
             Divider()
             locateButton(track)
+            Button {
+                Haptics.light()
+                fw.refreshArtwork(for: track)
+            } label: { Label("앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down") }
         }
     }
 
