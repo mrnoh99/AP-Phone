@@ -43,7 +43,10 @@ struct RemoteRootView: View {
 
     private var mainContent: some View {
         tabs
-            .safeAreaInset(edge: .top, spacing: 0) { HostPINPrompt(fw: app.fw) }   // 겹치지 않고 공간을 차지해 안테나 버튼 등을 가리지 않는다
+            .overlay(alignment: .top) {
+                // 내비게이션 바(뒤로 가기·안테나 버튼이 있는 줄) 아래에 띄워 버튼을 가리지 않는다
+                HostPINPrompt(fw: app.fw).padding(.top, 58)
+            }
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
             .sheet(isPresented: nowPlayingBinding(regular: false)) {
                 RemoteControlView(app: app, net: net)
@@ -1565,7 +1568,6 @@ private struct HostPINPrompt: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
-                .padding(.trailing, 64)   // 오른쪽 위 안테나 버튼을 가리지 않는다
             } else if !LocalLoopback.isOn, !fw.isConnected {
                 Button { fw.rescan() } label: {
                     Label("본체 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
@@ -1576,7 +1578,6 @@ private struct HostPINPrompt: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 6)
-                .padding(.trailing, 64)   // 오른쪽 위 안테나 버튼을 가리지 않는다
             }
         }
         .onChange(of: needs) { _, now in if now { pin = ""; show = true } }
