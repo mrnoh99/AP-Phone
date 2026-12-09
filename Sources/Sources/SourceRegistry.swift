@@ -186,10 +186,10 @@ final class SourceRegistry: ObservableObject {
     /// 지금 닿지 않는 것으로 확인된 SMB 서버(source id). 주기적 점검과 재생 실패로 갱신한다.
     @Published private(set) var unreachableSMB: Set<String> = []
 
-    /// 모든 SMB 서버에 접속을 시도해(5초 제한) 닿는지 갱신한다. 서버가 하나뿐이면 대체할 곳이 없어 건너뛴다.
+    /// 모든 SMB 서버에 접속을 시도해(5초 제한) 닿는지 갱신한다. 서버가 하나뿐이어도 닿는지는 알아 두어 화면에 반영한다.
     func refreshSMBReachability() async {
         let smb = sources.compactMap { $0 as? SMBFileSource }
-        guard smb.count + sources.filter({ $0.kind == .localFolder }).count > 1, !smb.isEmpty else {
+        guard !smb.isEmpty else {
             if !unreachableSMB.isEmpty { unreachableSMB = [] }
             return
         }

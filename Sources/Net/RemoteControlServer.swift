@@ -326,8 +326,9 @@ final class RemoteControlServer: ObservableObject {
             .store(in: &cancellables)
 
         // 음악 소스(외장하드)가 추가·삭제·이름 변경·연결/해제되면 리모컨에 새 목록을 보낸다
-        Publishers.Merge(registry.$sources.map { _ in () }, registry.$missingFolders.map { _ in () })
-            .dropFirst(2)
+        Publishers.Merge3(registry.$sources.map { _ in () }, registry.$missingFolders.map { _ in () },
+                          registry.$unreachableSMB.map { _ in () })
+            .dropFirst(3)
             .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.broadcastLibrary() }
             .store(in: &cancellables)
@@ -903,6 +904,7 @@ final class RemoteControlServer: ObservableObject {
                 RemoteSource(id: $0.id, displayName: $0.name, symbolName: "externaldrive.badge.xmark")
             },
             substitutesMissing: registry.canSubstituteMissingFolders,
+            unreachableSources: unreachableSourceIDs(),
             trashedPlaylists: playlists.trash.map { t in
                 RemotePlaylist(
                     id: t.playlist.id.uuidString, name: t.playlist.name,
@@ -938,6 +940,14 @@ final class RemoteControlServer: ObservableObject {
         return RemoteSearchResults(query: query, groups: groups)
     }
 
+    /// 닿지 않고 대신 쓸 곳도 없는 SMB 서버(곡 재생을 시도해도 실패하므로 화면에서 미리 표시한다)
+    private func unreachableSourceIDs() -> [String] {
+        guard !registry.sources.contains(where: { $0.kind == .localFolder }) else { return [] }   // 로컬 폴더가 있으면 같은 경로 대체 재생이 가능할 수 있다
+        return registry.unreachableSMB
+            .filter { registry.browsingAlternative(forUnreachable: $0) == nil }
+            .sorted()
+    }
+
     private func buildListing(sourceID: String, path: String, forceRefresh: Bool) async -> RemoteListing {
         guard let original = registry.source(for: sourceID) else {
             return RemoteListing(sourceID: sourceID, path: path, items: [], error: "Source not found.")
@@ -946,6 +956,12 @@ final class RemoteControlServer: ObservableObject {
         let alt = registry.browsingAlternative(forUnreachable: sourceID)
         let source = alt ?? original
         let via: String? = alt.map { $0.displayName }
+        // 닿지 않는 서버는 저장해 둔(캐시) 목록을 보여 주지 않는다 — 열 수 있는 것처럼 보이기 때문
+        if alt == nil, original.kind == .smb, registry.unreachableSMB.contains(sourceID),
+           !registry.sources.contains(where: { $0.kind == .localFolder }) {
+            return RemoteListing(sourceID: sourceID, path: path, items: [],
+                                 error: "'\(original.displayName)' 서버에 닿지 않습니다. 집이나 사무실 네트워크에 연결해 주세요.")
+        }
 
         do {
             var entries = try await (forceRefresh ? source.refresh(path: path) : source.list(path: path))

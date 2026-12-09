@@ -169,6 +169,8 @@ struct FWRemoteLibrary: Codable, Hashable {
     var missingSources: [FWRemoteSource]? = nil
     /// true 면 연결 안 된 드라이브의 곡도 다른 드라이브의 같은 경로 파일로 재생을 시도한다.
     var substitutesMissing: Bool? = nil
+    /// 지금 닿지 않는 SMB 서버의 id(대신 쓸 다른 서버도 없는 것). 이 서버의 곡은 재생을 시도하지 않는다. 없을 수 있다.
+    var unreachableSources: [String]? = nil
     /// 최근에 지운 플레이리스트(복구용). 없을 수 있다.
     var trashedPlaylists: [FWRemotePlaylist]? = nil
 }

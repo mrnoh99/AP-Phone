@@ -115,8 +115,10 @@ private struct FilesRootScreen: View {
                 Section("음악 소스") {
                     if let sources = fw.library?.sources, !sources.isEmpty {
                         ForEach(sources) { s in
+                            let down = fw.library?.unreachableSources?.contains(s.id) == true
                             NavigationLink(value: FilesRoute.folder(sourceID: s.id, path: "", title: s.displayName)) {
-                                LibraryRow(title: s.displayName, subtitle: nil, leading: .icon(s.symbolName))
+                                LibraryRow(title: s.displayName, subtitle: down ? "닿지 않음 — 집·사무실 네트워크에 연결하세요" : nil, leading: .icon(s.symbolName))
+                                    .opacity(down ? 0.6 : 1)
                             }
                         }
                     } else if fw.library == nil {
@@ -633,6 +635,12 @@ private struct FilesPlaylistScreen: View {
         return true
     }
 
+    /// 곡이 있는 서버가 지금 닿지 않으면 그 서버 이름(재생을 시도하지 않는다)
+    private func unreachable(_ t: FWRemoteQueueTrack) -> String? {
+        guard let lib = fw.library, lib.unreachableSources?.contains(t.sourceID) == true else { return nil }
+        return lib.sources.first { $0.id == t.sourceID }?.displayName ?? "서버"
+    }
+
     /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
     private func unavailable(_ t: FWRemoteQueueTrack) -> String? {
         guard let lib = fw.library, !lib.sources.contains(where: { $0.id == t.sourceID }) else { return nil }
@@ -652,9 +660,10 @@ private struct FilesPlaylistScreen: View {
                     ForEach(Array(shown.enumerated()), id: \.offset) { i, t in
                         let real = shownIndices.indices.contains(i) ? shownIndices[i] : i
                         let isCurrent = fw.currentTrack.map { $0.sourceID == t.sourceID && $0.path == t.path } ?? false
-                        let off = unavailable(t)
+                        let down = unreachable(t)
+                        let off = down ?? unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
-                                    subtitle: off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" }
+                                    subtitle: down.map { "\($0) 서버에 닿지 않음" } ?? off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" }
                                         ?? (substituted(t) ? "다른 드라이브의 같은 곡으로 재생"
                                             : (playlist.partialPaths?.contains(t.path) == true ? "⚠︎ 일부 서버에만 있는 곡" : nil)),
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
