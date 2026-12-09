@@ -1,0 +1,116 @@
+# AP-Phone 인수인계 문서
+
+작성 시점: 빌드 81 (`main`). 이 문서는 다음 작업자(사람 또는 Claude 세션)가 맥락 없이 바로 이어 갈 수 있게 정리한 것이다.
+기기 검증 여부는 항상 "CI 통과"와 "기기에서 확인됨"을 구분해 적는다. 아래 "검증 상태"를 보라.
+
+## 1. 앱이 하는 일
+
+AP-Phone = **AllPlayerRemote 와 같은 화면(`RemoteKit/`) + 이 기기 안에서 음악을 재생하는 AllPlayer 엔진(`Sources/`)**.
+아이폰·아이패드·Mac(Mac Catalyst)에서 돈다. 하나의 앱이 세 가지 **역할**을 가진다(설정 ▸ 역할, 첫 실행 때 선택).
+
+| 역할 | 엔진 | 화면이 붙는 곳 | 다른 기기의 접속 |
+|---|---|---|---|
+| 단독 | 이 기기에서 돈다 | 이 기기 안(127.0.0.1) | 받지 않는다(`LoopbackGuard` 가 거절) |
+| 본체 | 이 기기에서 돈다(음악 소스·재생) | 이 기기 안(127.0.0.1) | 받는다. Bonjour 로 알리고 PIN 으로 인증 |
+| 리모트 | 없다 | 근처 본체를 찾아 접속 | 해당 없음. 본체 PIN 만 입력 |
+
+- 음악 소스(외장하드 폴더·SMB 서버)와 비밀번호는 **엔진이 도는 기기(단독·본체)** 에만 있다. 리모트는 본체가 보내 주는 목록만 본다.
+- SMB 서버 정보는 iCloud 로 같은 Apple 계정의 기기끼리 동기화된다(`CloudSync`). 비밀번호는 iCloud 키체인. 외장하드 폴더는 기기마다 따로다.
+- PIN(4자리)은 **본체↔리모트 인증용**이다. SMB 접속과 무관하다.
+- 사용자가 정하는 **기기 이름**(설정 ▸ 역할)이 본체 이름(리모트에 표시)·리모트 이름(본체에 표시)으로 쓰인다. 안 정하면 기기 이름(iOS 는 "iPhone"/"iPad" 같은 일반 이름만 준다).
+
+## 2. 저장소 구조
+
+```
+RemoteKit/   AllPlayerRemote 에서 가져온 화면·통신(정적 라이브러리). 공개 진입점 RemoteKitRoot
+Sources/     AllPlayer 에서 가져온 엔진(재생·SMB·플레이리스트·원격 서버·Apple Music 호스트)
+APPhone/     앱 본체: 시작/역할 선택/설정 화면(APPhoneApp, RoleViews, SettingsView)
+Support/     Info.plist, entitlements
+Config/      서명 설정
+Tests/       단위 테스트(APPhoneTests)
+scripts/     bump-build.sh, sync-check.sh
+docs/        검증-체크리스트.md, sync-base.txt, 이 문서
+project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 커밋한다)
+```
+
+- `Sources/` 는 AllPlayer, `RemoteKit/` 은 AllPlayerRemote 에서 가져온 코드다. **원본을 고치면 여기에도 반영한다**(기준 커밋은 `docs/sync-base.txt`, 확인은 `scripts/sync-check.sh`).
+- 프로토콜 파일은 두 벌이다: `Sources/Protocol/RemoteProtocol.swift`(엔진) ↔ `RemoteKit/FWProtocol.swift`(리모컨). 필드를 추가할 때는 **양쪽에, 옵셔널(`= nil`)로** 넣는다.
+- 엔진 쪽(`Sources/`)과 화면 쪽(`RemoteKit/`)은 서로의 타입을 모른다. 데이터는 UserDefaults 키(예: `apphone.localMode`, `apphone.local.filePort`, `apphone.deviceName`)와 프로토콜 메시지로만 오간다.
+- 같은 이름의 타입이 두 모듈에 있을 수 있다(예: `AppInfo`). APPhone 쪽에서는 `RemoteKit.AppInfo` 처럼 모듈을 붙여 쓴다.
+- 새 파일은 `git add -A` 로 반드시 추가한다(`git commit -am` 은 새 파일을 빼먹는다. 실제로 빌드가 깨진 적이 있다).
+
+## 3. 두 개의 통신 길
+
+한 앱 안에 통신이 둘이다. 서로 독립이라 한쪽만 연결될 수 있다.
+
+1. **파일(AllPlayer) 프로토콜**: `RemoteControlServer`(엔진) ↔ `FWPlayerClient`(화면). Bonjour 서비스 `fwRemoteServiceType`, 길이 접두 JSON. 폴더 목록, 플레이리스트, 파일 대기열, 파일 재생.
+   - 본체는 PIN 으로 인증(`authenticate(pin:)`). 리모트는 본체 이름별로 PIN 을 키체인(`FWPINStore`)에 기억한다.
+   - 지난번 연결 주소(IPv4)를 먼저 시도하고 안 되면 Bonjour 주소로 간다. PIN 이 거절되면 기억한 주소를 버리고 Bonjour 로 다시 찾는다.
+2. **Apple Music 전송**: `LANTransport`(TCP) + `MultipeerService`(Multipeer 폴백). 암호키는 페어링 코드(= 본체 PIN)에서 만든다. 곡 정보·재생 위치·Apple Music 제어.
+   - 본체 쪽 `LANTransport` 는 최대 4개의 동시 연결을 받는다(`conns`, `readyConns`). 연결별 이름(`connNames`)은 이 앱 안의 화면(loopback)을 뺀 리모트 이름 목록이 된다.
+
+화면 상단 **안테나** 메뉴: "연결된 기기"(자신 이외), "이 기기"(입력한 이름), 설정, 연결 진단, 다시 연결. 단독·본체에서 안테나가 보여 주는 연결 상대는 자기 자신(루프백)이다. 본체의 리모트 이름은 `RemoteKitHooks.connectedRemotes` 로 온다.
+
+## 4. 개발·배포 규칙 (CLAUDE.md 와 같은 내용)
+
+- 앱에 영향을 주는 변경은 커밋 전에 `scripts/bump-build.sh` 로 빌드 번호를 올린다(문서·워크플로만 바꾸면 제외). 현재 81.
+- **PR 을 만들지 않고 `main` 에 직접** 푸시한다. 푸시 후 GitHub Actions `CI` 가 성공하는지 확인한다.
+  - 푸시 전 `git pull -q --no-rebase origin main` — CI 봇이 `AP-Phone.xcodeproj` 를 갱신하는 커밋을 따로 올린다.
+  - 연속으로 푸시하면 앞 커밋의 CI 가 자동 취소된다(`cancelled`). 실패가 아니다. 최신 커밋의 결과만 본다.
+- 커밋 메시지 끝에 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` 와 `Claude-Session: ...` 를 붙인다. 모델 ID 는 저장소 산출물에 쓰지 않는다.
+- 사용자 안내와 문서는 한국어. 완료 보고는 **"CI 통과"와 "기기에서 확인됨"을 구분**한다.
+- CI(macos-15): Build iOS Simulator Debug/Release, Build Mac Catalyst, Unit tests, `retry` 워크플로(필요할 때만), "Commit generated Xcode project".
+- 빌드 도구: XcodeGen(`project.yml`). 타깃 RemoteKit(정적 라이브러리), APPhone(앱), APPhoneTests. Mac Catalyst 가 켜져 있다(RemoteKit·APPhone).
+
+## 5. 플랫폼별 메모
+
+**iPad/iPhone**: 외장하드(USB)·DAC 사용 시 출력 경로는 설정 ▸ 역할의 "현재 출력"에 나온다. 블루투스는 iOS 가 AAC 로 제한하므로 음질을 중시하면 유선(USB-C)이 유리하다.
+
+**Mac (Mac Catalyst)**
+- 앱 안에서 MediaRemote 는 차단된다("Operation not permitted"). 그래서 `osascript`/AppleScript(`MacNowPlayingFetcher`, `MacNowPlayingRunner.m`, OSAKit)로 Music 앱의 곡 정보·**재생 위치/길이**를 읽는다. 자동화(Music) 권한이 필요하다.
+- Mac 에서는 `systemMusicPlayer` 상태가 믿을 수 없어 읽지 않는다. 파일 재생이 시작되면 Music 을 일시정지한다.
+- 설치 후 권한 안내는 아직 README 에 없다(할 일).
+
+## 6. 최근에 한 일 (요약)
+
+- 최근 삭제(플레이리스트 휴지통), 닿지 않는 서버 폴더의 대체 탐색(`browsingAlternative`), 한쪽 서버에만 있는 곡 표시(`partialPaths`), iPad 2단 목록 + 대기열 패널.
+- 역할 기능(단독/본체/리모트), 단독↔본체 실시간 전환, 단독의 외부 접속 거부.
+- Mac Catalyst 활성화, Mac 곡 정보·진행 막대, 이중 재생음 해결.
+- 파일·Apple Music **곡 메뉴 통일**: 지금 재생 / 여기부터 재생 / 다음에 재생 / 대기열에 추가 / 여기부터 다음에 재생 / 여기부터 대기열에 추가 / 플레이리스트에 추가. 폴더·플레이리스트·재생 대기열·최근 재생·시트 모두에 있다.
+- 기기 이름 입력(키체인에도 보존), 안테나 메뉴에 연결된 기기·자신의 이름, 연결된 뒤 외장하드 화면에는 연결된 본체의 소스만 표시, 본체 Bonjour 재등록 시 "이름 (2)" 중복 방지.
+- 닿지 않는 SMB 서버 반영(빌드 81): 캐시 목록 대신 안내, 플레이리스트 곡 재생 시도 안 함, 소스 목록에 "닿지 않음" 표시. (서버가 하나뿐이어도 20초마다 도달 확인. 로컬 폴더가 있으면 표시하지 않는다.)
+- 연결·PIN: 상단 배너가 안테나 버튼을 가리지 않도록 공간 차지, `AVAudioSession` 활성화를 백그라운드 큐로.
+
+## 7. 검증 상태
+
+**기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.
+
+**CI 만 통과(기기 미확인)**: 아래 전부.
+- USB DAC 표시/분리 안내, 학교/집 서버 대체 탐색, "일부 서버에만 있는 곡" 표시
+- iPad 2단 목록·대기열 패널, 최근 삭제
+- 곡 메뉴 통일 전체(특히 Apple Music 쪽 "여기부터 다음에/대기열에")
+- 단독↔본체 실시간 전환, 단독의 외부 접속 거부
+- Mac 진행 막대(빌드 65), 로그 반복 감소(64)
+- 기기 이름·키체인 복원, 안테나 메뉴의 이름 표시
+- 닿지 않는 SMB 서버 표시(빌드 81)
+- CI 자체는 빌드 80 까지 전부 통과했고, 빌드 81 은 확인 전이다. `gh api repos/mrnoh99/ap-phone/commits/<sha>/check-runs` 로 본다.
+
+체크리스트는 `docs/검증-체크리스트.md`. 빌드 81 기준으로 갱신이 필요하다(기기 이름, 안테나 메뉴, 닿지 않는 서버 항목 등이 아직 없다).
+
+## 8. 알려진 문제·주의
+
+- 이전에 "Incorrect PIN"이 반복된 것은 **사용자가 잘못된 PIN 을 입력한 것**이 원인이었다. 그 과정에서 넣은 방어 로직(마지막 성공 PIN 자동 시도 1회, 잠금 응답 때 저장 PIN 유지, 지난번 주소 PIN 거절 시 Bonjour 재탐색)은 무해하지만 필수는 아니다.
+- 도달 확인은 5초 제한이라 느린 서버가 최대 20초 "닿지 않음"으로 보일 수 있다.
+- 본체의 연결된 리모트 이름은 Apple Music 연결 기준이라 파일 연결만 있는 리모트는 이름이 안 나올 수 있다. Multipeer 폴백 연결은 이름 목록에 포함되지 않는다.
+- 이름을 바꾸면 앱을 완전히 종료했다가 다시 열어야 상대 기기에 반영된다. 본체 이름을 바꾸면 리모트의 저장 PIN(이름별 키)이 어긋나 PIN 을 한 번 다시 묻는다(마지막 성공 PIN 으로 1회 자동 시도).
+- 연결된 동안에는 본체 후보 목록이 숨겨진다. 다른 본체로 옮기려면 "다시 연결"을 쓰거나 끊긴 상태에서 고른다.
+- iOS 는 앱에 기기 이름을 일반 이름으로만 알려 준다 → 여러 대를 쓰면 이름을 직접 정해야 한다.
+
+## 9. 다음 후보 작업
+
+1. 기기 검증(위 목록) 후 `docs/검증-체크리스트.md` 갱신.
+2. 곡 메뉴 코드 통합: Apple Music 쪽(`TrackActions`/`TrackMenu`)과 파일 쪽(`FileSongRow.fullMenu`)이 둘이라 한쪽만 빠지는 일이 반복됐다.
+3. 화면마다 다른 상단 막대(폴더 `‹ 제목 ⋯` / 플레이리스트 `‹ ⋯ ＋ 목록` / 대기열 `⋯ 제목 선택·닫기`) 통일 여부 결정.
+4. Mac: 자동화(Music) 권한 거부 시 앱 화면에 안내 배너, 설치·권한 안내를 README 에 추가, Music 폴링 간격 조절.
+5. 연결·PIN·역할 전환의 상태 전이 단위 테스트 보강.
+6. PIN 거절 시 안내 문구를 구체화("본체 설정 ▸ 역할에 표시된 PIN 과 같은지 확인").
