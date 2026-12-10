@@ -260,16 +260,24 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         #endif
     }
 
-    /// Saves `data` as `cover.jpg` in `folder` unless the folder already has an image.
-    /// Returns false when nothing was written (image present, or the share is read-only).
+    /// Saves `data` as `cover.jpg` in `folder` when the folder has no image yet, or when its only
+    /// image is a `cover.jpg` this app wrote earlier (recognised by the marker inside the JPEG),
+    /// which is then replaced. Returns false when nothing was written (someone else's image is
+    /// there, or the share is read-only).
     @discardableResult
     func saveFolderCover(folder: String, data: Data) async -> Bool {
         #if canImport(SMBClient)
-        guard let images = try? await downloadConnection.listDirectory(path: folder),
-              !images.contains(where: { f in
-                  ["jpg", "jpeg", "png"].contains((f.name as NSString).pathExtension.lowercased())
-                      || f.name.lowercased() == "cover.jpg" }) else { return false }
+        guard let files = try? await downloadConnection.listDirectory(path: folder) else { return false }
+        let images = files.filter {
+            !$0.isDirectory && ["jpg", "jpeg", "png"].contains(($0.name as NSString).pathExtension.lowercased())
+        }
         let target = folder.isEmpty ? "cover.jpg" : folder + "/cover.jpg"
+        if !images.isEmpty {
+            guard images.count == 1, images[0].name == "cover.jpg",
+                  let existing = try? await downloadConnection.download(path: target),
+                  existing.range(of: AppCoverMarker.bytes) != nil else { return false }
+            guard (try? await downloadConnection.deleteFile(path: target)) != nil else { return false }
+        }
         do { try await downloadConnection.upload(path: target, data: data); return true } catch { return false }
         #else
         return false
@@ -575,6 +583,13 @@ private actor SMBConnection {
         }
     }
 
+    func deleteFile(path: String) async throws {
+        let client = try await connectedClient()
+        try await withTimeout(downloadTimeout) {
+            try await client.deleteFile(path: path)
+        }
+    }
+
     /// Writes a new file (used for a cover image). Never replaces an existing one.
     func upload(path: String, data: Data) async throws {
         let client = try await connectedClient()
@@ -716,3 +731,21 @@ private final class SMBRangeSource: ByteSource, @unchecked Sendable {
     }
 }
 #endif
+
+
+/// The mark this app puts inside a `cover.jpg` it wrote (a JPEG comment segment), so a later
+/// "find the cover again" can tell it from the user's own image and replace only its own.
+enum AppCoverMarker {
+    static let text = "AP-Phone:auto-cover"
+    static let bytes = Data(text.utf8)
+
+    /// `jpeg` with the marker comment right after the start-of-image bytes.
+    static func marked(_ jpeg: Data) -> Data {
+        guard jpeg.count > 2, jpeg[jpeg.startIndex] == 0xFF, jpeg[jpeg.startIndex + 1] == 0xD8 else { return jpeg }
+        let length = UInt16(bytes.count + 2)
+        var out = Data([0xFF, 0xD8, 0xFF, 0xFE, UInt8(length >> 8), UInt8(length & 0xFF)])
+        out.append(bytes)
+        out.append(jpeg.dropFirst(2))
+        return out
+    }
+}

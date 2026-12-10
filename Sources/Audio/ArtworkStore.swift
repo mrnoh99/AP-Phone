@@ -186,6 +186,14 @@ final class ArtworkStore: ObservableObject {
         return data
     }
 
+    /// Folders where this app saved a `cover.jpg` (kept so they can be told apart later).
+    static let autoCoverKey = "apphone.autoCoverFolders"
+    private static func recordAutoCover(_ folderKey: String) {
+        var list = UserDefaults.standard.stringArray(forKey: autoCoverKey) ?? []
+        if !list.contains(folderKey) { list.append(folderKey) }
+        UserDefaults.standard.set(list, forKey: autoCoverKey)
+    }
+
     /// Forgets what is cached or remembered as missing for this track's cover (and its folder's),
     /// so the next lookup starts over — the manual "find the cover again".
     func forget(track: Track) {
@@ -220,9 +228,10 @@ final class ArtworkStore: ObservableObject {
         finish(key: key, data: data, maxDimension: 600)
         guard let image = cachedImage(key) else { return nil }
         if let remote, directURL == nil, !folderName.isEmpty,
-           let jpeg = image.jpegData(compressionQuality: 0.9),
+           let jpeg = image.jpegData(compressionQuality: 0.9).map(AppCoverMarker.marked),
            await remote.saveFolderCover(folder: folder, data: jpeg) {
             folderCovers[track.sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))
+            Self.recordAutoCover(track.sourceID + "::" + folder)
         }
         return image.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
     }
