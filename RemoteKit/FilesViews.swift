@@ -536,15 +536,18 @@ private struct FileSongRow<MenuItems: View>: View {
         if let track {
             Divider()
             locateButton(track)
-            Button {
-                Haptics.light()
-                fw.refreshArtwork(for: track)
-            } label: { Label("앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down") }
-            Button { showArtPicker = true } label: { Label("앨범아트 선택…", systemImage: "photo.on.rectangle") }
-            Button(role: .destructive) {
-                Haptics.light()
-                fw.removeArtwork(for: track)
-            } label: { Label("앨범아트 제거", systemImage: "photo.badge.minus") }
+            // 메뉴가 길어 화면 아래가 잘리므로 앨범아트 항목은 하위 메뉴로 묶는다
+            Menu {
+                Button {
+                    Haptics.light()
+                    fw.refreshArtwork(for: track)
+                } label: { Label("다시 찾기", systemImage: "photo.badge.arrow.down") }
+                Button { showArtPicker = true } label: { Label("선택…", systemImage: "photo.on.rectangle") }
+                Button(role: .destructive) {
+                    Haptics.light()
+                    fw.removeArtwork(for: track)
+                } label: { Label("제거", systemImage: "photo.badge.minus") }
+            } label: { Label("앨범아트", systemImage: "photo") }
         }
     }
 
