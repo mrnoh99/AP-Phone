@@ -50,12 +50,23 @@ final class CoverScanner {
                 checked += 1
                 guard let images = try? await reader.folderImages(path: folder), images.isEmpty else { continue }
                 let name = (folder as NSString).lastPathComponent
-                if let found = await self.artwork.onlineCover(album: name) {
+                // 같은 앨범의 다른 폴더(Scans, Artwork, CD 폴더의 위 폴더)에 그림 파일이 있으면 그것을 먼저 쓴다
+                var found: (full: Data, preview: Data)?
+                if let path = try? await AlbumArtwork.findCover(
+                    in: folder,
+                    images: { try await reader.folderImages(path: $0) },
+                    subdirs: { try await reader.folderSubdirs(path: $0) }),
+                   let data = try? await reader.readSmallFile(path: path) {
+                    found = self.artwork.prepareCover(data: data)
+                }
+                var searchedOnline = false
+                if found == nil { found = await self.artwork.onlineCover(album: name); searchedOnline = true }
+                if let found {
                     self.candidates[folder] = found.full
                     pending.append(CoverCandidate(folder: folder, name: name,
                                                   jpegBase64: found.preview.base64EncodedString()))
                 }
-                try? await Task.sleep(nanoseconds: 2_500_000_000)      // 온라인 검색 속도 제한(분당 약 20회)
+                if searchedOnline { try? await Task.sleep(nanoseconds: 2_500_000_000) }      // 온라인 검색 속도 제한(분당 약 20회)
                 if Date().timeIntervalSince(lastSent) > 1.5 {
                     update("scanning", checked, folders.count, pending)
                     pending = []; lastSent = Date()

@@ -106,6 +106,8 @@ protocol ArtworkReadingSource: AnyObject {
     func readArtworkBytes(path: String, offset: UInt64, length: Int) async throws -> Data
     func folderImages(path folder: String) async throws -> [(path: String, name: String, size: Int64)]
     func readSmallFile(path: String) async throws -> Data
+    /// Names of the folders directly inside `path`.
+    func folderSubdirs(path: String) async throws -> [String]
     /// Writes `cover.jpg` into the folder when it has no image yet; false if nothing was written.
     func saveFolderCover(folder: String, data: Data) async -> Bool
     /// Deletes the folder's `cover.jpg` only if this app wrote it (marker inside); false otherwise.

@@ -296,6 +296,16 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         #endif
     }
 
+    func folderSubdirs(path folder: String) async throws -> [String] {
+        #if canImport(SMBClient)
+        try await downloadConnection.listDirectory(path: folder)
+            .filter { $0.isDirectory && !$0.name.hasPrefix(".") && $0.name != "." && $0.name != ".." }
+            .map(\.name)
+        #else
+        throw FileSourceError.smbUnavailable
+        #endif
+    }
+
     /// The whole (small) file, for a cover image.
     func readSmallFile(path: String) async throws -> Data {
         #if canImport(SMBClient)

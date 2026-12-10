@@ -582,11 +582,13 @@ final class RemoteControlServer: ObservableObject {
                 guard let source = registry.source(for: sourceID, path: folder) else { return }
                 var data: Data?
                 if let url = source.directURL(forPath: folder) {
-                    data = AlbumArtwork.sidecar(in: url)
+                    data = await AlbumArtwork.sidecarDeep(in: url)
                 } else if let reader = source as? ArtworkReadingSource,
-                          let images = try? await reader.folderImages(path: folder),
-                          let best = AlbumArtwork.pickCover(images.map { ($0.name, $0.size) }) {
-                    data = try? await reader.readSmallFile(path: images[best].path)
+                          let path = try? await AlbumArtwork.findCover(
+                              in: folder,
+                              images: { try await reader.folderImages(path: $0) },
+                              subdirs: { try await reader.folderSubdirs(path: $0) }) {
+                    data = try? await reader.readSmallFile(path: path)
                 }
                 guard let data, artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: data) else { return }
                 let items = ((try? await source.audioItems(in: folder, recursive: true)) ?? []).prefix(200)

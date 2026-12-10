@@ -109,7 +109,7 @@ final class ArtworkStore: ObservableObject {
         let allowOnline = true
         Task { [session] in
             var data = await AlbumArtwork.embedded(from: fileURL)
-            if data == nil, let folderURL { data = AlbumArtwork.sidecar(in: folderURL) }
+            if data == nil, let folderURL { data = await AlbumArtwork.sidecarDeep(in: folderURL) }
             if data == nil, allowOnline {
                 // Primary online source: Apple Music Catalog (MusicKit)…
                 data = await MusicKitCatalog.artwork(
@@ -133,7 +133,7 @@ final class ArtworkStore: ObservableObject {
         inFlight.insert(key)
         Task {
             var data = await AlbumArtwork.embedded(from: directURL)
-            if data == nil { data = AlbumArtwork.sidecar(in: directURL.deletingLastPathComponent()) }
+            if data == nil { data = await AlbumArtwork.sidecarDeep(in: directURL.deletingLastPathComponent()) }
             self.finish(key: key, data: data, maxDimension: 300)
         }
     }
@@ -155,7 +155,7 @@ final class ArtworkStore: ObservableObject {
             if let directURL {
                 inFlight.insert(key)
                 var data = await AlbumArtwork.embedded(from: directURL)
-                if data == nil { data = AlbumArtwork.sidecar(in: directURL.deletingLastPathComponent()) }
+                if data == nil { data = await AlbumArtwork.sidecarDeep(in: directURL.deletingLastPathComponent()) }
                 finish(key: key, data: data, maxDimension: 300)
             } else if let remote {
                 inFlight.insert(key)
@@ -181,10 +181,12 @@ final class ArtworkStore: ObservableObject {
     private func folderCover(source: ArtworkReadingSource, sourceID: String, folder: String) async throws -> Data? {
         let cacheKey = sourceID + "::" + folder
         if let hit = folderCovers[cacheKey], hit.expires > Date() { return hit.data }
-        let images = try await source.folderImages(path: folder)
         var data: Data?
-        if let index = AlbumArtwork.pickCover(images.map { ($0.name, $0.size) }) {
-            data = try await source.readSmallFile(path: images[index].path)
+        if let path = try await AlbumArtwork.findCover(
+            in: folder,
+            images: { try await source.folderImages(path: $0) },
+            subdirs: { try await source.folderSubdirs(path: $0) }) {
+            data = try await source.readSmallFile(path: path)
         }
         if folderCovers.count > 40 { folderCovers.removeAll() }
         folderCovers[cacheKey] = (data, Date().addingTimeInterval(Self.missingTTL))
@@ -302,6 +304,14 @@ final class ArtworkStore: ObservableObject {
             UserDefaults.standard.set(list, forKey: Self.autoCoverKey)
         }
         return deleted
+    }
+
+    /// A found image as a 600 px marked JPEG for writing to a share, plus a small preview.
+    func prepareCover(data: Data) -> (full: Data, preview: Data)? {
+        guard let image = UIImage(data: data),
+              let full = image.fwDownscaled(to: 600).jpegData(compressionQuality: 0.9),
+              let preview = image.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6) else { return nil }
+        return (AppCoverMarker.marked(full), preview)
     }
 
     /// Remembers that `jpeg` was written as the folder's cover (so its tracks show it at once).
@@ -512,6 +522,80 @@ enum AlbumArtwork {
         if let best = largest(named.filter { i in !skipWords.contains { lower(i).contains($0) } }) { return best }
         let plain = usable.filter { i in !skipWords.contains { lower(i).contains($0) } }
         return largest(plain) ?? largest(named) ?? largest(usable)
+    }
+
+    private static let artFolderWords = ["scan", "artwork", "art", "cover", "image", "booklet", "jacket", "picture", "photo",
+                                         "스캔", "표지", "커버", "앨범아트", "이미지", "사진", "자켓"]
+    private static let discPrefixes = ["cd", "disc", "disk", "dvd", "sacd", "디스크", "디스"]
+
+    /// "CD1", "Disc 2", "Disk-3 …": a folder that only holds one disc of an album.
+    static func isDiscFolder(_ name: String) -> Bool {
+        let n = name.lowercased()
+        for p in discPrefixes where n.hasPrefix(p) {
+            guard let next = n.dropFirst(p.count).first else { return true }
+            if next.isNumber || " -_.".contains(next) { return true }
+        }
+        return false
+    }
+
+    /// "Scans", "Artwork", "Covers"…: a folder that likely holds the album's pictures.
+    static func isArtFolder(_ name: String) -> Bool {
+        let n = name.lowercased()
+        return artFolderWords.contains { n.contains($0) }
+    }
+
+    /// Finds the cover image for the music in `folder`, in this order: images in the folder; images in
+    /// its picture folders (Scans, Artwork…); for a disc folder (CD1, Disc 2…) the same two places in
+    /// the album folder above it. Returns the image's path, or nil. `images` lists a folder's image
+    /// files, `subdirs` its folder names.
+    static func findCover(
+        in folder: String,
+        images: (String) async throws -> [(path: String, name: String, size: Int64)],
+        subdirs: (String) async throws -> [String]
+    ) async throws -> String? {
+        func join(_ a: String, _ b: String) -> String { a.isEmpty ? b : a + "/" + b }
+        func best(_ list: [(path: String, name: String, size: Int64)]) -> String? {
+            pickCover(list.map { ($0.name, $0.size) }).map { list[$0].path }
+        }
+        func lookIn(_ dir: String) async throws -> String? {
+            if let p = best(try await images(dir)) { return p }
+            for sub in try await subdirs(dir) where isArtFolder(sub) {
+                if let p = best(try await images(join(dir, sub))) { return p }
+            }
+            return nil
+        }
+        if let p = try await lookIn(folder) { return p }
+        let parent = (folder as NSString).deletingLastPathComponent
+        if !parent.isEmpty, isDiscFolder((folder as NSString).lastPathComponent) {
+            return try await lookIn(parent)
+        }
+        return nil
+    }
+
+    /// `sidecar(in:)`, then the nested places `findCover` knows (picture folders, the album folder of a disc folder).
+    static func sidecarDeep(in folder: URL) async -> Data? {
+        if let data = sidecar(in: folder) { return data }
+        let exts: Set<String> = ["jpg", "jpeg", "png"]
+        let found = try? await findCover(
+            in: folder.path,
+            images: { dir in
+                let urls = (try? FileManager.default.contentsOfDirectory(
+                    at: URL(fileURLWithPath: dir), includingPropertiesForKeys: [.fileSizeKey],
+                    options: [.skipsHiddenFiles])) ?? []
+                return urls.filter { exts.contains($0.pathExtension.lowercased()) }.map {
+                    ($0.path, $0.lastPathComponent,
+                     Int64((try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0))
+                }
+            },
+            subdirs: { dir in
+                let urls = (try? FileManager.default.contentsOfDirectory(
+                    at: URL(fileURLWithPath: dir), includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles])) ?? []
+                return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+                    .map(\.lastPathComponent)
+            })
+        guard let path = found else { return nil }
+        return try? Data(contentsOf: URL(fileURLWithPath: path))
     }
 
     /// A cover image file living in the same folder as the track: the usual names first,
