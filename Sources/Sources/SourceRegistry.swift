@@ -20,6 +20,7 @@ final class SourceRegistry: ObservableObject {
 
     private let bookmarkStore = BookmarkStore()
     private let smbStore = SMBServerStore()
+    private let mediaStore = MediaServerStore()
 
     private let documentsSourceID = "local:documents"
 
@@ -100,6 +101,11 @@ final class SourceRegistry: ObservableObject {
             let password = smbStore.password(for: config)
             noteSMBPassword(config, password)
             loaded.append(SMBFileSource(config: config, password: password))
+        }
+
+        // Jellyfin / DLNA media servers.
+        for config in mediaStore.load() {
+            loaded.append(Self.makeMediaSource(config, password: mediaStore.password(for: config)))
         }
 
         sources = loaded
@@ -378,6 +384,26 @@ final class SourceRegistry: ObservableObject {
         prewarm(source)
     }
 
+    // MARK: - Media servers (Jellyfin, DLNA)
+
+    static func makeMediaSource(_ config: MediaServerConfig, password: String) -> any FileSource {
+        switch config.kind {
+        case .jellyfin: return JellyfinSource(config: config, password: password)
+        case .dlna: return DLNASource(config: config)
+        }
+    }
+
+    /// Adds a media server, or replaces the one with the same id (editing).
+    func addMediaServer(_ config: MediaServerConfig, password: String) {
+        mediaStore.add(config, password: password)
+        let source = Self.makeMediaSource(config, password: password)
+        if let index = sources.firstIndex(where: { $0.id == config.sourceID }) {
+            sources[index] = source
+        } else {
+            sources.append(source)
+        }
+    }
+
     // MARK: - SMB servers
 
     func addSMBServer(_ config: SMBServerConfig, password: String) {
@@ -457,6 +483,8 @@ final class SourceRegistry: ObservableObject {
         guard source.id != documentsSourceID else { return }
         if let smb = source as? SMBFileSource {
             smbStore.remove(id: smb.config.id)
+        } else if let media = source as? MediaServerBacked {
+            mediaStore.remove(id: media.mediaConfig.id)
         } else {
             bookmarkStore.remove(id: source.id)
         }

@@ -26,6 +26,7 @@ struct ContentView: View {
     @State private var diagnosticsCopied = false
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
+    @State private var showingAddMedia = false
     @State private var showingPlayer = false
     @State private var showingNewPlaylist = false
     @State private var newPlaylistName = ""
@@ -105,6 +106,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingAddSMB) {
             AddSMBServerView()
+        }
+        .sheet(isPresented: $showingAddMedia) {
+            AddMediaServerView()
         }
         .sheet(item: $editingSMB) { config in
             AddSMBServerView(editing: config)
@@ -392,6 +396,11 @@ struct ContentView: View {
                         showingAddSMB = true
                     } label: {
                         Label("Add SMB Server…", systemImage: "network")
+                    }
+                    Button {
+                        showingAddMedia = true
+                    } label: {
+                        Label("Add Jellyfin / DLNA Server…", systemImage: "server.rack")
                     }
                     Divider()
                     Button {

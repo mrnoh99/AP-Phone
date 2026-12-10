@@ -7,6 +7,8 @@ enum SourceKind {
     /// An inserted audio CD (Mac Catalyst only), mounted by macOS as a volume of
     /// AIFF tracks.
     case audioCD
+    /// A Jellyfin or DLNA/UPnP media server reached over HTTP.
+    case mediaServer
 }
 
 /// Abstraction over a browsable, playable file location. Concrete
@@ -122,6 +124,7 @@ enum FileSourceError: LocalizedError {
     case accessDenied
     case timedOut
     case smbFailure(String)
+    case serverFailure(String)
 
     var errorDescription: String? {
         switch self {
@@ -133,6 +136,7 @@ enum FileSourceError: LocalizedError {
         case .accessDenied:
             return "Access to this location was denied. For a folder you added from Files, remove it and add it again."
         case .smbFailure(let why): return "Couldn't read the folder from the server: \(why)"
+        case .serverFailure(let why): return "서버에서 읽지 못했습니다: \(why)"
         case .timedOut: return "The server didn't respond in time. Check the host/IP, share, and that the server is reachable on this network."
         }
     }

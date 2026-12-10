@@ -13,6 +13,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
+    @State private var showingAddMedia = false
     @State private var errorText: String?
     @State private var renaming: (id: String, name: String)?
     @State private var renameText = ""
@@ -41,6 +42,9 @@ struct SettingsView: View {
                     }
                     Button { showingAddSMB = true } label: {
                         Label("SMB 서버 추가", systemImage: "network")
+                    }
+                    Button { showingAddMedia = true } label: {
+                        Label("음악 서버 추가 (Jellyfin·DLNA)", systemImage: "server.rack")
                     }
                 } footer: {
                     Text("외장하드는 아이폰에 연결한 뒤 '폴더 추가'에서 파일 앱의 해당 드라이브 폴더를 고르세요. 한 번 고르면 기억합니다.")
@@ -153,6 +157,9 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingAddSMB) {
                 AddSMBServerView().environmentObject(registry)
+            }
+            .sheet(isPresented: $showingAddMedia) {
+                AddMediaServerView().environmentObject(registry)
             }
         }
     }
