@@ -195,6 +195,11 @@ actor JellyfinAuth {
         var text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.lowercased().hasPrefix("http") { text = "http://" + text }
         while text.hasSuffix("/") { text.removeLast() }
+        // Jellyfin listens on 8096 by default: an address typed without a port means that, not port 80.
+        if var parts = URLComponents(string: text), parts.port == nil, parts.scheme == "http", parts.path.isEmpty {
+            parts.port = 8096
+            text = parts.string ?? text
+        }
         self.base = URL(string: text)
         self.username = username
         self.password = password
