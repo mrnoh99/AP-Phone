@@ -107,6 +107,10 @@ struct AppleMusicHomeView: View {
                     .padding(.horizontal, 16).padding(.vertical, 6)
                 }
             }
+            // 검색 결과에서 연 폴더 안의 하위 폴더(값으로 이동하는 링크)가 열리도록, 이 스택에도 목적지를 둔다
+            .navigationDestination(for: FilesRoute.self) { route in
+                FilesRouteView(app: app, fw: app.fw, route: route)
+            }
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
