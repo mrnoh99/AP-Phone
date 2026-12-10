@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		010009DBAC3CA1B919C99947 /* ArtworkLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E376973BE545459FB197C5D9 /* ArtworkLogicTests.swift */; };
 		021DD4357C041980E5EE9EC1 /* LyricsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 746E07995B2B2A913FEAF497 /* LyricsView.swift */; };
 		034B7D7FE2F744132E845619 /* NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3FE0C448EAEB88D855FABF47 /* NOTICE.txt */; };
 		0451C293786F2147B98122F7 /* QueueIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33EC512E31E0B6568AE62474 /* QueueIndex.swift */; };
@@ -373,6 +374,7 @@
 		DF94D7C01B8B74F395C1E1E6 /* DiagnosticsLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsLog.swift; sourceTree = "<group>"; };
 		E0CFE7840CE02D794972F87E /* RoleViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoleViews.swift; sourceTree = "<group>"; };
 		E0E16A3E5726807A740509AD /* CloudMergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudMergeTests.swift; sourceTree = "<group>"; };
+		E376973BE545459FB197C5D9 /* ArtworkLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkLogicTests.swift; sourceTree = "<group>"; };
 		E396F0042F75FDC584391FC3 /* FavoriteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteService.swift; sourceTree = "<group>"; };
 		E4A55BB6F1C9B680841BE84E /* CatalogArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogArtwork.swift; sourceTree = "<group>"; };
 		E59B8B997A41418BD656B41A /* DLNASource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DLNASource.swift; sourceTree = "<group>"; };
@@ -574,6 +576,7 @@
 			isa = PBXGroup;
 			children = (
 				CA27F27C673C27DA885B0823 /* AppRoleTests.swift */,
+				E376973BE545459FB197C5D9 /* ArtworkLogicTests.swift */,
 				E0E16A3E5726807A740509AD /* CloudMergeTests.swift */,
 				349D9752803A0F607DB132BE /* FileLocationTests.swift */,
 				64DA523989E14B7E4FFFE020 /* LoopbackGuardTests.swift */,
@@ -899,6 +902,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EF39CB9CFA883370FAF7DAA9 /* AppRoleTests.swift in Sources */,
+				010009DBAC3CA1B919C99947 /* ArtworkLogicTests.swift in Sources */,
 				5852D788377987F96EB80CFC /* CloudMergeTests.swift in Sources */,
 				A91A0EDEA9B8C328165C9F42 /* FileLocationTests.swift in Sources */,
 				05B65AEB0FFFB6B35A4638DE /* LoopbackGuardTests.swift in Sources */,
