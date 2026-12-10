@@ -568,6 +568,7 @@ final class RemoteControlServer: ObservableObject {
             guard let jpeg = Data(base64Encoded: base64), jpeg.count < 8 << 20 else { return }
             Task {
                 let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
+                _ = artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: jpeg)
                 var batch: [RemoteThumbnail] = []
                 for (i, track) in tracks.enumerated() {
                     guard let preview = await artwork.setCover(track: track, jpeg: jpeg, remote: share, writeFolder: i == 0) else { continue }
@@ -576,7 +577,31 @@ final class RemoteControlServer: ObservableObject {
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }
 
+        case .applyFolderCoverToAll(let sourceID, let folder):
+            Task {
+                guard let source = registry.source(for: sourceID, path: folder) else { return }
+                var data: Data?
+                if let url = source.directURL(forPath: folder) {
+                    data = AlbumArtwork.sidecar(in: url)
+                } else if let reader = source as? ArtworkReadingSource,
+                          let images = try? await reader.folderImages(path: folder),
+                          let best = AlbumArtwork.pickCover(images.map { ($0.name, $0.size) }) {
+                    data = try? await reader.readSmallFile(path: images[best].path)
+                }
+                guard let data, artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: data) else { return }
+                let items = ((try? await source.audioItems(in: folder, recursive: true)) ?? []).prefix(200)
+                var batch: [RemoteThumbnail] = []
+                for item in items {
+                    let track = Track(sourceID: sourceID, path: item.path, title: item.name)
+                    guard let jpeg = artwork.forcedPreviewJPEG(for: track) else { continue }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
+                    if batch.count >= 20 { link.send(.thumbnails(batch)); batch = [] }
+                }
+                if !batch.isEmpty { link.send(.thumbnails(batch)) }
+            }
+
         case .removeFolderArtwork(let sourceID, let folder):
+            artwork.removeForcedFolderCover(sourceID: sourceID, folder: folder)
             Task {
                 let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
                 for track in tracks { await artwork.removeCover(track: track, remote: share) }

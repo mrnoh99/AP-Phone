@@ -299,6 +299,9 @@ private struct FilesFolderScreen: View {
         Button { fw.refreshFolderArtwork(sourceID: sourceID, folder: folder) } label: {
             Label("폴더 앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down")
         }
+        Button { fw.applyFolderCoverToAll(sourceID: sourceID, folder: folder) } label: {
+            Label("폴더 표지를 하위 모든 곡에 적용", systemImage: "photo.stack")
+        }
         Button(role: .destructive) { fw.removeFolderArtwork(sourceID: sourceID, folder: folder) } label: {
             Label("폴더 앨범아트 제거", systemImage: "photo.badge.minus")
         }

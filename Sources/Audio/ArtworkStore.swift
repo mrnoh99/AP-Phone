@@ -102,6 +102,7 @@ final class ArtworkStore: ObservableObject {
 
     func resolve(track: Track, fileURL: URL, folderURL: URL?) {
         let key = Self.key(for: track)
+        if let forced = forcedImage(for: track) { if cachedImage(key) !== forced { cache(key, forced) }; return }
         guard !memory.contains(key), !inFlight.contains(key) else { return }
         if let disk = loadDisk(key) { cache(key, disk); return }
         inFlight.insert(key)
@@ -144,6 +145,10 @@ final class ArtworkStore: ObservableObject {
     func thumbnailJPEG(track: Track, directURL: URL?, remote: ArtworkReadingSource? = nil,
                        maxDimension: CGFloat = 96) async -> Data? {
         let key = Self.key(for: track)
+        if let forced = forcedImage(for: track) {
+            if cachedImage(key) !== forced { cache(key, forced) }
+            return forced.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
+        }
         if cachedImage(key) == nil, let disk = loadDisk(key) { cache(key, disk) }
         if cachedImage(key) == nil {
             guard !isMissing(key), !inFlight.contains(key) else { return nil }
@@ -222,6 +227,63 @@ final class ArtworkStore: ObservableObject {
             }
         }
         return scaled.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6)
+    }
+
+    // MARK: Folder cover forced onto every file under a folder
+
+    private static let forcedListKey = "apphone.forcedCoverFolders"
+    private var forcedKeys: Set<String> = Set(UserDefaults.standard.stringArray(forKey: ArtworkStore.forcedListKey) ?? [])
+    private var forcedImages: [String: UIImage] = [:]
+
+    private func forcedFileURL(_ folderKey: String) -> URL {
+        let digest = SHA256.hash(data: Data(folderKey.utf8)).map { String(format: "%02x", $0) }.joined()
+        return diskDir.appendingPathComponent("forced-\(digest).jpg")
+    }
+
+    /// The cover forced on this folder (and everything under it), from the nearest folder that has one.
+    func forcedImage(for track: Track) -> UIImage? {
+        guard !forcedKeys.isEmpty else { return nil }
+        var folder = (track.path as NSString).deletingLastPathComponent
+        while true {
+            let key = track.sourceID + "::" + folder
+            if forcedKeys.contains(key) {
+                if let image = forcedImages[key] { return image }
+                if let data = try? Data(contentsOf: forcedFileURL(key)), let image = UIImage(data: data) {
+                    forcedImages[key] = image
+                    return image
+                }
+            }
+            if folder.isEmpty { return nil }
+            folder = (folder as NSString).deletingLastPathComponent
+        }
+    }
+
+    /// Forces `data` as the cover of every file under `folder`; shown instead of a file's own art.
+    func setForcedFolderCover(sourceID: String, folder: String, data: Data) -> Bool {
+        guard let image = UIImage(data: data) else { return false }
+        let scaled = image.fwDownscaled(to: 600)
+        guard let jpeg = scaled.jpegData(compressionQuality: 0.9) else { return false }
+        let key = sourceID + "::" + folder
+        guard (try? jpeg.write(to: forcedFileURL(key), options: .atomic)) != nil else { return false }
+        forcedKeys.insert(key)
+        forcedImages[key] = scaled
+        UserDefaults.standard.set(Array(forcedKeys), forKey: Self.forcedListKey)
+        generation &+= 1
+        return true
+    }
+
+    func removeForcedFolderCover(sourceID: String, folder: String) {
+        let key = sourceID + "::" + folder
+        guard forcedKeys.remove(key) != nil else { return }
+        forcedImages[key] = nil
+        try? FileManager.default.removeItem(at: forcedFileURL(key))
+        UserDefaults.standard.set(Array(forcedKeys), forKey: Self.forcedListKey)
+        generation &+= 1
+    }
+
+    /// A small JPEG of the forced cover for this track (nil when none is forced).
+    func forcedPreviewJPEG(for track: Track) -> Data? {
+        forcedImage(for: track)?.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6)
     }
 
     /// Removes a file's cover: the cached image, and the folder's `cover.jpg` when this app wrote it
@@ -319,6 +381,7 @@ final class ArtworkStore: ObservableObject {
     /// embedded in the file when the stream gave one, otherwise the online lookup.
     func resolveStreamed(track: Track, embedded: Data?) {
         let key = Self.key(for: track)
+        if let forced = forcedImage(for: track) { if cachedImage(key) !== forced { cache(key, forced) }; return }
         guard !memory.contains(key), !inFlight.contains(key) else { return }
         if let disk = loadDisk(key) { cache(key, disk); return }
         if let embedded {

@@ -708,6 +708,10 @@ final class FWPlayerClient: ObservableObject {
         guard isConnected else { return }
         send(.refreshFolderArtwork(sourceID: sourceID, folder: folder))
     }
+    func applyFolderCoverToAll(sourceID: String, folder: String) {
+        guard isConnected else { return }
+        send(.applyFolderCoverToAll(sourceID: sourceID, folder: folder))
+    }
     func removeFolderArtwork(sourceID: String, folder: String) {
         guard isConnected else { return }
         let prefix = sourceID + "::" + (folder.isEmpty ? "" : folder + "/")

@@ -243,6 +243,8 @@ enum FWRemoteCommand: Codable, Hashable {
     /// The same for a whole folder: every file directly in it (and the folder's `cover.jpg` on a share).
     case setFolderArtwork(sourceID: String, folder: String, jpegBase64: String)
     case removeFolderArtwork(sourceID: String, folder: String)
+    /// Use the folder's own cover image for every file under it (subfolders included), even where a file has art of its own.
+    case applyFolderCoverToAll(sourceID: String, folder: String)
     case refreshFolderArtwork(sourceID: String, folder: String)
     /// Use this image (JPEG, base64) as the file's cover; on a share also saved as the folder's `cover.jpg`.
     case setArtwork(track: FWRemoteQueueTrack, jpegBase64: String)
