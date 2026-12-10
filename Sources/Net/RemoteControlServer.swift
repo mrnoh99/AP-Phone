@@ -262,6 +262,17 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
+    /// 재생이 멈출 때까지 기다린다(최대 30분). 기다리다 포기하면 false.
+    private func waitUntilNotPlaying() async -> Bool {
+        var waited = 0
+        while player.isPlaying {
+            if waited > 900 || Task.isCancelled { return false }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            waited += 1
+        }
+        return true
+    }
+
     /// 백그라운드에서 돌아왔거나(`force`) 광고가 내려가 있으면 파일용 Bonjour 리스너를 새로 올린다.
     /// 이미 맺은 연결은 그대로 두고, 리스너만 다시 등록한다(백그라운드에서 광고가 조용히 사라지는 경우 대비).
     func refreshListenerAfterBackground(force: Bool) {
@@ -528,8 +539,13 @@ final class RemoteControlServer: ObservableObject {
                     let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
                     let source = registry.source(for: remote.sourceID, path: remote.path)
                     let direct = source?.directURL(forPath: remote.path)
+                    let share = direct == nil ? source as? ArtworkReadingSource : nil
+                    if share != nil, !artwork.hasCachedImage(for: track) {
+                        // 공유(SMB) 곡의 표지는 재생 중인 연결과 겹치지 않게, 재생이 멈춘 동안에만 읽는다
+                        guard await waitUntilNotPlaying() else { break }
+                    }
                     guard let jpeg = await artwork.thumbnailJPEG(
-                        track: track, directURL: direct, remote: source as? ArtworkReadingSource) else { continue }
+                        track: track, directURL: direct, remote: share) else { continue }
                     batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
                     if batch.count >= 10 { link.send(.thumbnails(batch)); batch = [] }
                 }
