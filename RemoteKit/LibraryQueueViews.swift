@@ -11,6 +11,8 @@ struct QueueView: View {
     /// (곡 or nil=처음부터, 셔플) → 재생
     let onPlay: (LibraryItem?, Bool?) -> Void
     @Environment(\.dismiss) private var dismiss
+    /// true 면 재생 화면 옆 패널로 끼워 넣은 것 — 곡을 골라도 화면을 닫지 않고 닫기 버튼도 숨긴다
+    var embedded = false
     /// 이동 손잡이를 끄는 중인 곡과 세로 이동량, 행 높이(측정값)
     /// 길게 누른 메뉴에서 '플레이리스트에 추가'로 고른 곡
     @State private var pickerSong: LibraryItem?
@@ -107,7 +109,7 @@ struct QueueView: View {
 
                 Button {
                     onPlay(nil, shuffleOn)
-                    dismiss()
+                    if !embedded { dismiss() }
                 } label: {
                     Label(shuffleOn ? "셔플 재생" : "처음부터 재생",
                           systemImage: shuffleOn ? "shuffle" : "play.fill")
@@ -260,7 +262,7 @@ struct QueueView: View {
                                     FavoriteStar(app: app, item: item, on: app.isFavorite(item: item))
                                     Button {
                                         onPlay(item, shuffleOn)
-                                        dismiss()
+                                        if !embedded { dismiss() }
                                     } label: {
                                         LibraryRow(title: item.title, subtitle: item.subtitle,
                                                    duration: item.duration,
@@ -269,7 +271,7 @@ struct QueueView: View {
                                     .buttonStyle(.plain)
                                     TrackMenu(app: app, item: item, onPlayFromHere: {
                                         onPlay(item, shuffleOn)
-                                        dismiss()
+                                        if !embedded { dismiss() }
                                     }, fromHere: { items[index...].map { app.queueEntry($0) } })
                                 }
                             }
@@ -285,7 +287,7 @@ struct QueueView: View {
                     if managedRows.count > 1 || !app.pendingChain.isEmpty {
                         Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
                     }
-                    Button("닫기") { dismiss() }
+                    if !embedded { Button("닫기") { dismiss() } }
                 }
                 if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {

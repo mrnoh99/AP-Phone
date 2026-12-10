@@ -33,6 +33,8 @@ struct LyricsButtonRow: View {
 /// 가사 창. 시간 정보가 있으면 현재 줄을 강조·자동 스크롤하고, 줄을 탭하면 그 위치로 이동한다.
 struct LyricsSheet: View {
     @ObservedObject var app: AppModel
+    /// true 면 재생 화면 옆 패널로 끼워 넣은 것 — 닫기 버튼을 숨긴다
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -49,12 +51,12 @@ struct LyricsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
+                    if !embedded { Button { dismiss() } label: {
                         Image(systemName: "xmark.circle.fill")
                             .symbolRenderingMode(.hierarchical)
                             .font(.title3)
                     }
-                    .accessibilityLabel("닫기")
+                    .accessibilityLabel("닫기") }
                 }
             }
         }

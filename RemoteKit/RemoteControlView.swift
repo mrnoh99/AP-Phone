@@ -17,6 +17,9 @@ struct RemoteControlView: View {
     @State private var showOutputDetail = false
     @State private var showQueue = false
     @State private var showDetail = false
+    /// 넓은 화면(iPad·Mac)에서 앨범아트 옆에 펼치는 패널 — Music 앱의 가사/대기열
+    enum SidePanel { case lyrics, queue }
+    @State private var sidePanel: SidePanel?
 
     private var isPlaying: Bool { playOverride ?? app.nowPlaying?.isPlaying ?? false }
     private var shuffleOn: Bool { (app.nowPlaying?.shuffleMode ?? 0) == 1 }
@@ -128,32 +131,56 @@ struct RemoteControlView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 이 폰 가로: 왼쪽 앨범아트 + 오른쪽 컨트롤 2단 (iPad Music 앱 느낌)
+    /// iPad·Mac 넓은 화면(Music 앱 방식): 왼쪽에 앨범아트·제목·진행바·컨트롤을 한 줄기로 세우고,
+    /// 가사나 대기열을 누르면 오른쪽에 패널이 펼쳐진다. 패널이 없으면 컨트롤 줄기가 가운데에 온다.
     private func wideLayout(_ geo: GeometryProxy) -> some View {
-        let artSize = min(geo.size.height * 0.74, geo.size.width * 0.42)
+        let panelOpen = sidePanel != nil
+        let columnWidth = min(panelOpen ? geo.size.width * 0.42 : 560, 560)
+        let artSize = max(200, min(columnWidth, geo.size.height * 0.5))
 
-        return HStack(spacing: 52) {
-            artwork(size: artSize)
-            VStack(spacing: 26) {
+        return HStack(spacing: 40) {
+            VStack(spacing: 20) {
                 if !linked { disconnectedBanner }
                 Spacer(minLength: 0)
+                artwork(size: artSize)
                 titleRow
                 ProgressBar(app: app, accent: .white)
                     .opacity(app.playback != nil ? 1 : 0)
-                transport(playIcon: 60, sideIcon: 38)
+                transport(playIcon: 56, sideIcon: 36)
                 volumeRow
-                NextUpRow(app: app)
-                bottomRow
+                bottomButtons(togglesPanel: true)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: 560)
+            .frame(width: columnWidth)
+
+            if let panel = sidePanel {
+                sidePanelView(panel)
+                    .frame(maxWidth: 640, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
-        .padding(.horizontal, 56)
-        .padding(.vertical, 40)
+        .padding(.horizontal, 48)
+        .padding(.vertical, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(.easeInOut(duration: 0.25), value: sidePanel)
         .overlay(alignment: .bottom) {
             Text(AppInfo.credit).font(.system(size: 10)).foregroundStyle(.white.opacity(0.35))
                 .padding(.bottom, 10)
+        }
+    }
+
+    @ViewBuilder private func sidePanelView(_ panel: SidePanel) -> some View {
+        switch panel {
+        case .lyrics:
+            LyricsSheet(app: app, embedded: true)
+        case .queue:
+            if app.activeEngine == .files {
+                FilesQueueView(app: app, fw: app.fw, embedded: true)
+            } else {
+                QueueView(app: app, title: "재생 대기열", items: [], onPlay: { _, _ in }, embedded: true)
+            }
         }
     }
 
@@ -357,14 +384,20 @@ struct RemoteControlView: View {
         .accessibilityLabel("슬립 타이머")
     }
 
-    private var bottomRow: some View {
+    private var bottomRow: some View { bottomButtons(togglesPanel: false) }
+
+    /// `togglesPanel`: 넓은 화면에서는 가사·대기열이 시트 대신 옆 패널을 켜고 끈다(켜진 것은 강조색)
+    private func bottomButtons(togglesPanel: Bool) -> some View {
         HStack {
             Spacer()
-            Button { Haptics.light(); showLyrics = true } label: {
+            Button {
+                Haptics.light()
+                if togglesPanel { sidePanel = sidePanel == .lyrics ? nil : .lyrics } else { showLyrics = true }
+            } label: {
                 Image(systemName: "quote.bubble").font(.system(size: 20))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(togglesPanel && sidePanel == .lyrics ? app.themeAccent : .white.opacity(0.85))
 
             Spacer()
             albumButton
@@ -375,12 +408,15 @@ struct RemoteControlView: View {
             Spacer()
 
             // Apple Music 처럼 이 위치는 재생 대기열 (보관함으로 가려면 옆의 '앨범' 버튼)
-            Button { Haptics.light(); showQueue = true } label: {
+            Button {
+                Haptics.light()
+                if togglesPanel { sidePanel = sidePanel == .queue ? nil : .queue } else { showQueue = true }
+            } label: {
                 Image(systemName: "list.bullet").font(.system(size: 20))
             }
             .accessibilityLabel("재생 대기열")
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(togglesPanel && sidePanel == .queue ? app.themeAccent : .white.opacity(0.85))
             Spacer()
         }
         .padding(.top, 2)
