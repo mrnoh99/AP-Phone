@@ -200,21 +200,31 @@ final class ArtworkStore: ObservableObject {
         generation &+= 1
     }
 
-    /// Looks the cover up again including the online sources, for a manual refresh.
+    /// Looks the cover up again including the online sources, for a manual refresh. A cover
+    /// found online for a file on a share is also saved there as `cover.jpg` (only when the
+    /// folder has no image yet), so it shows up on every device and player.
     func refreshJPEG(track: Track, directURL: URL?, remote: ArtworkReadingSource?,
                      maxDimension: CGFloat = 96) async -> Data? {
         forget(track: track)
         if let jpeg = await thumbnailJPEG(track: track, directURL: directURL, remote: remote, maxDimension: maxDimension) {
             return jpeg
         }
-        guard track.artist != nil || track.album != nil || !track.title.isEmpty else { return nil }
+        // Remote tracks carry no tags: search by the folder name ("Artist - Album") instead.
+        let folder = (track.path as NSString).deletingLastPathComponent
+        let folderName = (folder as NSString).lastPathComponent
+        let album = track.album ?? (folderName.isEmpty ? track.title : folderName)
         let key = Self.key(for: track)
         inFlight.insert(key)
-        var data = await MusicKitCatalog.artwork(artist: track.artist, album: track.album ?? track.title,
-                                                 maxDimension: 600, session: session)
-        if data == nil { data = await AlbumArtwork.online(artist: track.artist, album: track.album ?? track.title, session: session) }
+        var data = await MusicKitCatalog.artwork(artist: track.artist, album: album, maxDimension: 600, session: session)
+        if data == nil { data = await AlbumArtwork.online(artist: track.artist, album: album, session: session) }
         finish(key: key, data: data, maxDimension: 600)
-        return cachedImage(key)?.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
+        guard let image = cachedImage(key) else { return nil }
+        if let remote, directURL == nil, !folderName.isEmpty,
+           let jpeg = image.jpegData(compressionQuality: 0.9),
+           await remote.saveFolderCover(folder: folder, data: jpeg) {
+            folderCovers[track.sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))
+        }
+        return image.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
     }
 
     /// Online-only artwork (MusicKit → iTunes) from the track's artist/album,

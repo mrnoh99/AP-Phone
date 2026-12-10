@@ -260,6 +260,22 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         #endif
     }
 
+    /// Saves `data` as `cover.jpg` in `folder` unless the folder already has an image.
+    /// Returns false when nothing was written (image present, or the share is read-only).
+    @discardableResult
+    func saveFolderCover(folder: String, data: Data) async -> Bool {
+        #if canImport(SMBClient)
+        guard let images = try? await downloadConnection.listDirectory(path: folder),
+              !images.contains(where: { f in
+                  ["jpg", "jpeg", "png"].contains((f.name as NSString).pathExtension.lowercased())
+                      || f.name.lowercased() == "cover.jpg" }) else { return false }
+        let target = folder.isEmpty ? "cover.jpg" : folder + "/cover.jpg"
+        do { try await downloadConnection.upload(path: target, data: data); return true } catch { return false }
+        #else
+        return false
+        #endif
+    }
+
     /// The whole (small) file, for a cover image.
     func readSmallFile(path: String) async throws -> Data {
         #if canImport(SMBClient)
@@ -556,6 +572,14 @@ private actor SMBConnection {
                 return try await performDownload(path: path)
             }
             throw error
+        }
+    }
+
+    /// Writes a new file (used for a cover image). Never replaces an existing one.
+    func upload(path: String, data: Data) async throws {
+        let client = try await connectedClient()
+        try await withTimeout(downloadTimeout) {
+            try await client.upload(content: data, path: path)
         }
     }
 
