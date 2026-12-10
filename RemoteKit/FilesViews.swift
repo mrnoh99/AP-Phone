@@ -1268,10 +1268,8 @@ struct FilesSearchView: View {
                     ForEach(group.items) { item in
                         switch item.kind {
                         case .directory:
-                            NavigationLink {
-                                FilesRouteView(app: app, fw: fw,
-                                               route: .folder(sourceID: group.sourceID, path: item.path, title: item.name))
-                            } label: {
+                            // 폴더 안의 하위 폴더 링크와 같은 방식(값으로 이동)으로 통일한다
+                            NavigationLink(value: FilesRoute.folder(sourceID: group.sourceID, path: item.path, title: item.name)) {
                                 LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
                             }
                         case .audio:
