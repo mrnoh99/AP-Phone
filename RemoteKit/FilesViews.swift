@@ -479,6 +479,10 @@ private struct FileSongRow<MenuItems: View>: View {
                 Haptics.light()
                 fw.refreshArtwork(for: track)
             } label: { Label("앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down") }
+            Button(role: .destructive) {
+                Haptics.light()
+                fw.removeArtwork(for: track)
+            } label: { Label("앨범아트 제거", systemImage: "photo.badge.minus") }
         }
     }
 

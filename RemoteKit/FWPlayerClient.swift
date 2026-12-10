@@ -692,6 +692,15 @@ final class FWPlayerClient: ObservableObject {
         if thumbFlushTask == nil { flushThumbnailsLater() }
     }
 
+    /// 이 곡의 앨범아트를 지운다(앱이 NAS 에 쓴 cover.jpg 가 있으면 그것도 지움).
+    func removeArtwork(for track: FWRemoteQueueTrack) {
+        guard isConnected else { return }
+        let id = Self.thumbID(track)
+        thumbByTrack[id] = nil
+        thumbRequested.insert(id)          // 다시 요청하지 않는다
+        send(.removeArtwork(tracks: [track]))
+    }
+
     func startCoverScan(sourceID: String) {
         coverScan = FWCoverScanState(sourceID: sourceID)
         send(.startCoverScan(sourceID: sourceID))

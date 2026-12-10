@@ -206,6 +206,24 @@ final class ArtworkStore: ObservableObject {
         return (AppCoverMarker.marked(full), preview)
     }
 
+    /// Removes a file's cover: the cached image, and the folder's `cover.jpg` when this app wrote it
+    /// (a user's own image is never deleted). The track is left without a cover for an hour.
+    /// Returns whether a `cover.jpg` was deleted from the share.
+    @discardableResult
+    func removeCover(track: Track, remote: ArtworkReadingSource?) async -> Bool {
+        let folder = (track.path as NSString).deletingLastPathComponent
+        var deleted = false
+        if let remote { deleted = await remote.removeAppFolderCover(folder: folder) }
+        forget(track: track)
+        missing[Self.key(for: track)] = Date().addingTimeInterval(Self.missingTTL)
+        if deleted {
+            let id = track.sourceID + "::" + folder
+            let list = (UserDefaults.standard.stringArray(forKey: Self.autoCoverKey) ?? []).filter { $0 != id }
+            UserDefaults.standard.set(list, forKey: Self.autoCoverKey)
+        }
+        return deleted
+    }
+
     /// Remembers that `jpeg` was written as the folder's cover (so its tracks show it at once).
     func didSaveFolderCover(sourceID: String, folder: String, jpeg: Data) {
         folderCovers[sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))

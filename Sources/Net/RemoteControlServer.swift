@@ -554,6 +554,16 @@ final class RemoteControlServer: ObservableObject {
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }
 
+        case .removeArtwork(let tracks):
+            Task {
+                for remote in tracks.prefix(10) {
+                    let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
+                    let source = registry.source(for: remote.sourceID, path: remote.path)
+                    let share = source?.directURL(forPath: remote.path) == nil ? source as? ArtworkReadingSource : nil
+                    await artwork.removeCover(track: track, remote: share)
+                }
+            }
+
         case .startCoverScan(let sourceID):
             coverScanner.start(sourceID: sourceID) { link.send(.coverScan($0)) }
 

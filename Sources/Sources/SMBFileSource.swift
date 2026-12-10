@@ -284,6 +284,18 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         #endif
     }
 
+    @discardableResult
+    func removeAppFolderCover(folder: String) async -> Bool {
+        #if canImport(SMBClient)
+        let target = folder.isEmpty ? "cover.jpg" : folder + "/cover.jpg"
+        guard let existing = try? await downloadConnection.download(path: target),
+              existing.range(of: AppCoverMarker.bytes) != nil else { return false }
+        return (try? await downloadConnection.deleteFile(path: target)) != nil
+        #else
+        return false
+        #endif
+    }
+
     /// The whole (small) file, for a cover image.
     func readSmallFile(path: String) async throws -> Data {
         #if canImport(SMBClient)

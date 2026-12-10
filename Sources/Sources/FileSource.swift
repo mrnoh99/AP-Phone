@@ -108,6 +108,8 @@ protocol ArtworkReadingSource: AnyObject {
     func readSmallFile(path: String) async throws -> Data
     /// Writes `cover.jpg` into the folder when it has no image yet; false if nothing was written.
     func saveFolderCover(folder: String, data: Data) async -> Bool
+    /// Deletes the folder's `cover.jpg` only if this app wrote it (marker inside); false otherwise.
+    func removeAppFolderCover(folder: String) async -> Bool
 }
 
 enum FileSourceError: LocalizedError {

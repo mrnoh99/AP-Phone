@@ -238,6 +238,8 @@ enum FWRemoteCommand: Codable, Hashable {
     /// Look the cover of these files up again, including online; answered with `thumbnails`.
     case refreshArtwork(tracks: [FWRemoteQueueTrack])
     /// Scan a share for music folders without any image and look their covers up online.
+    /// Drop these files' covers (cache, and a `cover.jpg` the app wrote in their folder).
+    case removeArtwork(tracks: [FWRemoteQueueTrack])
     case startCoverScan(sourceID: String)
     case cancelCoverScan
     /// Write the found covers of these folders as `cover.jpg` on the share.
