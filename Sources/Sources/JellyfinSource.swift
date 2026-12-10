@@ -201,10 +201,11 @@ actor JellyfinAuth {
     func invalidate() { token = nil; userID = nil }
 
     func makeRequest(path: String, query: [URLQueryItem], token: String) -> URLRequest {
-        var components = URLComponents(url: base ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false)
-        components?.path = (components?.path ?? "") + path
-        components?.queryItems = query.isEmpty ? nil : query
-        var req = URLRequest(url: components?.url ?? URL(fileURLWithPath: "/"))
+        var components = URLComponents(url: base ?? URL(fileURLWithPath: "/"), resolvingAgainstBaseURL: false) ?? URLComponents()
+        let basePath = components.path
+        components.path = basePath + path
+        components.queryItems = query.isEmpty ? nil : query
+        var req = URLRequest(url: components.url ?? URL(fileURLWithPath: "/"))
         req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "X-Emby-Authorization")
         req.setValue(token, forHTTPHeaderField: "X-Emby-Token")
         return req
@@ -214,9 +215,10 @@ actor JellyfinAuth {
     func session() async throws -> (token: String, userId: String) {
         if let token, let userID { return (token, userID) }
         guard let base else { throw FileSourceError.serverFailure("서버 주소가 올바르지 않습니다") }
-        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
-        components?.path = (components?.path ?? "") + "/Users/AuthenticateByName"
-        guard let url = components?.url else { throw FileSourceError.serverFailure("서버 주소가 올바르지 않습니다") }
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false) ?? URLComponents()
+        let basePath = components.path
+        components.path = basePath + "/Users/AuthenticateByName"
+        guard let url = components.url else { throw FileSourceError.serverFailure("서버 주소가 올바르지 않습니다") }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
