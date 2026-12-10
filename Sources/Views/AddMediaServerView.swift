@@ -24,12 +24,16 @@ struct AddMediaServerView: View {
     }
 
     private var config: MediaServerConfig {
-        MediaServerConfig(kind: kind,
-                          displayName: displayName.trimmingCharacters(in: .whitespaces).isEmpty
-                              ? (kind == .jellyfin ? "Jellyfin" : "DLNA 서버")
-                              : displayName.trimmingCharacters(in: .whitespaces),
-                          address: address.trimmingCharacters(in: .whitespaces),
-                          username: kind == .jellyfin ? username.trimmingCharacters(in: .whitespaces) : "")
+        let trimmedAddress = address.trimmingCharacters(in: .whitespaces)
+        let user = kind == .jellyfin ? username.trimmingCharacters(in: .whitespaces) : ""
+        return MediaServerConfig(
+            id: MediaServerConfig.stableID(kind: kind, address: trimmedAddress, username: user),
+            kind: kind,
+            displayName: displayName.trimmingCharacters(in: .whitespaces).isEmpty
+                ? (kind == .jellyfin ? "Jellyfin" : "DLNA 서버")
+                : displayName.trimmingCharacters(in: .whitespaces),
+            address: trimmedAddress,
+            username: user)
     }
 
     var body: some View {

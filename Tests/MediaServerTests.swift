@@ -67,6 +67,14 @@ final class MediaServerTests: XCTestCase {
         XCTAssertEqual(DLNASource.objectID(""), "0")
     }
 
+    func testStableServerID() {
+        let a = MediaServerConfig.stableID(kind: .jellyfin, address: "http://10.0.0.2:8096/", username: "Kim")
+        let b = MediaServerConfig.stableID(kind: .jellyfin, address: " http://10.0.0.2:8096 ", username: "kim")
+        XCTAssertEqual(a, b)
+        XCTAssertNotEqual(a, MediaServerConfig.stableID(kind: .dlna, address: "http://10.0.0.2:8096", username: "kim"))
+        XCTAssertNotEqual(a, MediaServerConfig.stableID(kind: .jellyfin, address: "http://10.0.0.3:8096", username: "kim"))
+    }
+
     func testJellyfinItemIDFromPath() {
         XCTAssertEqual(JellyfinSource.itemID("lib/folder/0123abcd.flac"), "0123abcd")
         XCTAssertEqual(JellyfinSource.itemID("lib"), "lib")

@@ -65,6 +65,22 @@ final class JellyfinSource: FileSource, ByteStreamingSource, MediaServerBacked {
         return items.filter { $0.kind == .directory } + items.filter { $0.kind != .directory }
     }
 
+    /// Albums, folders and tracks whose name matches, found by the server's own search.
+    func search(terms: [String], limit: Int) async -> [FileItem] {
+        let text = terms.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty, let uid = try? await auth.session().userId else { return [] }
+        let page: ItemsResponse? = try? await getJSON("/Items", [
+            URLQueryItem(name: "UserId", value: uid),
+            URLQueryItem(name: "SearchTerm", value: text),
+            URLQueryItem(name: "Recursive", value: "true"),
+            URLQueryItem(name: "IncludeItemTypes", value: "MusicAlbum,Audio,Folder"),
+            URLQueryItem(name: "Fields", value: "Path,MediaSources"),
+            URLQueryItem(name: "Limit", value: String(max(1, limit))),
+        ])
+        let found = (page?.items ?? []).compactMap { fileItem($0, parentPath: "") }
+        return found.filter { $0.kind == .directory } + found.filter { $0.kind != .directory }
+    }
+
     private func fileItem(_ entry: ItemDTO, parentPath: String) -> FileItem? {
         let name = entry.name ?? entry.id
         if entry.type == "Audio" {
