@@ -211,8 +211,8 @@ final class AppModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
-        fw.onNotice = { [weak self] text in self?.showToast(text) }
         pairingCode = UserDefaults.standard.string(forKey: "pairingCode") ?? ""
+        fw.onNotice = { [weak self] text in self?.showToast(text) }
         loadCachedLists()
         wire()
         resumeNetworkingIfNeeded()
