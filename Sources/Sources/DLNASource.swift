@@ -325,7 +325,7 @@ enum DLNAParser {
     /// The device description: its name and the ContentDirectory service's control URL.
     static func parseDescription(_ data: Data) -> Description {
         final class Delegate: NSObject, XMLParserDelegate {
-            var description = DLNAParser.Description()
+            var info = DLNAParser.Description()
             var text = ""
             var inService = false
             var serviceType = ""
@@ -339,13 +339,13 @@ enum DLNAParser {
             func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
                 let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 switch elementName {
-                case "friendlyName": if description.friendlyName == nil { description.friendlyName = value }
-                case "URLBase": description.urlBase = value
+                case "friendlyName": if info.friendlyName == nil { info.friendlyName = value }
+                case "URLBase": info.urlBase = value
                 case "serviceType": if inService { serviceType = value }
                 case "controlURL": if inService { controlURL = value }
                 case "service":
-                    if serviceType.contains("ContentDirectory"), description.contentDirectoryControlURL == nil {
-                        description.contentDirectoryControlURL = controlURL
+                    if serviceType.contains("ContentDirectory"), info.contentDirectoryControlURL == nil {
+                        info.contentDirectoryControlURL = controlURL
                     }
                     inService = false
                 default: break
@@ -357,6 +357,6 @@ enum DLNAParser {
         let parser = XMLParser(data: data)
         parser.delegate = delegate
         parser.parse()
-        return delegate.description
+        return delegate.info
     }
 }
