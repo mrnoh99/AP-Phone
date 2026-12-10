@@ -14,6 +14,7 @@
 		05E1050168548EB6C66FF22F /* AppLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10EC0423D8C15AC522AC03AB /* AppLog.swift */; };
 		0623DDC491B277729FF32B06 /* ByteSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A45ABDF13ADBEC379DB960 /* ByteSource.swift */; };
 		06E22644358A7BF6B0D42B66 /* QueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF73FB31F6491AC09D98E9D3 /* QueueLogic.swift */; };
+		0AD6F40D7A30163DEBE6503F /* CoverScanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8457BF3370C0AC00596DBB2 /* CoverScanView.swift */; };
 		0B934097323C49F15CB2837A /* RemoteLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF60476F6FFCF137F563F0E /* RemoteLink.swift */; };
 		0DC53B6A28E9D45AFCA212BA /* EmbeddedLyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC2EFE4D9B79F882717549E /* EmbeddedLyrics.swift */; };
 		0FBA2DE647EC30D7AE40F8A0 /* CatalogArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0AB29B144285E140DA5A59F /* CatalogArtwork.swift */; };
@@ -145,6 +146,7 @@
 		D57193FA2E09AA387E18D784 /* BoundedCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C4D239538A559F5A0CD4E7B /* BoundedCache.swift */; };
 		D5796BB5BEA205DCD49A459A /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C90A7BBB74296CE826E7954 /* CloudSync.swift */; };
 		D776F90E149AB923DFE01593 /* DeviceName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2116081F2B3A067641D05C1A /* DeviceName.swift */; };
+		D82AD9B984D5192687F2124D /* CoverScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D52F50BB1D90071821BCAF /* CoverScanner.swift */; };
 		D9B4BD6B8D6AA0454F7EB00C /* AddToPlaylistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC267E833E36B8E27AFE01F /* AddToPlaylistView.swift */; };
 		DDB833A559C394A1EF8C0B42 /* PlaylistAvailability.swift in Sources */ = {isa = PBXBuildFile; fileRef = 017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */; };
 		DDD0C9CB94CCCD8910BAC795 /* ITunesSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67AB879BB5B570E0BE94FB98 /* ITunesSearch.swift */; };
@@ -334,6 +336,7 @@
 		BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APPhoneApp.swift; sourceTree = "<group>"; };
 		C01755343891B2D54044D21E /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		C020F4FEB31DDCC62E0F7998 /* RemotePairingBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemotePairingBanner.swift; sourceTree = "<group>"; };
+		C0D52F50BB1D90071821BCAF /* CoverScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverScanner.swift; sourceTree = "<group>"; };
 		C69C5128EE721DD26F30763B /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		C788BA41C9EDA54A6D732D24 /* types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = types.h; sourceTree = "<group>"; };
 		CA21AD11407760BA6F91D77B /* MacNowPlayingRunner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacNowPlayingRunner.h; sourceTree = "<group>"; };
@@ -360,6 +363,7 @@
 		E4A55BB6F1C9B680841BE84E /* CatalogArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogArtwork.swift; sourceTree = "<group>"; };
 		E6E7068A74A74F54B20D8327 /* AudioPlayer+System.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AudioPlayer+System.swift"; sourceTree = "<group>"; };
 		E776A5D6CD979EE081654738 /* PlaylistManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistManager.swift; sourceTree = "<group>"; };
+		E8457BF3370C0AC00596DBB2 /* CoverScanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverScanView.swift; sourceTree = "<group>"; };
 		E8BD10FE7D235A211900A33A /* FileItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileItem.swift; sourceTree = "<group>"; };
 		E97873F819B252E9E70FB55A /* TemporaryDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporaryDownloads.swift; sourceTree = "<group>"; };
 		E9B22459416D9F070C6B3DD9 /* PlaylistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
@@ -533,6 +537,7 @@
 		8055F7B0B9888EC016960233 /* Net */ = {
 			isa = PBXGroup;
 			children = (
+				C0D52F50BB1D90071821BCAF /* CoverScanner.swift */,
 				8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */,
 				217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */,
 				017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */,
@@ -651,6 +656,7 @@
 				6912CF3AC69C60CAC64BD63E /* CatalogArtStore.swift */,
 				B0AB29B144285E140DA5A59F /* CatalogArtwork.swift */,
 				A6D274576DBB715B46D698BD /* ContentView.swift */,
+				E8457BF3370C0AC00596DBB2 /* CoverScanView.swift */,
 				2116081F2B3A067641D05C1A /* DeviceName.swift */,
 				6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */,
 				18737C01A40CA4179DE77DCF /* FavoriteLogic.swift */,
@@ -906,6 +912,7 @@
 				4374408C7AA046CDA7E3EC62 /* CloudMerge.swift in Sources */,
 				D5796BB5BEA205DCD49A459A /* CloudSync.swift in Sources */,
 				2F7A8B4DC40A04CE5D9D6F4D /* ContentView.swift in Sources */,
+				D82AD9B984D5192687F2124D /* CoverScanner.swift in Sources */,
 				A7047BECB6507BFC57FFCAF9 /* DSDDoPDecoder.swift in Sources */,
 				43AA92DB5892CB9321DA5B76 /* DSDLivePlayback.swift in Sources */,
 				882A42A11732FB73EB637CFC /* DiagnosticsLog.swift in Sources */,
@@ -1006,6 +1013,7 @@
 				D519A9AB25CA98116AF8E17A /* CatalogArtStore.swift in Sources */,
 				0FBA2DE647EC30D7AE40F8A0 /* CatalogArtwork.swift in Sources */,
 				31055C94E71142B4190D6066 /* ContentView.swift in Sources */,
+				0AD6F40D7A30163DEBE6503F /* CoverScanView.swift in Sources */,
 				D776F90E149AB923DFE01593 /* DeviceName.swift in Sources */,
 				95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */,
 				2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */,
