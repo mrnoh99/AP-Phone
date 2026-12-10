@@ -554,6 +554,17 @@ final class RemoteControlServer: ObservableObject {
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }
 
+        case .setArtwork(let remote, let base64):
+            guard let jpeg = Data(base64Encoded: base64), jpeg.count < 8 << 20 else { return }
+            Task {
+                let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
+                let source = registry.source(for: remote.sourceID, path: remote.path)
+                let share = source?.directURL(forPath: remote.path) == nil ? source as? ArtworkReadingSource : nil
+                if let preview = await artwork.setCover(track: track, jpeg: jpeg, remote: share) {
+                    link.send(.thumbnails([RemoteThumbnail(trackID: track.id, jpegBase64: preview.base64EncodedString())]))
+                }
+            }
+
         case .removeArtwork(let tracks):
             Task {
                 for remote in tracks.prefix(10) {

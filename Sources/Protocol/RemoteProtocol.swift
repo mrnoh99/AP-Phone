@@ -239,6 +239,8 @@ enum RemoteCommand: Codable, Hashable {
     /// progress and candidates come back as `coverScan`. Nothing is written until `applyCovers`.
     /// Drop these files' covers (cache, and a `cover.jpg` this app wrote in their folder).
     case removeArtwork(tracks: [RemoteQueueTrack])
+    /// Use this image (JPEG, base64) as the file's cover; on a share it is also saved as the folder's `cover.jpg`.
+    case setArtwork(track: RemoteQueueTrack, jpegBase64: String)
     case startCoverScan(sourceID: String)
     case cancelCoverScan
     /// Write the found covers of these folders as `cover.jpg` on the share.

@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 // 보관함 > 외장하드(파일): 이 앱의 플레이어 가 읽을 수 있는 음악 소스(SMB 공유·외장하드 폴더)를 PhoneToPad 의 보관함 모양으로 탐색하고 재생한다.
 // 목록은 폴더 단위다 — FWPlayer 는 목록에 파일 이름·폴더·크기만 보내므로 앨범/아티스트 정보는 재생을 시작한 곡에 대해서만 나온다.
@@ -414,6 +416,8 @@ private struct FileSongRow<MenuItems: View>: View {
 
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
+    @State private var showArtPicker = false
+    @State private var pickedArt: PhotosPickerItem?
 
     /// 재생 중인 곡의 큰 커버, 없으면 이 폰가 보내 준 목록용 작은 커버
     private var shownArt: Data? {
@@ -447,6 +451,22 @@ private struct FileSongRow<MenuItems: View>: View {
         }
         .contextMenu { fullMenu }      // 행을 길게 눌러도 같은 메뉴
         .onAppear { if let track { fw.requestThumbnail(for: track) } }
+        .photosPicker(isPresented: $showArtPicker, selection: $pickedArt, matching: .images)
+        .onChange(of: pickedArt) { _, item in
+            guard let item, let track else { return }
+            pickedArt = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data) else { return }
+                let longest = max(image.size.width, image.size.height)
+                let scale = min(1, 600 / max(longest, 1))
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+                if let jpeg = small.jpegData(compressionQuality: 0.85) {
+                    await MainActor.run { fw.setArtwork(for: track, jpeg: jpeg) }
+                }
+            }
+        }
         .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
             TextField("이름", text: $newPlaylistName)
             Button("만들기") {
@@ -479,6 +499,7 @@ private struct FileSongRow<MenuItems: View>: View {
                 Haptics.light()
                 fw.refreshArtwork(for: track)
             } label: { Label("앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down") }
+            Button { showArtPicker = true } label: { Label("앨범아트 선택…", systemImage: "photo.on.rectangle") }
             Button(role: .destructive) {
                 Haptics.light()
                 fw.removeArtwork(for: track)

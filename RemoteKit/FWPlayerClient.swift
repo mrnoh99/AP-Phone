@@ -692,6 +692,13 @@ final class FWPlayerClient: ObservableObject {
         if thumbFlushTask == nil { flushThumbnailsLater() }
     }
 
+    /// 고른 이미지를 이 곡의 앨범아트로 쓴다(SMB 곡이면 폴더의 cover.jpg 로도 저장).
+    func setArtwork(for track: FWRemoteQueueTrack, jpeg: Data) {
+        guard isConnected else { return }
+        thumbRequested.insert(Self.thumbID(track))
+        send(.setArtwork(track: track, jpegBase64: jpeg.base64EncodedString()))
+    }
+
     /// 이 곡의 앨범아트를 지운다(앱이 NAS 에 쓴 cover.jpg 가 있으면 그것도 지움).
     func removeArtwork(for track: FWRemoteQueueTrack) {
         guard isConnected else { return }

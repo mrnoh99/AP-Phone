@@ -206,6 +206,24 @@ final class ArtworkStore: ObservableObject {
         return (AppCoverMarker.marked(full), preview)
     }
 
+    /// Uses a chosen image as the file's cover. On a share it is also written as the folder's
+    /// `cover.jpg` when the folder has no image of the user's own. Returns the preview JPEG.
+    func setCover(track: Track, jpeg: Data, remote: ArtworkReadingSource?) async -> Data? {
+        guard let image = UIImage(data: jpeg) else { return nil }
+        forget(track: track)
+        let key = Self.key(for: track)
+        let scaled = image.fwDownscaled(to: 600)
+        cache(key, scaled)
+        storeDisk(key, scaled)
+        if let remote, let full = scaled.jpegData(compressionQuality: 0.9).map(AppCoverMarker.marked) {
+            let folder = (track.path as NSString).deletingLastPathComponent
+            if await remote.saveFolderCover(folder: folder, data: full) {
+                didSaveFolderCover(sourceID: track.sourceID, folder: folder, jpeg: full)
+            }
+        }
+        return scaled.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6)
+    }
+
     /// Removes a file's cover: the cached image, and the folder's `cover.jpg` when this app wrote it
     /// (a user's own image is never deleted). The track is left without a cover for an hour.
     /// Returns whether a `cover.jpg` was deleted from the share.
