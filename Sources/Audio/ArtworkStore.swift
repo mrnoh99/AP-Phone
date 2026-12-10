@@ -525,7 +525,7 @@ enum AlbumArtwork {
     }
 
     private static let artFolderWords = ["scan", "artwork", "art", "cover", "image", "booklet", "jacket", "picture", "photo",
-                                         "스캔", "표지", "커버", "앨범아트", "이미지", "사진", "자켓"]
+                                         "스캔", "표지", "커버", "앨범아트", "이미지", "사진", "자켓", "북클릿"]
     private static let discPrefixes = ["cd", "disc", "disk", "dvd", "sacd", "디스크", "디스"]
 
     /// "CD1", "Disc 2", "Disk-3 …": a folder that only holds one disc of an album.
@@ -557,10 +557,25 @@ enum AlbumArtwork {
         func best(_ list: [(path: String, name: String, size: Int64)]) -> String? {
             pickCover(list.map { ($0.name, $0.size) }).map { list[$0].path }
         }
+        func isBooklet(_ name: String) -> Bool {
+            let n = name.lowercased()
+            return n.contains("booklet") || n.contains("북클릿")
+        }
+        /// In a booklet folder the cover is the first page: a cover-like name if any, else the first by name.
+        func bookletCover(_ list: [(path: String, name: String, size: Int64)]) -> String? {
+            let named = list.filter { f in coverWords.contains { f.name.lowercased().contains($0) } }
+            if let p = best(named) { return p }
+            return list.min { $0.name.localizedStandardCompare($1.name) == .orderedAscending }?.path
+        }
         func lookIn(_ dir: String) async throws -> String? {
             if let p = best(try await images(dir)) { return p }
-            for sub in try await subdirs(dir) where isArtFolder(sub) {
+            // 그림 폴더(Scans, Artwork…)를 먼저, 그래도 없으면 booklet 폴더
+            let subs = try await subdirs(dir).filter { isArtFolder($0) }
+            for sub in subs where !isBooklet(sub) {
                 if let p = best(try await images(join(dir, sub))) { return p }
+            }
+            for sub in subs where isBooklet(sub) {
+                if let p = bookletCover(try await images(join(dir, sub))) { return p }
             }
             return nil
         }
