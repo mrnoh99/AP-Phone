@@ -262,6 +262,16 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
+    /// 폴더 바로 아래의 음악 파일들(최대 200개)과, 공유(SMB)에 있으면 그 공유.
+    private func folderTracks(sourceID: String, folder: String) async -> (tracks: [Track], share: ArtworkReadingSource?) {
+        guard let source = registry.source(for: sourceID, path: folder),
+              let items = try? await source.list(path: folder) else { return ([], nil) }
+        let tracks = items.filter { $0.kind == .audio }.prefix(200)
+            .map { Track(sourceID: sourceID, path: $0.path, title: $0.name) }
+        let isLocal = tracks.first.flatMap { source.directURL(forPath: $0.path) } != nil
+        return (Array(tracks), isLocal ? nil : source as? ArtworkReadingSource)
+    }
+
     private lazy var coverScanner = CoverScanner(registry: registry, artwork: artwork, player: player)
 
     /// 재생이 멈출 때까지 기다린다(최대 30분). 기다리다 포기하면 false.
@@ -550,6 +560,43 @@ final class RemoteControlServer: ObservableObject {
                         track: track, directURL: direct, remote: share) else { continue }
                     batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
                     if batch.count >= 10 { link.send(.thumbnails(batch)); batch = [] }
+                }
+                if !batch.isEmpty { link.send(.thumbnails(batch)) }
+            }
+
+        case .setFolderArtwork(let sourceID, let folder, let base64):
+            guard let jpeg = Data(base64Encoded: base64), jpeg.count < 8 << 20 else { return }
+            Task {
+                let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
+                var batch: [RemoteThumbnail] = []
+                for (i, track) in tracks.enumerated() {
+                    guard let preview = await artwork.setCover(track: track, jpeg: jpeg, remote: share, writeFolder: i == 0) else { continue }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: preview.base64EncodedString()))
+                }
+                if !batch.isEmpty { link.send(.thumbnails(batch)) }
+            }
+
+        case .removeFolderArtwork(let sourceID, let folder):
+            Task {
+                let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
+                for track in tracks { await artwork.removeCover(track: track, remote: share) }
+            }
+
+        case .refreshFolderArtwork(let sourceID, let folder):
+            Task {
+                let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
+                var batch: [RemoteThumbnail] = []
+                for (i, track) in tracks.enumerated() {
+                    // 첫 곡이 온라인까지 찾아 폴더에 쓰면, 나머지는 그 폴더 표지를 읽는다
+                    let direct = share == nil ? registry.source(for: sourceID, path: track.path)?.directURL(forPath: track.path) : nil
+                    var jpeg: Data?
+                    if i == 0 {
+                        jpeg = await artwork.refreshJPEG(track: track, directURL: direct, remote: share)
+                    } else {
+                        artwork.forget(track: track)
+                        jpeg = await artwork.thumbnailJPEG(track: track, directURL: direct, remote: share)
+                    }
+                    if let jpeg { batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString())) }
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }

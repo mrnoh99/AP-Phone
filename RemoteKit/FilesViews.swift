@@ -222,6 +222,9 @@ private struct FilesFolderScreen: View {
     let path: String
     let title: String
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var artFolder: String?
+    @State private var showFolderArtPicker = false
+    @State private var pickedFolderArt: PhotosPickerItem?
 
     var body: some View {
         Group {
@@ -259,10 +262,22 @@ private struct FilesFolderScreen: View {
                     Button { app.placeFolder(sourceID: sourceID, path: path, directTracks: direct, .later, label: name) } label: {
                         Label("이 폴더 전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
+                    Divider()
+                    folderArtworkMenu(folder: path)
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
                 .disabled(!fw.isConnected)
+            }
+        }
+        .photosPicker(isPresented: $showFolderArtPicker, selection: $pickedFolderArt, matching: .images)
+        .onChange(of: pickedFolderArt) { _, item in
+            guard let item, let folder = artFolder else { return }
+            pickedFolderArt = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let jpeg = Self.jpeg600(from: data) else { return }
+                await MainActor.run { fw.setFolderArtwork(sourceID: sourceID, folder: folder, jpeg: jpeg) }
             }
         }
         // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
@@ -274,6 +289,28 @@ private struct FilesFolderScreen: View {
                 try? await Task.sleep(nanoseconds: UInt64(2 + attempt) * 1_000_000_000)
             }
         }
+    }
+
+    /// 폴더 앨범아트 메뉴: 이미지 선택 / 온라인에서 다시 찾기 / 제거 (그 폴더 바로 아래 곡 전체, SMB 면 폴더의 cover.jpg)
+    @ViewBuilder private func folderArtworkMenu(folder: String) -> some View {
+        Button { artFolder = folder; showFolderArtPicker = true } label: {
+            Label("폴더 앨범아트 선택…", systemImage: "photo.on.rectangle")
+        }
+        Button { fw.refreshFolderArtwork(sourceID: sourceID, folder: folder) } label: {
+            Label("폴더 앨범아트 다시 찾기", systemImage: "photo.badge.arrow.down")
+        }
+        Button(role: .destructive) { fw.removeFolderArtwork(sourceID: sourceID, folder: folder) } label: {
+            Label("폴더 앨범아트 제거", systemImage: "photo.badge.minus")
+        }
+    }
+
+    /// 고른 사진을 긴 쪽 600px 의 JPEG 로 줄인다.
+    private static func jpeg600(from data: Data) -> Data? {
+        guard let image = UIImage(data: data) else { return nil }
+        let scale = min(1, 600 / max(max(image.size.width, image.size.height), 1))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        return small.jpegData(compressionQuality: 0.85)
     }
 
     private func list(_ listing: FWRemoteListing) -> some View {
@@ -305,6 +342,7 @@ private struct FilesFolderScreen: View {
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
                             LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
                         }
+                        .contextMenu { folderArtworkMenu(folder: item.path) }
                         .id(item.path)
                     case .audio:
                         FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)

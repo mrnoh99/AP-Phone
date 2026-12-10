@@ -699,6 +699,22 @@ final class FWPlayerClient: ObservableObject {
         send(.setArtwork(track: track, jpegBase64: jpeg.base64EncodedString()))
     }
 
+    /// 폴더 바로 아래 곡들의 앨범아트를 한꺼번에 바꾸거나(고른 이미지), 다시 찾거나, 지운다.
+    func setFolderArtwork(sourceID: String, folder: String, jpeg: Data) {
+        guard isConnected else { return }
+        send(.setFolderArtwork(sourceID: sourceID, folder: folder, jpegBase64: jpeg.base64EncodedString()))
+    }
+    func refreshFolderArtwork(sourceID: String, folder: String) {
+        guard isConnected else { return }
+        send(.refreshFolderArtwork(sourceID: sourceID, folder: folder))
+    }
+    func removeFolderArtwork(sourceID: String, folder: String) {
+        guard isConnected else { return }
+        let prefix = sourceID + "::" + (folder.isEmpty ? "" : folder + "/")
+        for id in thumbByTrack.keys where id.hasPrefix(prefix) { thumbByTrack[id] = nil; thumbRequested.insert(id) }
+        send(.removeFolderArtwork(sourceID: sourceID, folder: folder))
+    }
+
     /// 이 곡의 앨범아트를 지운다(앱이 NAS 에 쓴 cover.jpg 가 있으면 그것도 지움).
     func removeArtwork(for track: FWRemoteQueueTrack) {
         guard isConnected else { return }
