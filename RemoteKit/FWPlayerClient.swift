@@ -62,6 +62,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var thumbByTrack: [String: Data] = [:]
     /// 서버 전체 표지 찾기(찾은 후보와 진행 상황)
     @Published private(set) var coverScan: FWCoverScanState?
+    /// 본체가 보낸 짧은 결과 안내(표지를 찾았는지, NAS 에 썼는지 등)를 보여 준다.
+    var onNotice: ((String) -> Void)?
     /// 이미 요청한 곡(응답이 없는 곡을 되풀이해 묻지 않는다) · 모아서 보낼 대기 목록
     private var thumbRequested: Set<String> = []
     private var thumbPending: [FWRemoteQueueTrack] = []
@@ -631,6 +633,8 @@ final class FWPlayerClient: ObservableObject {
             guard status == .connected else { return }
             if thumbByTrack.count > 600 { thumbByTrack.removeAll(); thumbRequested.removeAll() }
             for t in list { if let d = Data(base64Encoded: t.jpegBase64) { thumbByTrack[t.trackID] = d } }
+        case .notice(let text):
+            onNotice?(text)
         case .coverScan(let u):
             guard status == .connected else { return }
             var state = coverScan?.sourceID == u.sourceID ? coverScan! : FWCoverScanState(sourceID: u.sourceID)

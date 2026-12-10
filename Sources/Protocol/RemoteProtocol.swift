@@ -427,6 +427,8 @@ enum RemoteMessage: Codable {
     case searchResults(RemoteSearchResults)
     case thumbnails([RemoteThumbnail])
     case coverScan(CoverScanUpdate)
+    /// A short result line for the remote to show (cover found / not found, written to the share or not…).
+    case notice(String)
     /// The player-owned "play after the current queue" list, sent whenever it changes (and on connect).
     case chain([RemoteChainItem])
 }

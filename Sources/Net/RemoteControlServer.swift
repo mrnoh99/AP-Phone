@@ -272,6 +272,20 @@ final class RemoteControlServer: ObservableObject {
         return (Array(tracks), isLocal ? nil : source as? ArtworkReadingSource)
     }
 
+    nonisolated static func writeNote(_ write: FolderWrite) -> String {
+        switch write {
+        case .notShare: return ""
+        case .saved: return " · NAS 폴더에 cover.jpg 로 저장했습니다"
+        case .notSaved: return " · NAS 폴더에는 쓰지 못했습니다(읽기 전용이거나 이미 다른 이미지가 있음)"
+        }
+    }
+
+    nonisolated static func removeNote(_ onShare: Bool, _ deleted: Bool) -> String {
+        guard onShare else { return "" }
+        return deleted ? " · NAS 의 cover.jpg 도 지웠습니다"
+                       : " · NAS 폴더의 이미지는 이 앱이 쓴 것이 아니면 그대로 남습니다"
+    }
+
     private lazy var coverScanner = CoverScanner(registry: registry, artwork: artwork, player: player)
 
     /// 재생이 멈출 때까지 기다린다(최대 30분). 기다리다 포기하면 false.
@@ -570,11 +584,15 @@ final class RemoteControlServer: ObservableObject {
                 let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
                 _ = artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: jpeg)
                 var batch: [RemoteThumbnail] = []
+                var write = FolderWrite.notShare
                 for (i, track) in tracks.enumerated() {
-                    guard let preview = await artwork.setCover(track: track, jpeg: jpeg, remote: share, writeFolder: i == 0) else { continue }
-                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: preview.base64EncodedString()))
+                    guard let set = await artwork.setCover(track: track, jpeg: jpeg, remote: share, writeFolder: i == 0) else { continue }
+                    if i == 0 { write = set.write }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: set.preview.base64EncodedString()))
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
+                link.send(.notice(batch.isEmpty ? "이 폴더에 적용할 음악 파일이 없습니다"
+                                                : "폴더의 \(batch.count)곡에 표지를 적용했습니다" + Self.writeNote(write)))
             }
 
         case .applyFolderCoverToAll(let sourceID, let folder):
@@ -590,35 +608,46 @@ final class RemoteControlServer: ObservableObject {
                               subdirs: { try await reader.folderSubdirs(path: $0) }) {
                     data = try? await reader.readSmallFile(path: path)
                 }
-                guard let data, artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: data) else { return }
+                guard let data, artwork.setForcedFolderCover(sourceID: sourceID, folder: folder, data: data) else {
+                    link.send(.notice("이 폴더에서 표지로 쓸 그림 파일을 찾지 못했습니다"))
+                    return
+                }
                 let items = ((try? await source.audioItems(in: folder, recursive: true)) ?? []).prefix(200)
                 var batch: [RemoteThumbnail] = []
+                var applied = 0
                 for item in items {
                     let track = Track(sourceID: sourceID, path: item.path, title: item.name)
                     guard let jpeg = artwork.forcedPreviewJPEG(for: track) else { continue }
                     batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
+                    applied += 1
                     if batch.count >= 20 { link.send(.thumbnails(batch)); batch = [] }
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
+                link.send(.notice("폴더 표지를 \(applied)곡에 적용했습니다"))
             }
 
         case .removeFolderArtwork(let sourceID, let folder):
             artwork.removeForcedFolderCover(sourceID: sourceID, folder: folder)
             Task {
                 let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
-                for track in tracks { await artwork.removeCover(track: track, remote: share) }
+                var deleted = false
+                for track in tracks { if await artwork.removeCover(track: track, remote: share) { deleted = true } }
+                link.send(.notice("폴더 앨범아트를 제거했습니다" + Self.removeNote(share != nil, deleted)))
             }
 
         case .refreshFolderArtwork(let sourceID, let folder):
             Task {
                 let (tracks, share) = await folderTracks(sourceID: sourceID, folder: folder)
                 var batch: [RemoteThumbnail] = []
+                var folderWrite = FolderWrite.notShare
                 for (i, track) in tracks.enumerated() {
                     // 첫 곡이 온라인까지 찾아 폴더에 쓰면, 나머지는 그 폴더 표지를 읽는다
                     let direct = share == nil ? registry.source(for: sourceID, path: track.path)?.directURL(forPath: track.path) : nil
                     var jpeg: Data?
                     if i == 0 {
-                        jpeg = await artwork.refreshJPEG(track: track, directURL: direct, remote: share)
+                        let found = await artwork.refreshJPEG(track: track, directURL: direct, remote: share)
+                        jpeg = found?.jpeg
+                        folderWrite = found?.write ?? .notShare
                     } else {
                         artwork.forget(track: track)
                         jpeg = await artwork.thumbnailJPEG(track: track, directURL: direct, remote: share)
@@ -626,6 +655,8 @@ final class RemoteControlServer: ObservableObject {
                     if let jpeg { batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString())) }
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
+                link.send(.notice(batch.isEmpty ? "폴더의 앨범아트를 찾지 못했습니다"
+                                                : "폴더의 \(batch.count)곡에서 앨범아트를 찾았습니다" + Self.writeNote(folderWrite)))
             }
 
         case .setArtwork(let remote, let base64):
@@ -634,8 +665,11 @@ final class RemoteControlServer: ObservableObject {
                 let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
                 let source = registry.source(for: remote.sourceID, path: remote.path)
                 let share = source?.directURL(forPath: remote.path) == nil ? source as? ArtworkReadingSource : nil
-                if let preview = await artwork.setCover(track: track, jpeg: jpeg, remote: share) {
-                    link.send(.thumbnails([RemoteThumbnail(trackID: track.id, jpegBase64: preview.base64EncodedString())]))
+                if let set = await artwork.setCover(track: track, jpeg: jpeg, remote: share) {
+                    link.send(.thumbnails([RemoteThumbnail(trackID: track.id, jpegBase64: set.preview.base64EncodedString())]))
+                    link.send(.notice("앨범아트를 적용했습니다" + Self.writeNote(set.write)))
+                } else {
+                    link.send(.notice("이미지를 읽을 수 없습니다"))
                 }
             }
 
@@ -645,7 +679,8 @@ final class RemoteControlServer: ObservableObject {
                     let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
                     let source = registry.source(for: remote.sourceID, path: remote.path)
                     let share = source?.directURL(forPath: remote.path) == nil ? source as? ArtworkReadingSource : nil
-                    await artwork.removeCover(track: track, remote: share)
+                    let deleted = await artwork.removeCover(track: track, remote: share)
+                    link.send(.notice("앨범아트를 제거했습니다" + Self.removeNote(share != nil, deleted)))
                 }
             }
 
@@ -666,9 +701,13 @@ final class RemoteControlServer: ObservableObject {
                     let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
                     let source = registry.source(for: remote.sourceID, path: remote.path)
                     let direct = source?.directURL(forPath: remote.path)
-                    guard let jpeg = await artwork.refreshJPEG(
-                        track: track, directURL: direct, remote: source as? ArtworkReadingSource) else { continue }
-                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
+                    guard let found = await artwork.refreshJPEG(
+                        track: track, directURL: direct, remote: source as? ArtworkReadingSource) else {
+                        link.send(.notice("앨범아트를 찾지 못했습니다"))
+                        continue
+                    }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: found.jpeg.base64EncodedString()))
+                    link.send(.notice("앨범아트를 찾았습니다" + Self.writeNote(found.write)))
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }

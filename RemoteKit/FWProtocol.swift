@@ -421,6 +421,8 @@ enum FWRemoteMessage: Codable {
     case searchResults(FWRemoteSearchResults)
     case thumbnails([FWRemoteThumbnail])
     case coverScan(FWCoverScanUpdate)
+    /// A short result line to show.
+    case notice(String)
     /// 이 폰가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
     case chain([FWRemoteChainItem])
 }

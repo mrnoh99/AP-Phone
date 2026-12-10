@@ -12,6 +12,9 @@ import UIKit
 ///
 /// Images are cached in memory and on disk (keyed by album, or by file when the
 /// album is unknown) so each cover is fetched at most once.
+/// What happened to the folder's `cover.jpg` when a cover was set.
+enum FolderWrite { case notShare, saved, notSaved }
+
 @MainActor
 final class ArtworkStore: ObservableObject {
     /// Bumped whenever a new image lands in the cache, so observing views re-read.
@@ -215,20 +218,25 @@ final class ArtworkStore: ObservableObject {
 
     /// Uses a chosen image as the file's cover. On a share it is also written as the folder's
     /// `cover.jpg` when the folder has no image of the user's own. Returns the preview JPEG.
-    func setCover(track: Track, jpeg: Data, remote: ArtworkReadingSource?, writeFolder: Bool = true) async -> Data? {
+    func setCover(track: Track, jpeg: Data, remote: ArtworkReadingSource?, writeFolder: Bool = true) async -> (preview: Data, write: FolderWrite)? {
         guard let image = UIImage(data: jpeg) else { return nil }
         forget(track: track)
         let key = Self.key(for: track)
         let scaled = image.fwDownscaled(to: 600)
         cache(key, scaled)
         storeDisk(key, scaled)
+        var write = FolderWrite.notShare
         if writeFolder, let remote, let full = scaled.jpegData(compressionQuality: 0.9).map(AppCoverMarker.marked) {
             let folder = (track.path as NSString).deletingLastPathComponent
             if await remote.saveFolderCover(folder: folder, data: full) {
                 didSaveFolderCover(sourceID: track.sourceID, folder: folder, jpeg: full)
+                write = .saved
+            } else {
+                write = .notSaved
             }
         }
-        return scaled.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6)
+        guard let preview = scaled.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6) else { return nil }
+        return (preview, write)
     }
 
     // MARK: Folder cover forced onto every file under a folder
@@ -338,10 +346,10 @@ final class ArtworkStore: ObservableObject {
     /// found online for a file on a share is also saved there as `cover.jpg` (only when the
     /// folder has no image yet), so it shows up on every device and player.
     func refreshJPEG(track: Track, directURL: URL?, remote: ArtworkReadingSource?,
-                     maxDimension: CGFloat = 96) async -> Data? {
+                     maxDimension: CGFloat = 96) async -> (jpeg: Data, write: FolderWrite)? {
         forget(track: track)
         if let jpeg = await thumbnailJPEG(track: track, directURL: directURL, remote: remote, maxDimension: maxDimension) {
-            return jpeg
+            return (jpeg, .notShare)
         }
         // Remote tracks carry no tags: search by the folder name ("Artist - Album") instead.
         let folder = (track.path as NSString).deletingLastPathComponent
@@ -353,13 +361,19 @@ final class ArtworkStore: ObservableObject {
         if data == nil { data = await AlbumArtwork.online(artist: track.artist, album: album, session: session) }
         finish(key: key, data: data, maxDimension: 600)
         guard let image = cachedImage(key) else { return nil }
+        var write = FolderWrite.notShare
         if let remote, directURL == nil, !folderName.isEmpty,
-           let jpeg = image.jpegData(compressionQuality: 0.9).map(AppCoverMarker.marked),
-           await remote.saveFolderCover(folder: folder, data: jpeg) {
-            folderCovers[track.sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))
-            Self.recordAutoCover(track.sourceID + "::" + folder)
+           let jpeg = image.jpegData(compressionQuality: 0.9).map(AppCoverMarker.marked) {
+            if await remote.saveFolderCover(folder: folder, data: jpeg) {
+                folderCovers[track.sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))
+                Self.recordAutoCover(track.sourceID + "::" + folder)
+                write = .saved
+            } else {
+                write = .notSaved
+            }
         }
-        return image.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
+        guard let out = image.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6) else { return nil }
+        return (out, write)
     }
 
     /// Online-only artwork (MusicKit → iTunes) from the track's artist/album,
