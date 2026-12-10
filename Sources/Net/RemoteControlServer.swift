@@ -262,6 +262,8 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
+    private lazy var coverScanner = CoverScanner(registry: registry, artwork: artwork, player: player)
+
     /// 재생이 멈출 때까지 기다린다(최대 30분). 기다리다 포기하면 false.
     private func waitUntilNotPlaying() async -> Bool {
         var waited = 0
@@ -551,6 +553,15 @@ final class RemoteControlServer: ObservableObject {
                 }
                 if !batch.isEmpty { link.send(.thumbnails(batch)) }
             }
+
+        case .startCoverScan(let sourceID):
+            coverScanner.start(sourceID: sourceID) { link.send(.coverScan($0)) }
+
+        case .cancelCoverScan:
+            coverScanner.cancel()
+
+        case .applyCovers(let sourceID, let folders):
+            coverScanner.apply(sourceID: sourceID, folders: folders) { link.send(.coverScan($0)) }
 
         case .refreshArtwork(let tracks):
             let wanted = Array(tracks.prefix(10))

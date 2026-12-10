@@ -235,6 +235,12 @@ enum RemoteCommand: Codable, Hashable {
     /// Look the cover of these files up again (forgetting what was cached or found missing,
     /// and trying the online sources too); answered with `thumbnails`.
     case refreshArtwork(tracks: [RemoteQueueTrack])
+    /// Scan a share for music folders without any image and look their covers up online;
+    /// progress and candidates come back as `coverScan`. Nothing is written until `applyCovers`.
+    case startCoverScan(sourceID: String)
+    case cancelCoverScan
+    /// Write the found covers of these folders as `cover.jpg` on the share.
+    case applyCovers(sourceID: String, folders: [String])
     /// Toggle shuffle on/off.
     case toggleShuffle
     /// Cycle repeat: off → all → one → off.
@@ -329,6 +335,25 @@ struct RemoteArtwork: Codable, Hashable {
 
 /// A small cover for one file in a list (not necessarily the playing track). `trackID` is
 /// `sourceID::path`, the same id the remote derives from a queue track.
+struct CoverCandidate: Codable, Hashable {
+    var folder: String
+    var name: String
+    var jpegBase64: String
+}
+
+/// Progress of a share-wide cover scan / write. `added` holds only the candidates found since the last update.
+struct CoverScanUpdate: Codable, Hashable {
+    var sourceID: String
+    /// scanning, ready, writing, done, failed
+    var phase: String
+    var checked: Int
+    var total: Int
+    var added: [CoverCandidate]
+    var written: Int
+    var failed: Int
+    var message: String?
+}
+
 struct RemoteThumbnail: Codable, Hashable {
     var trackID: String
     var jpegBase64: String
@@ -391,6 +416,7 @@ enum RemoteMessage: Codable {
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)
     case thumbnails([RemoteThumbnail])
+    case coverScan(CoverScanUpdate)
     /// The player-owned "play after the current queue" list, sent whenever it changes (and on connect).
     case chain([RemoteChainItem])
 }

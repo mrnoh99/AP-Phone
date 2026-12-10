@@ -60,6 +60,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var searchResults: FWRemoteSearchResults?
     /// 목록 행용 작은 커버(`sourceID::path` → JPEG). 이 앱의 플레이어 가 읽을 수 있는 로컬 파일만 온다.
     @Published private(set) var thumbByTrack: [String: Data] = [:]
+    /// 서버 전체 표지 찾기(찾은 후보와 진행 상황)
+    @Published private(set) var coverScan: FWCoverScanState?
     /// 이미 요청한 곡(응답이 없는 곡을 되풀이해 묻지 않는다) · 모아서 보낼 대기 목록
     private var thumbRequested: Set<String> = []
     private var thumbPending: [FWRemoteQueueTrack] = []
@@ -629,6 +631,21 @@ final class FWPlayerClient: ObservableObject {
             guard status == .connected else { return }
             if thumbByTrack.count > 600 { thumbByTrack.removeAll(); thumbRequested.removeAll() }
             for t in list { if let d = Data(base64Encoded: t.jpegBase64) { thumbByTrack[t.trackID] = d } }
+        case .coverScan(let u):
+            guard status == .connected else { return }
+            var state = coverScan?.sourceID == u.sourceID ? coverScan! : FWCoverScanState(sourceID: u.sourceID)
+            state.phase = u.phase
+            state.checked = u.checked
+            state.total = u.total
+            state.written = u.written
+            state.failed = u.failed
+            state.message = u.message
+            for c in u.added where !state.candidates.contains(where: { $0.folder == c.folder }) {
+                if let d = Data(base64Encoded: c.jpegBase64) {
+                    state.candidates.append(FWCoverFound(folder: c.folder, name: c.name, preview: d))
+                }
+            }
+            coverScan = state
         case .searchResults(let r):
             guard status == .connected else { return }
             searchResults = r
@@ -674,6 +691,14 @@ final class FWPlayerClient: ObservableObject {
         thumbPending.append(track)
         if thumbFlushTask == nil { flushThumbnailsLater() }
     }
+
+    func startCoverScan(sourceID: String) {
+        coverScan = FWCoverScanState(sourceID: sourceID)
+        send(.startCoverScan(sourceID: sourceID))
+    }
+    func cancelCoverScan() { send(.cancelCoverScan) }
+    func applyCovers(sourceID: String, folders: [String]) { send(.applyCovers(sourceID: sourceID, folders: folders)) }
+    func clearCoverScan() { coverScan = nil }
 
     /// 이 곡의 앨범아트를 본체에서 다시 찾게 한다(캐시·실패 기록을 지우고 온라인까지 시도).
     func refreshArtwork(for track: FWRemoteQueueTrack) {
@@ -817,4 +842,23 @@ enum FWPINStore {
     static func remove(for id: String) {
         SecItemDelete(query(for: id) as CFDictionary)
     }
+}
+
+
+struct FWCoverFound: Identifiable, Hashable {
+    var folder: String
+    var name: String
+    var preview: Data
+    var id: String { folder }
+}
+
+struct FWCoverScanState {
+    var sourceID: String
+    var phase = "scanning"
+    var checked = 0
+    var total = 0
+    var written = 0
+    var failed = 0
+    var message: String?
+    var candidates: [FWCoverFound] = []
 }

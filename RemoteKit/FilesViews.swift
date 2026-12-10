@@ -37,6 +37,7 @@ private struct FilesRootScreen: View {
     @ObservedObject var fw: FWPlayerClient
     @State private var showPIN = false
     @State private var showManageSources = false
+    @State private var coverScanSource: FWRemoteSource?
     @State private var pin = ""
     // 플레이리스트 목록 편집: 새로 만들기 · 이름 바꾸기 · 삭제
     @State private var showNewPlaylist = false
@@ -120,6 +121,13 @@ private struct FilesRootScreen: View {
                                 LibraryRow(title: s.displayName, subtitle: down ? "닿지 않음 — 집·사무실 네트워크에 연결하세요" : nil, leading: .icon(s.symbolName))
                                     .opacity(down ? 0.6 : 1)
                             }
+                            .contextMenu {
+                                if s.symbolName == "network", !down {
+                                    Button { coverScanSource = s } label: {
+                                        Label("표지 일괄 찾기…", systemImage: "photo.stack")
+                                    }
+                                }
+                            }
                         }
                     } else if fw.library == nil {
                         HStack { ProgressView(); Text("소스를 불러오는 중…").foregroundStyle(.secondary) }
@@ -128,6 +136,7 @@ private struct FilesRootScreen: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                .sheet(item: $coverScanSource, onDismiss: { fw.clearCoverScan() }) { src in CoverScanView(fw: fw, source: src) }
                 if let missing = fw.library?.missingSources, !missing.isEmpty {
                     Section {
                         ForEach(missing) { s in

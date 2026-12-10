@@ -237,6 +237,11 @@ enum FWRemoteCommand: Codable, Hashable {
     case requestThumbnails(tracks: [FWRemoteQueueTrack])
     /// Look the cover of these files up again, including online; answered with `thumbnails`.
     case refreshArtwork(tracks: [FWRemoteQueueTrack])
+    /// Scan a share for music folders without any image and look their covers up online.
+    case startCoverScan(sourceID: String)
+    case cancelCoverScan
+    /// Write the found covers of these folders as `cover.jpg` on the share.
+    case applyCovers(sourceID: String, folders: [String])
     /// Toggle shuffle on/off.
     case toggleShuffle
     /// Cycle repeat: off → all → one → off.
@@ -326,6 +331,23 @@ struct FWRemoteArtwork: Codable, Hashable {
 }
 
 /// A small cover for one file in a list. `trackID` is `sourceID::path`.
+struct FWCoverCandidate: Codable, Hashable {
+    var folder: String
+    var name: String
+    var jpegBase64: String
+}
+
+struct FWCoverScanUpdate: Codable, Hashable {
+    var sourceID: String
+    var phase: String
+    var checked: Int
+    var total: Int
+    var added: [FWCoverCandidate]
+    var written: Int
+    var failed: Int
+    var message: String?
+}
+
 struct FWRemoteThumbnail: Codable, Hashable {
     var trackID: String
     var jpegBase64: String
@@ -388,6 +410,7 @@ enum FWRemoteMessage: Codable {
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)
     case thumbnails([FWRemoteThumbnail])
+    case coverScan(FWCoverScanUpdate)
     /// 이 폰가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
     case chain([FWRemoteChainItem])
 }

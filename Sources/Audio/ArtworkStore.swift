@@ -188,10 +188,28 @@ final class ArtworkStore: ObservableObject {
 
     /// Folders where this app saved a `cover.jpg` (kept so they can be told apart later).
     static let autoCoverKey = "apphone.autoCoverFolders"
-    private static func recordAutoCover(_ folderKey: String) {
+    static func recordAutoCover(_ folderKey: String) {
         var list = UserDefaults.standard.stringArray(forKey: autoCoverKey) ?? []
         if !list.contains(folderKey) { list.append(folderKey) }
         UserDefaults.standard.set(list, forKey: autoCoverKey)
+    }
+
+    /// A 600 px cover from the online sources by album name (marked JPEG for writing to a share,
+    /// plus a small preview), or nil when nothing matches.
+    func onlineCover(album: String) async -> (full: Data, preview: Data)? {
+        var data = await MusicKitCatalog.artwork(artist: nil, album: album, maxDimension: 600, session: session)
+        if data == nil { data = await AlbumArtwork.online(artist: nil, album: album, session: session) }
+        guard let data, let image = UIImage(data: data) else { return nil }
+        let scaled = image.fwDownscaled(to: 600)
+        guard let full = scaled.jpegData(compressionQuality: 0.9),
+              let preview = image.fwDownscaled(to: 96).jpegData(compressionQuality: 0.6) else { return nil }
+        return (AppCoverMarker.marked(full), preview)
+    }
+
+    /// Remembers that `jpeg` was written as the folder's cover (so its tracks show it at once).
+    func didSaveFolderCover(sourceID: String, folder: String, jpeg: Data) {
+        folderCovers[sourceID + "::" + folder] = (jpeg, Date().addingTimeInterval(Self.missingTTL))
+        Self.recordAutoCover(sourceID + "::" + folder)
     }
 
     /// Forgets what is cached or remembered as missing for this track's cover (and its folder's),
