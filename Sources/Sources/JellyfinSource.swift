@@ -227,6 +227,8 @@ actor JellyfinAuth {
         components.path = basePath + path
         components.queryItems = query.isEmpty ? nil : query
         var req = URLRequest(url: components.url ?? URL(fileURLWithPath: "/"))
+        // Newer servers read "Authorization"; older ones only the X-Emby-* headers. Send both.
+        req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "Authorization")
         req.setValue(authorizationHeader(token: token), forHTTPHeaderField: "X-Emby-Authorization")
         req.setValue(token, forHTTPHeaderField: "X-Emby-Token")
         return req
@@ -243,11 +245,17 @@ actor JellyfinAuth {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(authorizationHeader(), forHTTPHeaderField: "Authorization")
         req.setValue(authorizationHeader(), forHTTPHeaderField: "X-Emby-Authorization")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["Username": username, "Pw": password])
         let (data, http) = try await HTTPSupport.data(req)
-        if http.statusCode == 401 || http.statusCode == 400 {
-            throw FileSourceError.serverFailure("사용자 이름이나 비밀번호가 맞지 않습니다")
+        if http.statusCode == 401 {
+            let detail = String(data: data.prefix(120), encoding: .utf8) ?? ""
+            throw FileSourceError.serverFailure("로그인이 거절되었습니다(401). 사용자 이름·비밀번호를 확인하세요. \(detail)")
+        }
+        if http.statusCode == 400 {
+            let detail = String(data: data.prefix(160), encoding: .utf8) ?? ""
+            throw FileSourceError.serverFailure("로그인 요청이 거절되었습니다(400) \(detail)")
         }
         guard (200..<300).contains(http.statusCode) else { throw FileSourceError.serverFailure("HTTP \(http.statusCode)") }
         guard let reply = try? JSONDecoder().decode(AuthReply.self, from: data) else {
