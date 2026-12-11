@@ -131,8 +131,8 @@ struct QueueView: View {
                 } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
                     ScrollViewReader { proxy in
                     List {
-                        // 파일(외장하드)로 재생한 곡도 함께 보여 준다(앞쪽 = 더 오래된 곡)
-                        if !app.playedFileTracks.isEmpty {
+                        // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 한 구역에 보여 준다(두 엔진의 기록은 시각이 없어 파일 → Apple Music 순)
+                        if !app.playedFileTracks.isEmpty || !app.appQueueHistory.isEmpty {
                             Section {
                                 ForEach(Array(app.playedFileTracks.enumerated()), id: \.offset) { _, t in
                                     Button {
@@ -143,18 +143,11 @@ struct QueueView: View {
                                     }
                                     .buttonStyle(.plain)
                                 }
-                            } header: {
-                                Text("재생한 곡 · 파일 (\(app.playedFileTracks.count)곡)")
-                            }
-                        }
-                        // 이미 재생한 곡: 현재 곡 위에 오래된 것부터 보여 준다
-                        if !app.appQueueHistory.isEmpty {
-                            Section {
                                 ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { index, e in
                                     historyRow(e, index: index).id("h-\(index)")
                                 }
                             } header: {
-                                Text("재생한 곡 (\(app.appQueueHistory.count)곡)")
+                                Text("재생한 곡 (\(app.playedFileTracks.count + app.appQueueHistory.count)곡)")
                             }
                         }
                         if !managedRows.isEmpty {
