@@ -128,7 +128,7 @@ struct QueueView: View {
                     QueueSelectionPanel(sections: selectSections, selected: $selected, tint: app.themeAccent,
                                         onDelete: deleteSelected,
                                         onCancel: { selecting = false; selected = [] })
-                } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty || app.fw.hasFileQueue {
+                } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
                     ScrollViewReader { proxy in
                     List {
                         // 파일(외장하드)로 재생한 곡도 함께 보여 준다(앞쪽 = 더 오래된 곡)
@@ -239,7 +239,6 @@ struct QueueView: View {
                             Text("재생 대기열 (\(managedRows.count)곡)")
                         }
                         }   // if !managedRows.isEmpty
-                        FilesQueueSection(app: app, fw: app.fw)
                         PendingChainSection(app: app)
                     }
                     .listStyle(.plain)
@@ -370,51 +369,6 @@ struct QueueView: View {
 }
 
 /// 곡 행 오른쪽의 ⋯ 메뉴 (Apple Music 처럼): 재생 큐에 추가 / 플레이리스트에 추가 / 앨범으로 이동
-/// 이 폰·Mac 대기열 화면처럼, Apple Music 재생 중에도 파일(외장하드) 대기열을 함께 보여 준다.
-/// 이 폰가 파일 곡을 일시정지로 남겨 두고 있으면(Apple Music 으로 넘어온 경우) 그 곡이 맨 위에 흐리게 나온다.
-struct FilesQueueSection: View {
-    @ObservedObject var app: AppModel
-    @ObservedObject var fw: FWPlayerClient
-
-    private var queue: [FWRemoteTrack] { fw.state?.queue ?? [] }
-    private var cur: Int {
-        guard let i = fw.state?.currentIndex, queue.indices.contains(i) else { return 0 }
-        return i
-    }
-
-    /// 이미 위의 "재생한 곡 · 파일" 에 나온 곡(Apple Music 으로 넘어온 직전 곡)은 여기서 뺀다
-    private var start: Int { max(cur, app.playedFileEnd ?? 0) }
-
-    var body: some View {
-        if start < queue.count {
-            Section {
-                ForEach(start..<queue.count, id: \.self) { i in
-                    let t = queue[i]
-                    let isCur = i == cur
-                    Button {
-                        Haptics.light()
-                        fw.playIndex(i)
-                    } label: {
-                        LibraryRow(title: t.title, subtitle: t.artistLine ?? t.album, duration: t.duration,
-                                   leading: .icon("externaldrive"),
-                                   highlight: isCur && app.activeEngine == .files ? app.themeAccent : nil,
-                                   playing: isCur && app.activeEngine == .files)
-                            .opacity(isCur && app.activeEngine != .files ? 0.6 : 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-            } header: {
-                Text("파일 대기열 (\(queue.count - start)곡)")
-            }
-        }
-    }
-}
-
-extension FWPlayerClient {
-    /// 이 폰 파일 대기열에 곡이 있는가
-    var hasFileQueue: Bool { !(state?.queue.isEmpty ?? true) }
-}
-
 struct TrackMenu: View {
     @ObservedObject var app: AppModel
     let item: LibraryItem
