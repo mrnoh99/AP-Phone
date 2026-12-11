@@ -209,6 +209,8 @@ final class AppModel: ObservableObject {
     let multipeer = MultipeerService()
 
     private var cancellables = Set<AnyCancellable>()
+    /// 재생한 곡이 "재생한 곡" 목록에 처음 나타난 시각(앱이 켜져 있는 동안 본 것만). 키: playedKey
+    var playedStamps: [String: Date] = [:]
 
     init() {
         pairingCode = UserDefaults.standard.string(forKey: "pairingCode") ?? ""
@@ -447,7 +449,10 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { self?.showToast("⚠️ AllPlayer 재생 오류: \(message)") }
         }
         fw.$state
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged() } }
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged(); self?.stampPlayed() } }
+            .store(in: &cancellables)
+        $appQueueHistory
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.stampPlayed() } }
             .store(in: &cancellables)
         // 재생이 스스로 멈춘 이유(전화·장치 분리 등)를 알려 준다
         fw.$state

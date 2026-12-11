@@ -128,3 +128,44 @@ extension AppModel {
         return Array(st.queue[..<min(end, st.queue.count)])
     }
 }
+
+// MARK: 재생한 곡을 시각 순으로 합쳐 보기
+
+extension AppModel {
+    /// "재생한 곡" 한 줄: 파일 곡 또는 Apple Music 곡(기록 안의 번호 포함)
+    enum PlayedRow: Identifiable {
+        case file(FWRemoteTrack, id: String)
+        case apple(QueueEntry, index: Int, id: String)
+        var id: String {
+            switch self {
+            case .file(_, let id): return id
+            case .apple(_, _, let id): return id
+            }
+        }
+    }
+
+    private func playedKey(file t: FWRemoteTrack) -> String { "f|\(t.sourceID ?? "")|\(t.path ?? t.id)" }
+    private func playedKey(apple e: QueueEntry) -> String { "a|\(e.id)" }
+
+    /// 재생한 곡이 새로 생기면 그 시각을 기록하고, 더는 "재생한 곡"이 아닌 곡(다시 재생 중 등)은 잊는다.
+    func stampPlayed() {
+        let keys = Set(playedFileTracks.map { playedKey(file: $0) } + appQueueHistory.map { playedKey(apple: $0) })
+        var stamps = playedStamps.filter { keys.contains($0.key) }
+        let now = Date()
+        for k in keys where stamps[k] == nil { stamps[k] = now }
+        if stamps != playedStamps { playedStamps = stamps }
+    }
+
+    /// 파일·Apple Music 에서 재생한 곡을 재생한 시각 순서(오래된 것부터)로 합친 목록
+    func mergedPlayed() -> [PlayedRow] {
+        let files = playedFileTracks
+        let apple = appQueueHistory
+        let now = Date()
+        let rows = PlayedHistory.merge(
+            fileStamps: files.map { playedStamps[playedKey(file: $0)] ?? now },
+            appStamps: apple.map { playedStamps[playedKey(apple: $0)] ?? now })
+        return rows.map { r in
+            r.isFile ? .file(files[r.index], id: "pf-\(r.index)") : .apple(apple[r.index], index: r.index, id: "pa-\(r.index)")
+        }
+    }
+}

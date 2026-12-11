@@ -131,23 +131,26 @@ struct QueueView: View {
                 } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
                     ScrollViewReader { proxy in
                     List {
-                        // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 한 구역에 보여 준다(두 엔진의 기록은 시각이 없어 파일 → Apple Music 순)
-                        if !app.playedFileTracks.isEmpty || !app.appQueueHistory.isEmpty {
+                        // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 재생한 시각 순서로 한 구역에 보여 준다
+                        let played = app.mergedPlayed()
+                        if !played.isEmpty {
                             Section {
-                                ForEach(Array(app.playedFileTracks.enumerated()), id: \.offset) { _, t in
-                                    Button {
-                                        if let q = FWMapping.queueTrack(from: t) { app.playFilesNow([q]) }
-                                    } label: {
-                                        LibraryRow(title: t.title, subtitle: t.artistLine ?? t.album, leading: .icon("externaldrive"))
-                                            .opacity(0.55)
+                                ForEach(played) { row in
+                                    switch row {
+                                    case .file(let t, _):
+                                        Button {
+                                            if let q = FWMapping.queueTrack(from: t) { app.playFilesNow([q]) }
+                                        } label: {
+                                            LibraryRow(title: t.title, subtitle: t.artistLine ?? t.album, leading: .icon("externaldrive"))
+                                                .opacity(0.55)
+                                        }
+                                        .buttonStyle(.plain)
+                                    case .apple(let e, let index, _):
+                                        historyRow(e, index: index).id("h-\(index)")
                                     }
-                                    .buttonStyle(.plain)
-                                }
-                                ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { index, e in
-                                    historyRow(e, index: index).id("h-\(index)")
                                 }
                             } header: {
-                                Text("재생한 곡 (\(app.playedFileTracks.count + app.appQueueHistory.count)곡)")
+                                Text("재생한 곡 (\(played.count)곡)")
                             }
                         }
                         if !managedRows.isEmpty {
