@@ -121,6 +121,7 @@
 		A044C406FBE69A68291902C9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 556FD83E0C53B4D53661802F /* Assets.xcassets */; };
 		A058AB985DA7EBDB303616B1 /* libRemoteKit.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7AF640E5B45A616B47C62FA5 /* libRemoteKit.a */; };
 		A2A0BD1DDE1B4EF3DB14FACA /* SourceRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0581C564BE74946CEB25096 /* SourceRegistry.swift */; };
+		A58D50680BE526C655D383C6 /* SongMenuItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3A536CB392C6CA3AD86DDFE /* SongMenuItems.swift */; };
 		A6170F76CF0A938F7607375F /* LANFrameCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C245686944B5EF15305C03 /* LANFrameCodec.swift */; };
 		A66C2D7EA1B9617D7E741EBB /* MusicLibraryProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 867A18985949B6434FFECCD0 /* MusicLibraryProvider.swift */; };
 		A7047BECB6507BFC57FFCAF9 /* DSDDoPDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82C94B0AB05F27667298EE29 /* DSDDoPDecoder.swift */; };
@@ -339,6 +340,7 @@
 		B1248BB7CE029A26619E1A09 /* AddSMBServerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddSMBServerView.swift; sourceTree = "<group>"; };
 		B1BC639C192DCCF1E691927E /* AlbumLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumLogic.swift; sourceTree = "<group>"; };
 		B2B30B3520FC88BAC3EA818A /* MusicLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLibraryView.swift; sourceTree = "<group>"; };
+		B3A536CB392C6CA3AD86DDFE /* SongMenuItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SongMenuItems.swift; sourceTree = "<group>"; };
 		B4314DAFB4804BB7BB55E69F /* AppLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLog.swift; sourceTree = "<group>"; };
 		B4C245686944B5EF15305C03 /* LANFrameCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANFrameCodec.swift; sourceTree = "<group>"; };
 		B4CA36A0674C2EE388CB7D5D /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
@@ -713,6 +715,7 @@
 				CF73FB31F6491AC09D98E9D3 /* QueueLogic.swift */,
 				BE9E3B60B525B0A2E312948A /* QueueSelection.swift */,
 				65B89D6E6FDA77BB2D4B2658 /* RemoteControlView.swift */,
+				B3A536CB392C6CA3AD86DDFE /* SongMenuItems.swift */,
 				D445E53708D76EF6DD254983 /* ThumbStore.swift */,
 			);
 			path = RemoteKit;
@@ -1079,6 +1082,7 @@
 				06E22644358A7BF6B0D42B66 /* QueueLogic.swift in Sources */,
 				744FD4DDCF54A910CB4047BA /* QueueSelection.swift in Sources */,
 				1D31E4880F0FF75F819C0C1A /* RemoteControlView.swift in Sources */,
+				A58D50680BE526C655D383C6 /* SongMenuItems.swift in Sources */,
 				17B3968EBDA792030AB4F029 /* ThumbStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
