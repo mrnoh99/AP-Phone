@@ -769,7 +769,7 @@ private struct FilesPlaylistScreen: View {
                             Button { app.queueFiles([t], next: false, label: t.title) } label: {
                                 Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                             }
-                            let rest = shown[i...].filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
+                            let rest = (i < shown.count ? Array(shown[i...]) : []).filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
                             do {
                                 Button { app.queueFiles(Array(rest), next: true, label: "여기부터 \(rest.count)곡") } label: {
                                     Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
