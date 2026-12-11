@@ -382,10 +382,13 @@ struct FilesQueueSection: View {
         return i
     }
 
+    /// 이미 위의 "재생한 곡 · 파일" 에 나온 곡(Apple Music 으로 넘어온 직전 곡)은 여기서 뺀다
+    private var start: Int { max(cur, app.playedFileEnd ?? 0) }
+
     var body: some View {
-        if !queue.isEmpty {
+        if start < queue.count {
             Section {
-                ForEach(cur..<queue.count, id: \.self) { i in
+                ForEach(start..<queue.count, id: \.self) { i in
                     let t = queue[i]
                     let isCur = i == cur
                     Button {
@@ -401,7 +404,7 @@ struct FilesQueueSection: View {
                     .buttonStyle(.plain)
                 }
             } header: {
-                Text("파일 대기열 (\(queue.count - cur)곡)")
+                Text("파일 대기열 (\(queue.count - start)곡)")
             }
         }
     }
@@ -468,32 +471,22 @@ struct TrackActions: View {
 
     var body: some View {
         // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서 (Apple Music 메뉴와 같은 모양)
-        Button {
-            Haptics.light()
-            app.playNow(item, fromHere: { app.playEntries([app.queueEntry(item)]) })
-        } label: { Label("지금 재생", systemImage: "play.fill") }
-        if let onPlayFromHere {
-            Button {
+        SongPlaybackItems(
+            playNow: {
                 Haptics.light()
-                onPlayFromHere()
-            } label: { Label("여기부터 재생", systemImage: "play.circle") }
-        }
-        Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: true)
-        } label: { Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
-        Button {
-            app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false)
-        } label: { Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
-        if let fromHere {
-            Button {
-                let e = fromHere()
+                app.playNow(item, fromHere: { app.playEntries([app.queueEntry(item)]) })
+            },
+            playFromHere: onPlayFromHere.map { go in { Haptics.light(); go() } },
+            playNext: { app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: true) },
+            addToQueue: { app.enqueue(itemID: item.id, title: item.title, artist: item.artistName, storeID: item.storeID, next: false) },
+            nextFromHere: fromHere.map { list in {
+                let e = list()
                 app.enqueueEntries(e, next: true, label: "여기부터 \(e.count)곡")
-            } label: { Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward") }
-            Button {
-                let e = fromHere()
+            } },
+            queueFromHere: fromHere.map { list in {
+                let e = list()
                 app.enqueueEntries(e, next: false, label: "여기부터 \(e.count)곡")
-            } label: { Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward") }
-        }
+            } })
         Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
 
         if moveUp != nil || moveDown != nil {

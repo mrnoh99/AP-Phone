@@ -601,22 +601,13 @@ private struct FileTrackRow: View {
                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                     isCurrent: isCurrent,
                     onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
-            Button { app.playFilesNow([track]) } label: { Label("지금 재생", systemImage: "play.fill") }
-            Button { app.playFilesFrom(folderTracks, startAt: index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
-            Button { app.queueFiles([track], next: true, label: track.title) } label: {
-                Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-            }
-            Button { app.queueFiles([track], next: false, label: track.title) } label: {
-                Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-            }
-            do {
-                Button { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") } label: {
-                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-                Button { app.queueFiles(Array(folderTracks[index...]), next: false, label: "여기부터 \(folderTracks.count - index)곡") } label: {
-                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
-            }
+            SongPlaybackItems(
+                playNow: { app.playFilesNow([track]) },
+                playFromHere: { app.playFilesFrom(folderTracks, startAt: index) },
+                playNext: { app.queueFiles([track], next: true, label: track.title) },
+                addToQueue: { app.queueFiles([track], next: false, label: track.title) },
+                nextFromHere: { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") },
+                queueFromHere: { app.queueFiles(Array(folderTracks[index...]), next: false, label: "여기부터 \(folderTracks.count - index)곡") })
         }
         // 다른 곡 목록과 같은 스와이프: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 대기열에 추가
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -759,25 +750,14 @@ private struct FilesPlaylistScreen: View {
                                         remove: { fw.send(.removePlaylistEntry(playlistID: playlistID, at: [real])); refreshSoon() },
                                         removeLabel: "플레이리스트에서 제거"),
                                     onTap: { if off == nil { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } }) {
-                            Button { app.playFilesNow([t]) } label: { Label("지금 재생", systemImage: "play.fill") }
-                            Button { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) } label: {
-                                Label("여기부터 재생", systemImage: "play.circle")
-                            }
-                            Button { app.queueFiles([t], next: true, label: t.title) } label: {
-                                Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                            }
-                            Button { app.queueFiles([t], next: false, label: t.title) } label: {
-                                Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                            }
                             let rest = (i < shown.count ? Array(shown[i...]) : []).filter { unavailable($0) == nil }   // 연결 안 된 드라이브의 곡은 뺀다
-                            do {
-                                Button { app.queueFiles(Array(rest), next: true, label: "여기부터 \(rest.count)곡") } label: {
-                                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                                }
-                                Button { app.queueFiles(Array(rest), next: false, label: "여기부터 \(rest.count)곡") } label: {
-                                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                                }
-                            }
+                            SongPlaybackItems(
+                                playNow: { app.playFilesNow([t]) },
+                                playFromHere: { app.playFilesFrom(shown, startAt: i, playlistID: filterSource == nil ? playlistID : nil) },
+                                playNext: { app.queueFiles([t], next: true, label: t.title) },
+                                addToQueue: { app.queueFiles([t], next: false, label: t.title) },
+                                nextFromHere: { app.queueFiles(rest, next: true, label: "여기부터 \(rest.count)곡") },
+                                queueFromHere: { app.queueFiles(rest, next: false, label: "여기부터 \(rest.count)곡") })
                         }
                     }
                     .onMove(perform: filterSource == nil ? { from, to in
@@ -1110,22 +1090,13 @@ struct FilesQueueView: View {
         return FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album,
                            duration: t.duration, dim: true,
                            onTap: { fw.playIndex(index) }) {
-            Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
-            Button { fw.playIndex(index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
-            if let qt {
-                Button { app.queueFiles([qt], next: true, label: t.title) } label: {
-                    Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-                Button { app.queueFiles([qt], next: false, label: t.title) } label: {
-                    Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
-            }
-                Button { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") } label: {
-                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-                Button { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") } label: {
-                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
+            SongPlaybackItems(
+                playNow: { fw.playIndex(index) },
+                playFromHere: { fw.playIndex(index) },
+                playNext: qt.map { q in { app.queueFiles([q], next: true, label: t.title) } },
+                addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
+                nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
+                queueFromHere: { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") })
         }
     }
 
@@ -1149,22 +1120,13 @@ struct FilesQueueView: View {
                             canMoveDown: !isCurrent && !isLast,
                             remove: isCurrent ? nil : { fw.removeFromQueue(at: [index]) }),
                         onTap: { fw.playIndex(index) }) {
-                Button { fw.playIndex(index) } label: { Label("지금 재생", systemImage: "play.fill") }
-            Button { fw.playIndex(index) } label: { Label("여기부터 재생", systemImage: "play.circle") }
-                if let qt {
-                    Button { app.queueFiles([qt], next: true, label: t.title) } label: {
-                        Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-                    Button { app.queueFiles([qt], next: false, label: t.title) } label: {
-                        Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                    }
-                }
-                Button { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") } label: {
-                    Label("여기부터 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                }
-                Button { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") } label: {
-                    Label("여기부터 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                }
+                SongPlaybackItems(
+                    playNow: { fw.playIndex(index) },
+                    playFromHere: { fw.playIndex(index) },
+                    playNext: qt.map { q in { app.queueFiles([q], next: true, label: t.title) } },
+                    addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
+                    nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
+                    queueFromHere: { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") })
             }
             if !isCurrent {
                 handle(index: index)
