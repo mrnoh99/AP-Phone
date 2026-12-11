@@ -32,13 +32,18 @@ final class BackgroundKeepAlive {
         guard !LocalLoopback.isOn else { return }
         guard Self.isEnabled() else { return }
         if player == nil { start(); return }
-        if player?.isPlaying == false {
-            try? AVAudioSession.sharedInstance().setActive(true)
-            if player?.play() != true {
-                player = nil
-                start()
-            }
+        if let p = player, !p.isPlaying {
             AppLog.shared.add("백그라운드", "무음 오디오가 멈춰 있어 다시 켬")
+            Self.sessionQueue.async { [weak self] in
+                try? AVAudioSession.sharedInstance().setActive(true)
+                if !p.play() {
+                    DispatchQueue.main.async {
+                        guard let self, self.player === p else { return }
+                        self.player = nil
+                        self.start()
+                    }
+                }
+            }
         }
     }
 
@@ -64,7 +69,10 @@ final class BackgroundKeepAlive {
     private var starting = false
 
     private func start() {
-        guard player == nil else { if player?.isPlaying == false { player?.play() }; return }
+        if let existing = player {
+            if !existing.isPlaying { Self.sessionQueue.async { existing.play() } }
+            return
+        }
         guard !starting else { return }
         starting = true
         // setActive 는 메인 스레드를 막을 수 있어 백그라운드 큐에서 호출한다.
@@ -73,21 +81,18 @@ final class BackgroundKeepAlive {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
                 try session.setActive(true)
+                // 플레이어를 만들고 prepareToPlay/play 하는 일도 메인 스레드를 막을 수 있어 이 큐에서 한다
+                let p = try AVAudioPlayer(data: Self.silentWAV())
+                p.numberOfLoops = -1
+                p.volume = 1   // 데이터가 무음이라 소리는 나지 않는다. 볼륨 0 은 iOS 가 '재생 안 함'으로 보고 앱을 멈출 수 있다
+                p.prepareToPlay()
+                p.play()
                 DispatchQueue.main.async {
-                    guard let self else { return }
+                    guard let self else { p.stop(); return }
                     self.starting = false
-                    guard self.player == nil else { return }
-                    do {
-                        self.observeOnce()
-                        let p = try AVAudioPlayer(data: Self.silentWAV())
-                        p.numberOfLoops = -1
-                        p.volume = 1   // 데이터가 무음이라 소리는 나지 않는다. 볼륨 0 은 iOS 가 '재생 안 함'으로 보고 앱을 멈출 수 있다
-                        p.prepareToPlay()
-                        p.play()
-                        self.player = p
-                    } catch {
-                        AppLog.shared.add("백그라운드", "유지 시작 실패: \(error.localizedDescription)")
-                    }
+                    guard self.player == nil else { p.stop(); return }
+                    self.observeOnce()
+                    self.player = p
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -99,9 +104,10 @@ final class BackgroundKeepAlive {
     }
 
     private func stop() {
-        player?.stop()
+        let old = player
         player = nil
         Self.sessionQueue.async {
+            old?.stop()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
