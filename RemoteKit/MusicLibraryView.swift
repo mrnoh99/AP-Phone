@@ -1570,7 +1570,7 @@ private struct HostPINPrompt: View {
                 .padding(.top, 6)
             } else if !LocalLoopback.isOn, !fw.isConnected {
                 Button { fw.rescan() } label: {
-                    Label("본체 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
+                    Label("AllPlayer 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 14).padding(.vertical, 9)

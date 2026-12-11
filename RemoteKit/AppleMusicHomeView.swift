@@ -122,7 +122,7 @@ struct AppleMusicHomeView: View {
                     let pin = pinEdit.trimmingCharacters(in: .whitespaces)
                     guard !pin.isEmpty else { return }
                     // 파일(AllPlayer) 연결과 Apple Music 연결 코드를 같은 PIN 으로 바꾼다
-                    app.fw.authenticate(with: pin)
+                    app.fw.applyManualPIN(pin)
                     app.pairingCode = pin
                     app.multipeer.start(role: .remote, code: pin)
                 }

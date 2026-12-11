@@ -532,6 +532,14 @@ final class FWPlayerClient: ObservableObject {
         send(.authenticate(pin: pin))
     }
 
+    /// 사용자가 직접 입력한 본체 PIN 으로 바꾼다: 저장해 두고, 연결돼 있으면 바로 인증, 아니면 본체를 다시 찾아 그 PIN 으로 붙는다.
+    func applyManualPIN(_ pin: String) {
+        FWPINStore.save(pin, for: Self.lastPINAccount)
+        if let id = playerName { FWPINStore.save(pin, for: id) }
+        fallbackTried.removeAll()
+        if link != nil { authenticate(with: pin) } else { rescan() }
+    }
+
     func forgetPIN() {
         guard let id = playerName else { return }
         FWPINStore.remove(for: id)
