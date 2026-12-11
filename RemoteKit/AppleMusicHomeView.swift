@@ -21,6 +21,8 @@ struct AppleMusicHomeView: View {
 
     @State private var auth = MusicAuthorization.currentStatus
     @State private var searchText = ""
+    @State private var showPINEdit = false
+    @State private var pinEdit = ""
     @State private var showDiag = false
     @State private var showSettings = false
     @State private var homeSections: [HomeSection] = []
@@ -114,6 +116,20 @@ struct AppleMusicHomeView: View {
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+            .alert("본체 PIN 다시 입력", isPresented: $showPINEdit) {
+                TextField("4자리 PIN", text: $pinEdit).keyboardType(.numberPad)
+                Button("연결") {
+                    let pin = pinEdit.trimmingCharacters(in: .whitespaces)
+                    guard !pin.isEmpty else { return }
+                    // 파일(AllPlayer) 연결과 Apple Music 연결 코드를 같은 PIN 으로 바꾼다
+                    app.fw.authenticate(with: pin)
+                    app.pairingCode = pin
+                    app.multipeer.start(role: .remote, code: pin)
+                }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("본체 기기의 설정 ▸ 역할에 표시된 PIN 을 입력하세요. 지금 저장된 PIN 이 본체와 다를 때 바꿉니다.")
+            }
             .sheet(isPresented: $showSettings) { RemoteKitHooks.manageSources?() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -134,6 +150,9 @@ struct AppleMusicHomeView: View {
                         }
                         Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
                         Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
+                        if !LocalLoopback.isOn {
+                            Button { pinEdit = ""; showPINEdit = true } label: { Label("본체 PIN 다시 입력", systemImage: "key") }
+                        }
                     } label: {
                         Image(systemName: net.isConnected ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
                             .foregroundStyle(net.isConnected ? .green : .secondary)
