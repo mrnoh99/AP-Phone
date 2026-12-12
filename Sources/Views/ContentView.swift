@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var newPlaylistName = ""
     /// The SMB server currently being edited (presents the edit sheet).
     @State private var editingSMB: SMBServerConfig?
+    @State private var editingMedia: MediaServerConfig?
     /// Each source's current folder stack (manual navigation, like the remote),
     /// so re-selecting a source returns to where it was left.
     @State private var sourcePaths: [String: [FolderRoute]] = [:]
@@ -112,6 +113,9 @@ struct ContentView: View {
         }
         .sheet(item: $editingSMB) { config in
             AddSMBServerView(editing: config)
+        }
+        .sheet(item: $editingMedia) { config in
+            AddMediaServerView(editing: config)
         }
         // The full player covers the whole screen on iPad / Mac (a regular-width
         // sheet would otherwise float as a centred card), while iPhone keeps the
@@ -225,6 +229,12 @@ struct ContentView: View {
                             if let smb = source as? SMBFileSource {
                                 Button {
                                     editingSMB = smb.config
+                                } label: {
+                                    Label("Edit…", systemImage: "pencil")
+                                }
+                            } else if let media = (source as? MediaServerBacked)?.mediaConfig {
+                                Button {
+                                    editingMedia = media
                                 } label: {
                                     Label("Edit…", systemImage: "pencil")
                                 }

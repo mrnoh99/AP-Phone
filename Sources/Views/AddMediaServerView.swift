@@ -5,11 +5,22 @@ struct AddMediaServerView: View {
     @EnvironmentObject private var registry: SourceRegistry
     @Environment(\.dismiss) private var dismiss
 
-    @State private var kind: MediaServerConfig.Kind = .jellyfin
-    @State private var displayName = ""
-    @State private var address = ""
-    @State private var username = ""
+    /// 값이 있으면 이 서버를 편집한다(같은 id 를 유지하므로 주소가 바뀌어도 플레이리스트의 곡이 그대로 이어진다).
+    private let editing: MediaServerConfig?
+
+    @State private var kind: MediaServerConfig.Kind
+    @State private var displayName: String
+    @State private var address: String
+    @State private var username: String
     @State private var password = ""
+
+    init(editing: MediaServerConfig? = nil) {
+        self.editing = editing
+        _kind = State(initialValue: editing?.kind ?? .jellyfin)
+        _displayName = State(initialValue: editing?.displayName ?? "")
+        _address = State(initialValue: editing?.address ?? "")
+        _username = State(initialValue: editing?.username ?? "")
+    }
 
     @State private var isTesting = false
     @State private var isSearching = false
@@ -27,7 +38,7 @@ struct AddMediaServerView: View {
         let trimmedAddress = address.trimmingCharacters(in: .whitespaces)
         let user = kind == .jellyfin ? username.trimmingCharacters(in: .whitespaces) : ""
         return MediaServerConfig(
-            id: MediaServerConfig.stableID(kind: kind, address: trimmedAddress, username: user),
+            id: editing?.id ?? MediaServerConfig.stableID(kind: kind, address: trimmedAddress, username: user),
             kind: kind,
             displayName: displayName.trimmingCharacters(in: .whitespaces).isEmpty
                 ? (kind == .jellyfin ? "Jellyfin" : "DLNA 서버")
@@ -45,6 +56,7 @@ struct AddMediaServerView: View {
                         Text("DLNA / UPnP").tag(MediaServerConfig.Kind.dlna)
                     }
                     .pickerStyle(.segmented)
+                    .disabled(editing != nil)
                 }
                 Section("서버") {
                     TextField("이름 (예: 거실 Jellyfin)", text: $displayName)
@@ -110,8 +122,12 @@ struct AddMediaServerView: View {
                     }
                 }
             }
-            .navigationTitle("음악 서버 추가")
+            .navigationTitle(editing == nil ? "음악 서버 추가" : "음악 서버 편집")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                // 편집할 때는 저장해 둔 비밀번호를 채워 둔다
+                if let editing, password.isEmpty { password = registry.mediaPassword(for: editing) }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

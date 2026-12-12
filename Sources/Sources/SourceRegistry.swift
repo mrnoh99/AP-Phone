@@ -394,6 +394,8 @@ final class SourceRegistry: ObservableObject {
     }
 
     /// Adds a media server, or replaces the one with the same id (editing).
+    func mediaPassword(for config: MediaServerConfig) -> String { mediaStore.password(for: config) }
+
     func addMediaServer(_ config: MediaServerConfig, password: String) {
         mediaStore.add(config, password: password)
         let source = Self.makeMediaSource(config, password: password)

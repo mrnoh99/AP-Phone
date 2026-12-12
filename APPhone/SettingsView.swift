@@ -14,6 +14,8 @@ struct SettingsView: View {
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
     @State private var showingAddMedia = false
+    @State private var editingSMB: SMBServerConfig?
+    @State private var editingMedia: MediaServerConfig?
     @State private var errorText: String?
     @State private var renaming: (id: String, name: String)?
     @State private var renameText = ""
@@ -63,6 +65,17 @@ struct SettingsView: View {
                             if s.kind == .localFolder {
                                 Button { renaming = (s.id, s.displayName); renameText = s.displayName } label: {
                                     Image(systemName: "pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            if let smb = (s as? SMBFileSource)?.config {
+                                Button { editingSMB = smb } label: {
+                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            } else if let media = (s as? MediaServerBacked)?.mediaConfig {
+                                Button { editingMedia = media } label: {
+                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -160,6 +173,12 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showingAddMedia) {
                 AddMediaServerView().environmentObject(registry)
+            }
+            .sheet(item: $editingSMB) { config in
+                AddSMBServerView(editing: config).environmentObject(registry)
+            }
+            .sheet(item: $editingMedia) { config in
+                AddMediaServerView(editing: config).environmentObject(registry)
             }
         }
     }
