@@ -20,13 +20,24 @@ enum AudioSessionCoordinator {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         let isMixing = session.categoryOptions.contains(.mixWithOthers)
-        if session.category == .playback, isMixing == (mode == .mixable) {
+        // 실제 재생(exclusive)은 긴 버퍼 정책을 쓴다: AirPlay 로 보낼 때 AirPlay 2 의 큰 버퍼를 써서 무선 끊김에 강하다.
+        // (mixWithOthers 와는 함께 쓸 수 없어 mixable 은 기본 정책)
+        let wantedPolicy: AVAudioSession.RouteSharingPolicy = mode == .exclusive ? .longFormAudio : .default
+        if session.category == .playback, isMixing == (mode == .mixable), session.routeSharingPolicy == wantedPolicy {
             return false   // 이미 그 상태
         }
         do {
             switch mode {
-            case .exclusive: try session.setCategory(.playback, mode: .default)
-            case .mixable:   try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            case .exclusive:
+                do {
+                    try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
+                } catch {
+                    // 이 기기·상태에서 긴 버퍼 정책을 못 쓰면 예전처럼 기본 정책으로
+                    DiagnosticsLog.log("session", "긴 버퍼 정책 실패, 기본 정책 사용: \(error.localizedDescription)")
+                    try session.setCategory(.playback, mode: .default)
+                }
+            case .mixable:
+                try session.setCategory(.playback, mode: .default, policy: .default, options: [.mixWithOthers])
             }
             DiagnosticsLog.log("session", "category → \(mode.rawValue) (\(reason))")
             return true
