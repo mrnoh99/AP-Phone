@@ -177,10 +177,24 @@ private struct HostPINRows: View {
 /// 리모트 역할의 설정 시트: 역할 변경만 있다(음악 소스는 본체에서 관리)
 struct RemoteRoleSettings: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmTakeOver = false
+    @State private var tookOver: String?
     var body: some View {
         NavigationStack {
             List {
                 RoleSettingsSection(server: nil, onPINChanged: { _ in })
+                Section {
+                    Button { confirmTakeOver = true } label: {
+                        Label("이 기기로 재생 넘겨받기", systemImage: "iphone.and.arrow.forward")
+                    }
+                    if let tookOver { Text(tookOver).font(.footnote).foregroundStyle(.orange) }
+                } footer: {
+                    Text("본체에서 듣던 대기열과 위치를 이 기기로 옮기고, 이 기기를 단독으로 바꿉니다. 본체는 멈춥니다. 바꾼 뒤에는 앱을 완전히 종료하고 다시 열어야 합니다.")
+                }
+                .confirmationDialog("이 기기로 재생을 넘겨받을까요?", isPresented: $confirmTakeOver, titleVisibility: .visible) {
+                    Button("넘겨받기", role: .destructive) { takeOver() }
+                    Button("취소", role: .cancel) {}
+                }
                 Section { Text("음악 소스(외장하드·SMB)와 플레이리스트는 본체에서 관리합니다.").font(.footnote).foregroundStyle(.secondary) }
                 Section { Text(RemoteKit.AppInfo.credit).font(.caption2).foregroundStyle(.secondary) }
             }
@@ -188,5 +202,19 @@ struct RemoteRoleSettings: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
         }
+    }
+
+    private func takeOver() {
+        var carried = false
+        if let h = RemoteKitHooks.currentHandoff?() {
+            let tracks = h.tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+            AudioPlayer.storeHandoff(tracks: tracks, index: h.index, time: h.time)
+            h.pauseRemote()
+            carried = true
+        }
+        AppRole.save(.standalone)
+        tookOver = carried
+            ? "단독으로 바꿨고 대기열(\(RemoteKitHooks.currentHandoff?()?.tracks.count ?? 0)곡)을 옮겼습니다. 앱을 완전히 종료한 뒤 다시 여세요. 재생 버튼을 누르면 이어집니다."
+            : "단독으로 바꿨습니다. 본체에 연결돼 있지 않아 대기열은 옮기지 못했습니다. 앱을 완전히 종료한 뒤 다시 여세요."
     }
 }

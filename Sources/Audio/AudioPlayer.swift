@@ -350,6 +350,19 @@ final class AudioPlayer: NSObject, ObservableObject {
         if let data = try? JSONEncoder().encode(snap) { UserDefaults.standard.set(data, forKey: Self.sessionKey) }
     }
 
+    /// 리모트에서 넘겨받은 대기열을 다음 실행 때 `restoreLastSession()` 이 되살리도록 저장한다.
+    static func storeHandoff(tracks: [Track], index: Int, time: TimeInterval) {
+        guard tracks.indices.contains(index) else { return }
+        var list = tracks
+        var idx = index
+        if list.count > 1500 {
+            let lo = max(0, index - 200), hi = min(list.count, lo + 1500)
+            list = Array(list[lo..<hi]); idx = index - lo
+        }
+        let snap = SessionSnapshot(queue: list, index: idx, time: time)
+        if let data = try? JSONEncoder().encode(snap) { UserDefaults.standard.set(data, forKey: sessionKey) }
+    }
+
     /// 앱을 켠 직후 마지막 대기열을 멈춘 상태로 되살린다(재생을 누르면 그 곡의 저장된 위치부터 이어진다).
     func restoreLastSession() {
         guard queue.isEmpty, currentIndex == nil,

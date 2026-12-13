@@ -215,6 +215,7 @@ final class AppModel: ObservableObject {
     init() {
         pairingCode = UserDefaults.standard.string(forKey: "pairingCode") ?? ""
         fw.onNotice = { [weak self] text in self?.showToast(text) }
+        RemoteKitHooks.currentHandoff = { [weak self] in self?.makeHandoff() }
         loadCachedLists()
         wire()
         resumeNetworkingIfNeeded()

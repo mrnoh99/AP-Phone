@@ -26,5 +26,7 @@ public enum RemoteKitHooks {
     public static var connectedRemotes: (() -> [String])?
     /// 리모트: 본체를 거치지 않고 이 기기가 NAS 폴더 목록·표지를 직접 읽게 하는 연결(앱이 설정, 없으면 늘 본체에 물어본다)
     public static var directBrowser: DirectBrowsing?
+    /// 리모트: 지금 본체가 재생 중인 대기열·곡·위치(이 기기로 재생을 넘겨받을 때 쓴다). 연결돼 있지 않으면 nil
+    public static var currentHandoff: (() -> PlaybackHandoff?)?
     public static var manageTitle = "설정 · 음악 소스 관리 (외장하드·SMB)"
 }
