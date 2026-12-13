@@ -11,7 +11,7 @@ public struct DirectEntry: Hashable {
     }
 }
 
-public struct DirectTrackRef: Hashable {
+public struct DirectTrackRef: Hashable, Codable {
     public var sourceID: String
     public var path: String
     public var title: String

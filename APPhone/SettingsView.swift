@@ -13,6 +13,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
+    @State private var confirmHandout = false
+    @State private var handoutNote: String?
     @State private var showingAddMedia = false
     @State private var editingSMB: SMBServerConfig?
     @State private var editingMedia: MediaServerConfig?
@@ -26,6 +28,18 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 RoleSettingsSection(server: server, peers: peers, onPINChanged: onPINChanged, onLiveSwitch: onLiveSwitch)
+                Section {
+                    Button { confirmHandout = true } label: {
+                        Label("다른 본체로 재생 넘기기", systemImage: "arrow.up.forward.app")
+                    }
+                    if let handoutNote { Text(handoutNote).font(.footnote).foregroundStyle(.orange) }
+                } footer: {
+                    Text("지금 듣던 대기열과 위치를 근처 다른 본체로 보내고, 이 기기는 리모트로 바꿉니다. 바꾼 뒤에는 앱을 완전히 종료하고 다시 열어야 합니다. 다시 열면 본체에 연결되는 대로 이어서 재생합니다.")
+                }
+                .confirmationDialog("재생을 다른 본체로 넘길까요?", isPresented: $confirmHandout, titleVisibility: .visible) {
+                    Button("넘기기", role: .destructive) { handOut() }
+                    Button("취소", role: .cancel) {}
+                }
                 Section("출력") {
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
@@ -193,5 +207,24 @@ struct SettingsView: View {
                 AddMediaServerView(editing: config).environmentObject(registry)
             }
         }
+    }
+}
+
+extension SettingsView {
+    /// 듣던 대기열을 저장하고 이 기기를 리모트로 바꾼다(재시작 뒤 본체에 연결되면 이어 재생).
+    fileprivate func handOut() {
+        var carried = false
+        if let i = player.currentIndex, player.queue.indices.contains(i) {
+            PendingHandout.save(
+                tracks: player.queue.map { DirectTrackRef(sourceID: $0.sourceID, path: $0.path, title: $0.title) },
+                index: i, time: player.currentTime)
+            carried = true
+        }
+        player.pausePlayback()
+        player.saveSession(force: true)
+        AppRole.save(.remote)
+        handoutNote = carried
+            ? "리모트로 바꿨고 대기열을 저장했습니다. 앱을 완전히 종료한 뒤 다시 여세요. 본체에 연결되면 이어서 재생합니다."
+            : "리모트로 바꿨습니다. 재생 중인 대기열이 없어 넘기지 않았습니다. 앱을 완전히 종료한 뒤 다시 여세요."
     }
 }

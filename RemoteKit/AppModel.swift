@@ -476,6 +476,10 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
             .store(in: &cancellables)
+        fw.$status
+            .removeDuplicates()
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.applyPendingHandout() } }
+            .store(in: &cancellables)
         fw.$catalogByTrack
             .dropFirst()
             .sink { [weak self] _ in DispatchQueue.main.async { self?.applyFilesNowPlayingIfActive() } }
