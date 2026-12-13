@@ -520,6 +520,7 @@ final class FWPlayerClient: ObservableObject {
         thumbByTrack = [:]
         thumbRequested = []
         thumbPending = []
+        listingBundleAsked = []
     }
 
     // MARK: - PIN
@@ -619,13 +620,23 @@ final class FWPlayerClient: ObservableObject {
             }
             logPlayerChanges(old: state, new: s)
             state = s
+            Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() }
         case .library(let lib):
             guard status == .connected else { return }
             library = lib
+            Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() }
             favoriteOverrides = [:]
         case .listing(let listing):
             guard status == .connected else { return }
             listings[Self.key(listing.sourceID, listing.path)] = listing
+        case .listingBundle(let bundle):
+            guard status == .connected, let direct = RemoteKitHooks.directBrowser, bundle.total > 0 else { return }
+            var folders: [String: [DirectEntry]] = [:]
+            for f in bundle.folders {
+                folders[f.path] = f.items.map { DirectEntry(path: $0.path, name: $0.name, isDirectory: $0.kind == .directory, size: $0.size) }
+            }
+            let isLast = bundle.part >= bundle.total - 1
+            Task { await direct.importListings(sourceID: bundle.sourceID, folders: folders, isLast: isLast) }
         case .artwork(let art):
             guard status == .connected, let data = Data(base64Encoded: art.jpegBase64) else { return }
             if artworkByTrack.count > 16 { artworkByTrack.removeAll() }
@@ -791,6 +802,21 @@ final class FWPlayerClient: ObservableObject {
     static func thumbID(_ t: FWRemoteQueueTrack) -> String { t.sourceID + "::" + t.path }
 
     private var directTasks: [String: Task<Void, Never>] = [:]
+    private var listingBundleAsked: Set<String> = []
+
+    /// 이 기기가 직접 읽을 수 있는 서버의 저장된 목록이 적으면 본체가 스캔해 둔 목록을 한 번 받아 둔다(프로토콜 15 이상 본체만).
+    @MainActor
+    private func requestListingBundlesIfNeeded() {
+        guard !LocalLoopback.isOn, let direct = RemoteKitHooks.directBrowser,
+              let lib = library, (state?.protocolVersion ?? 0) >= 15 else { return }
+        for src in lib.sources where !listingBundleAsked.contains(src.id) && direct.canBrowse(sourceID: src.id) {
+            listingBundleAsked.insert(src.id)
+            let id = src.id
+            Task { [weak self] in
+                if await direct.wantsListingBundle(sourceID: id) { self?.send(.requestListingBundle(sourceID: id)) }
+            }
+        }
+    }
 
     /// 폴더 목록을 가져온다. 이 기기가 같은 서버를 직접 읽을 수 있으면 본체를 거치지 않고
     /// (저장해 둔 목록을 먼저 보여 준 뒤 서버에서 새로 읽어 갱신), 안 되면 본체에 물어본다.

@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 14
+let fwRemoteProtocolVersion = 15
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -186,6 +186,14 @@ struct FWRemoteFileItem: Codable, Hashable, Identifiable {
     var id: String { path }
 }
 
+/// 저장된 폴더 목록 묶음의 한 조각(`requestListingBundle` 의 응답).
+struct FWRemoteListingBundle: Codable, Hashable {
+    var sourceID: String
+    var part: Int
+    var total: Int
+    var folders: [FWRemoteListing]
+}
+
 /// The contents of one folder within a source. Sent in response to `browse`.
 struct FWRemoteListing: Codable, Hashable {
     var sourceID: String
@@ -261,6 +269,8 @@ enum FWRemoteCommand: Codable, Hashable {
     // Library browsing & queue construction.
     case requestLibrary
     case browse(sourceID: String, path: String)
+    /// 이 서버의 저장된(스캔해 둔) 폴더 목록 전체를 `listingBundle` 여러 개로 보내 달라고 한다(프로토콜 15 이상).
+    case requestListingBundle(sourceID: String)
     /// Replace the queue with `tracks` and start playing at `startAt`.
     case setQueue(tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil)
     /// Append `tracks` to the end of the current queue.
@@ -416,6 +426,8 @@ enum FWRemoteMessage: Codable {
     case state(FWPlaybackState)
     case library(FWRemoteLibrary)
     case listing(FWRemoteListing)
+    /// 저장된 폴더 목록 묶음의 한 조각. 조각이 0개(`total` 0)면 보낼 목록이 없다는 뜻.
+    case listingBundle(FWRemoteListingBundle)
     case artwork(FWRemoteArtwork)
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)

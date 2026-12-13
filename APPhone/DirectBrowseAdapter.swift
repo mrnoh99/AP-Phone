@@ -29,6 +29,26 @@ final class DirectBrowseAdapter: DirectBrowsing {
         return Self.entries(items)
     }
 
+    func wantsListingBundle(sourceID: String) async -> Bool {
+        guard let source = registry.source(for: sourceID) as? SMBFileSource else { return false }
+        let key = "apphone.listingBundleAt." + sourceID
+        let last = UserDefaults.standard.double(forKey: key)
+        let fresh = Date().timeIntervalSince1970 - last < 24 * 3600
+        return await source.cachedFolderCount() < 30 || !fresh
+    }
+
+    func importListings(sourceID: String, folders: [String: [DirectEntry]], isLast: Bool) async {
+        guard let source = registry.source(for: sourceID) as? SMBFileSource else { return }
+        var mapped: [String: [FileItem]] = [:]
+        for (path, entries) in folders {
+            mapped[path] = entries.map {
+                FileItem(path: $0.path, name: $0.name, kind: $0.isDirectory ? .directory : .audio, size: $0.size, modified: nil)
+            }
+        }
+        await source.mergeCachedListings(mapped, persist: isLast)
+        if isLast { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "apphone.listingBundleAt." + sourceID) }
+    }
+
     func thumbnails(for tracks: [DirectTrackRef]) async -> [String: Data] {
         var out: [String: Data] = [:]
         for ref in tracks {

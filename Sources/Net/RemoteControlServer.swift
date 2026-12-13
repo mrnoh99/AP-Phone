@@ -550,6 +550,38 @@ final class RemoteControlServer: ObservableObject {
             schedulePartialScan()
             link.send(.library(buildLibrary()))
 
+        case .requestListingBundle(let sourceID):
+            Task {
+                guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
+                    link.send(.listingBundle(RemoteListingBundle(sourceID: sourceID, part: 0, total: 0, folders: [])))
+                    return
+                }
+                let all = await smb.allCachedListings()
+                // 한 조각이 너무 커지지 않게 항목 수(약 3000개)로 나눠 보낸다
+                var chunks: [[RemoteListing]] = [[]]
+                var count = 0
+                for (path, items) in all {
+                    let mapped = items.compactMap { item -> RemoteFileItem? in
+                        switch item.kind {
+                        case .directory: return RemoteFileItem(path: item.path, name: item.name, kind: .directory, size: item.size)
+                        case .audio: return RemoteFileItem(path: item.path, name: item.name, kind: .audio, size: item.size)
+                        case .other: return nil
+                        }
+                    }
+                    if count > 3000 { chunks.append([]); count = 0 }
+                    chunks[chunks.count - 1].append(RemoteListing(sourceID: sourceID, path: path, items: mapped, error: nil))
+                    count += mapped.count + 1
+                }
+                if all.isEmpty { chunks = [] }
+                for (i, folders) in chunks.enumerated() {
+                    link.send(.listingBundle(RemoteListingBundle(sourceID: sourceID, part: i, total: chunks.count, folders: folders)))
+                    await Task.yield()
+                }
+                if chunks.isEmpty {
+                    link.send(.listingBundle(RemoteListingBundle(sourceID: sourceID, part: 0, total: 0, folders: [])))
+                }
+            }
+
         case .browse(let sourceID, let path):
             Task {
                 let listing = await buildListing(sourceID: sourceID, path: path, forceRefresh: false)

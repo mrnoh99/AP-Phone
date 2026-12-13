@@ -34,6 +34,17 @@ actor FolderListingCache {
 
     func listing(path: String) -> [FileItem]? { entries[path] }
 
+    /// 저장된 모든 폴더 목록(리모트에 보낼 때 쓴다)
+    func allEntries() -> [String: [FileItem]] { entries }
+
+    var folderCount: Int { entries.count }
+
+    /// 다른 기기에서 받은 목록을 합친다. 이미 있는 폴더는 이 기기가 직접 읽은 것이므로 덮어쓰지 않는다.
+    func merge(_ incoming: [String: [FileItem]], persist: Bool) {
+        for (path, items) in incoming where entries[path] == nil { entries[path] = items }
+        if persist { flush() }
+    }
+
     var isEmpty: Bool { entries.isEmpty }
 
     func hasPlayableAudio(in path: String) -> Bool {

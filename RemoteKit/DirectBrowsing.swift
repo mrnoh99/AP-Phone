@@ -31,6 +31,10 @@ public protocol DirectBrowsing: AnyObject {
     func cachedEntries(sourceID: String, path: String) async -> [DirectEntry]?
     /// 서버에서 지금 읽은 목록. 실패하면 nil
     func freshEntries(sourceID: String, path: String) async -> [DirectEntry]?
+    /// 이 서버의 저장된 목록이 적어서 본체의 목록을 받아 둘 만한가
+    func wantsListingBundle(sourceID: String) async -> Bool
+    /// 본체에서 받은 폴더 목록을 저장한다(이미 이 기기가 읽어 둔 폴더는 덮어쓰지 않는다). 마지막 조각이면 디스크에 저장한다.
+    func importListings(sourceID: String, folders: [String: [DirectEntry]], isLast: Bool) async
     /// 곡들의 작은 표지. 키는 `sourceID + "::" + path`, 못 읽은 곡은 빠진다
     func thumbnails(for tracks: [DirectTrackRef]) async -> [String: Data]
 }
