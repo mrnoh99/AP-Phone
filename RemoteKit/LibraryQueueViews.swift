@@ -241,9 +241,10 @@ struct QueueView: View {
                     .scrollDisabled(drag != nil || app.queueDragActive)   // 끄는 동안 목록이 같이 스크롤되지 않게
                     .onPreferenceChange(QueueRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
                     .onAppear {
-                        // 재생한 곡이 위에 있어도 열 때는 재생 중인 곡이 보이게 한다
-                        guard !app.appQueueHistory.isEmpty, !managedRows.isEmpty else { return }
-                        DispatchQueue.main.async { proxy.scrollTo("q-0", anchor: .top) }
+                        // 열 때는 다음에 재생할 곡이 맨 위에 오게 한다(다음 곡이 없으면 지금 곡)
+                        guard !managedRows.isEmpty else { return }
+                        let target = managedRows.count > 1 ? "q-1" : "q-0"
+                        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
                     }
                     }   // ScrollViewReader
                 } else if items.isEmpty {

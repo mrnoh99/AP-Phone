@@ -151,6 +151,19 @@ struct AppleMusicHomeView: View {
                         Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
                         Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
                         if !LocalLoopback.isOn {
+                            if app.fw.players.count > 1 {
+                                Menu {
+                                    ForEach(app.fw.players) { p in
+                                        Button { app.fw.connect(to: p) } label: {
+                                            if p.name == app.fw.playerName {
+                                                Label(p.name, systemImage: "checkmark")
+                                            } else {
+                                                Text(p.name)
+                                            }
+                                        }
+                                    }
+                                } label: { Label("본체 선택", systemImage: "externaldrive.connected.to.line.below") }
+                            }
                             Button { pinEdit = ""; showPINEdit = true } label: { Label("본체 PIN 다시 입력", systemImage: "key") }
                         }
                     } label: {

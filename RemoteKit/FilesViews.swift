@@ -953,8 +953,10 @@ struct FilesQueueView: View {
                         .scrollDisabled(drag != nil || app.queueDragActive)
                         .onPreferenceChange(FilesRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
                         .onAppear {
-                            guard hasCurrent, cur > 0 else { return }
-                            DispatchQueue.main.async { proxy.scrollTo("fq-\(cur)", anchor: .top) }
+                            // 열 때는 다음에 재생할 곡이 맨 위에 오게 한다(다음 곡이 없으면 지금 곡)
+                            guard hasCurrent else { return }
+                            let target = cur + 1 < queue.count ? cur + 1 : cur
+                            DispatchQueue.main.async { proxy.scrollTo("fq-\(target)", anchor: .top) }
                         }
                     }
                 }

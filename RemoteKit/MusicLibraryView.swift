@@ -1553,12 +1553,25 @@ private struct HostPINPrompt: View {
     @ObservedObject var fw: FWPlayerClient
     @State private var show = false
     @State private var pin = ""
+    @State private var showHostPicker = false
 
     private var needs: Bool { !LocalLoopback.isOn && (fw.needsPINEntry || fw.status == .awaitingPIN) }
+    /// 본체가 둘 이상 보이는데 아직 어느 것에도 연결되지 않았다
+    private var needsHostChoice: Bool { !LocalLoopback.isOn && !fw.isConnected && fw.players.count > 1 }
 
     var body: some View {
         Group {
-            if needs {
+            if needsHostChoice {
+                Button { showHostPicker = true } label: {
+                    Label("본체 \(fw.players.count)대 발견 — 눌러서 선택", systemImage: "externaldrive.connected.to.line.below")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(Capsule().fill(Color.orange.opacity(0.9)))
+                        .foregroundStyle(.black)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
+            } else if needs {
                 Button { pin = ""; show = true } label: {
                     Label("\(fw.playerName ?? "본체") PIN 이 필요합니다 — 눌러서 입력", systemImage: "key.fill")
                         .font(.footnote.weight(.semibold))
@@ -1580,6 +1593,14 @@ private struct HostPINPrompt: View {
                 .padding(.top, 6)
             }
         }
+        .confirmationDialog("연결할 본체를 고르세요", isPresented: $showHostPicker, titleVisibility: .visible) {
+            ForEach(fw.players) { p in
+                Button(p.name) { fw.connect(to: p) }
+            }
+            Button("취소", role: .cancel) {}
+        }
+        .onChange(of: needsHostChoice) { _, now in if now { showHostPicker = true } }
+        .onAppear { if needsHostChoice { showHostPicker = true } }
         .onChange(of: needs) { _, now in if now { pin = ""; show = true } }
         .onAppear { if needs { pin = ""; show = true } }
         .alert("본체 PIN", isPresented: $show) {
