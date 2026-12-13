@@ -290,6 +290,17 @@ final class SourceRegistry: ObservableObject {
     private func prewarm(_ source: any FileSource, force: Bool = false) {
         #if targetEnvironment(macCatalyst)
         guard source.kind == .smb else { return }
+        runScan(source, force: force)
+        #endif
+    }
+
+    /// 사용자가 직접 누른 '다시 스캔': 플랫폼과 상관없이 캐시를 지우고 전체를 새로 훑는다.
+    func rescan(_ source: any FileSource) {
+        guard source.kind == .smb, libraryScans[source.id]?.isScanning != true else { return }
+        runScan(source, force: true)
+    }
+
+    private func runScan(_ source: any FileSource, force: Bool) {
         guard let scannable = source as? any PrewarmableFileSource else { return }
         let id = source.id
         libraryScans[id] = LibraryScanProgress(isScanning: true, foldersScanned: 0)
@@ -306,7 +317,6 @@ final class SourceRegistry: ObservableObject {
             }
             await MainActor.run { self?.libraryScans[id]?.isScanning = false }
         }
-        #endif
     }
 
     // MARK: - Local folders

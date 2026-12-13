@@ -68,6 +68,18 @@ struct SettingsView: View {
                                 }
                                 .buttonStyle(.borderless)
                             }
+                            if s.kind == .smb {
+                                if let scan = registry.libraryScans[s.id], scan.isScanning {
+                                    ProgressView().controlSize(.small)
+                                    Text("\(scan.foldersScanned)폴더").font(.caption).foregroundStyle(.secondary)
+                                } else {
+                                    Button { registry.rescan(s) } label: {
+                                        Image(systemName: "arrow.clockwise").foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("다시 스캔")
+                                }
+                            }
                             if let smb = (s as? SMBFileSource)?.config {
                                 Button { editingSMB = smb } label: {
                                     Image(systemName: "square.and.pencil").foregroundStyle(.secondary)
