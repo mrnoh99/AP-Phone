@@ -754,6 +754,7 @@ final class FWPlayerClient: ObservableObject {
         send(.refreshArtwork(tracks: [track]))
     }
 
+    @MainActor
     private func flushThumbnails() {
         let batch = Array(thumbPending.prefix(30))
         thumbPending.removeFirst(min(30, thumbPending.count))
@@ -762,6 +763,7 @@ final class FWPlayerClient: ObservableObject {
     }
 
     /// 이 기기가 직접 읽을 수 있는 서버의 표지는 직접 읽고, 못 읽은 것과 나머지는 본체에 요청한다.
+    @MainActor
     private func requestThumbnailBatch(_ batch: [FWRemoteQueueTrack]) {
         guard !LocalLoopback.isOn, let direct = RemoteKitHooks.directBrowser else {
             send(.requestThumbnails(tracks: batch)); return
@@ -792,6 +794,7 @@ final class FWPlayerClient: ObservableObject {
 
     /// 폴더 목록을 가져온다. 이 기기가 같은 서버를 직접 읽을 수 있으면 본체를 거치지 않고
     /// (저장해 둔 목록을 먼저 보여 준 뒤 서버에서 새로 읽어 갱신), 안 되면 본체에 물어본다.
+    @MainActor
     func browse(sourceID: String, path: String) {
         let key = Self.key(sourceID, path)
         if !LocalLoopback.isOn, let direct = RemoteKitHooks.directBrowser, direct.canBrowse(sourceID: sourceID) {
