@@ -29,6 +29,7 @@ struct APPhoneApp: App {
         guard role.runsEngine else {
             RemoteKitHooks.manageTitle = "설정 · 역할 · 연결"
             RemoteKitHooks.manageSources = { AnyView(RemoteRoleSettings()) }
+            RemoteLite.start()      // 같은 NAS 서버가 이 기기에도 있으면 목록·표지를 본체 없이 직접 읽는다
             return nil
         }
         let registry = SourceRegistry()

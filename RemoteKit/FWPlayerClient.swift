@@ -757,8 +757,26 @@ final class FWPlayerClient: ObservableObject {
     private func flushThumbnails() {
         let batch = Array(thumbPending.prefix(30))
         thumbPending.removeFirst(min(30, thumbPending.count))
-        if !batch.isEmpty { send(.requestThumbnails(tracks: batch)) }
+        if !batch.isEmpty { requestThumbnailBatch(batch) }
         if !thumbPending.isEmpty { flushThumbnailsLater() }
+    }
+
+    /// 이 기기가 직접 읽을 수 있는 서버의 표지는 직접 읽고, 못 읽은 것과 나머지는 본체에 요청한다.
+    private func requestThumbnailBatch(_ batch: [FWRemoteQueueTrack]) {
+        guard !LocalLoopback.isOn, let direct = RemoteKitHooks.directBrowser else {
+            send(.requestThumbnails(tracks: batch)); return
+        }
+        let mine = batch.filter { direct.canBrowse(sourceID: $0.sourceID) }
+        let rest = batch.filter { !direct.canBrowse(sourceID: $0.sourceID) }
+        if !rest.isEmpty { send(.requestThumbnails(tracks: rest)) }
+        guard !mine.isEmpty else { return }
+        Task { [weak self] in
+            let got = await direct.thumbnails(for: mine.map { DirectTrackRef(sourceID: $0.sourceID, path: $0.path, title: $0.title) })
+            guard let self else { return }
+            for (id, data) in got { self.thumbByTrack[id] = data }
+            let missing = mine.filter { got[Self.thumbID($0)] == nil }
+            if !missing.isEmpty { self.send(.requestThumbnails(tracks: missing)) }
+        }
     }
 
     private func flushThumbnailsLater() {
@@ -770,9 +788,46 @@ final class FWPlayerClient: ObservableObject {
 
     static func thumbID(_ t: FWRemoteQueueTrack) -> String { t.sourceID + "::" + t.path }
 
+    private var directTasks: [String: Task<Void, Never>] = [:]
+
+    /// 폴더 목록을 가져온다. 이 기기가 같은 서버를 직접 읽을 수 있으면 본체를 거치지 않고
+    /// (저장해 둔 목록을 먼저 보여 준 뒤 서버에서 새로 읽어 갱신), 안 되면 본체에 물어본다.
     func browse(sourceID: String, path: String) {
+        let key = Self.key(sourceID, path)
+        if !LocalLoopback.isOn, let direct = RemoteKitHooks.directBrowser, direct.canBrowse(sourceID: sourceID) {
+            directTasks[key]?.cancel()
+            directTasks[key] = Task { [weak self] in
+                var shownCached = false
+                if let cached = await direct.cachedEntries(sourceID: sourceID, path: path), !cached.isEmpty {
+                    self?.showDirect(cached, sourceID: sourceID, path: path)
+                    shownCached = true
+                }
+                guard !Task.isCancelled else { return }
+                if let fresh = await direct.freshEntries(sourceID: sourceID, path: path) {
+                    self?.showDirect(fresh, sourceID: sourceID, path: path)
+                } else if !shownCached {
+                    self?.askHostToBrowse(sourceID: sourceID, path: path)   // 직접 읽지 못함 → 본체 경유
+                }
+                self?.directTasks[key] = nil
+            }
+            return
+        }
+        listings.removeValue(forKey: key)
+        send(.browse(sourceID: sourceID, path: path))
+    }
+
+    private func askHostToBrowse(sourceID: String, path: String) {
         listings.removeValue(forKey: Self.key(sourceID, path))
         send(.browse(sourceID: sourceID, path: path))
+    }
+
+    private func showDirect(_ entries: [DirectEntry], sourceID: String, path: String) {
+        let items = entries.map {
+            FWRemoteFileItem(path: $0.path, name: $0.name, kind: $0.isDirectory ? .directory : .audio, size: $0.size)
+        }
+        let listing = FWRemoteListing(sourceID: sourceID, path: path, items: items, error: nil)
+        let key = Self.key(sourceID, path)
+        if listings[key] != listing { listings[key] = listing }
     }
 
     func setQueue(_ tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil) {

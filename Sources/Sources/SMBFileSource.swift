@@ -63,6 +63,11 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         await listingCache.search(terms: terms, limit: limit)
     }
 
+    /// 저장해 둔 목록만(서버에 접속하지 않음). 없으면 nil
+    func cachedItems(path: String) async -> [FileItem]? {
+        await listingCache.listing(path: path)
+    }
+
     func list(path: String) async throws -> [FileItem] {
         #if canImport(SMBClient)
         // The on-disk cache makes browsing instant after the one-time pre-scan

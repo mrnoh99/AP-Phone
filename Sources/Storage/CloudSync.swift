@@ -22,7 +22,8 @@ final class CloudSync: ObservableObject {
     private let maxBytes = 900_000
     private let store = NSUbiquitousKeyValueStore.default
     private let registry: SourceRegistry
-    private let playlists: PlaylistManager
+    /// nil 이면 서버 정보만 맞춘다(플레이리스트를 만지지 않음 — 엔진 없는 리모트용)
+    private let playlists: PlaylistManager?
     private var syncing = false
     private var cancellables: Set<AnyCancellable> = []
     private var pendingWork: DispatchWorkItem?
@@ -33,7 +34,7 @@ final class CloudSync: ObservableObject {
     /// iCloud 에 로그인돼 있고 앱에 iCloud 권한이 있는가
     var isAvailable: Bool { FileManager.default.ubiquityIdentityToken != nil }
 
-    nonisolated init(registry: SourceRegistry, playlists: PlaylistManager) {
+    nonisolated init(registry: SourceRegistry, playlists: PlaylistManager? = nil) {
         self.registry = registry
         self.playlists = playlists
     }
@@ -43,7 +44,7 @@ final class CloudSync: ObservableObject {
             .sink { [weak self] _ in self?.sync(reason: "iCloud 변경") }
             .store(in: &cancellables)
         // 내 변경은 잠깐 모았다가 올린다
-        playlists.$playlists.dropFirst().sink { [weak self] _ in self?.scheduleSync() }.store(in: &cancellables)
+        playlists?.$playlists.dropFirst().sink { [weak self] _ in self?.scheduleSync() }.store(in: &cancellables)
         registry.$sources.dropFirst().sink { [weak self] _ in self?.scheduleSync() }.store(in: &cancellables)
         store.synchronize()
         sync(reason: "시작")
@@ -67,23 +68,25 @@ final class CloudSync: ObservableObject {
         var doc = (store.data(forKey: docKey).flatMap { try? JSONDecoder().decode(Doc.self, from: $0) }) ?? Doc()
         var state = (UserDefaults.standard.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(State.self, from: $0) }) ?? State()
 
-        let localPlaylists = Dictionary(playlists.playlists
+        let localPlaylists = Dictionary((playlists?.playlists ?? [])
             .filter { $0.id != PlaylistManager.playedID }.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
         let localSMB = Dictionary(registry.smbConfigs.map { ($0.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
 
         var cloudChanged = false
         var applied = 0
-        cloudChanged = CloudMerge.merge(local: localPlaylists, cloud: &doc.playlists, known: &state.playlists,
-                             firstSightUnion: { id, l, c in
-                                 // 기본 즐겨찾기는 처음 만났을 때 양쪽 곡을 합친다
-                                 guard id == PlaylistManager.favoritesID.uuidString, var merged = c else { return nil }
-                                 for e in l.entries where !merged.entries.contains(where: { $0.id == e.id }) { merged.entries.append(e) }
-                                 return merged
-                             },
-                             apply: { id, value in
-                                 guard let uuid = UUID(uuidString: id) else { return }
-                                 self.playlists.applyCloud(id: uuid, playlist: value); applied += 1
-                             }) || cloudChanged
+        if let playlists {
+            cloudChanged = CloudMerge.merge(local: localPlaylists, cloud: &doc.playlists, known: &state.playlists,
+                                 firstSightUnion: { id, l, c in
+                                     // 기본 즐겨찾기는 처음 만났을 때 양쪽 곡을 합친다
+                                     guard id == PlaylistManager.favoritesID.uuidString, var merged = c else { return nil }
+                                     for e in l.entries where !merged.entries.contains(where: { $0.id == e.id }) { merged.entries.append(e) }
+                                     return merged
+                                 },
+                                 apply: { id, value in
+                                     guard let uuid = UUID(uuidString: id) else { return }
+                                     playlists.applyCloud(id: uuid, playlist: value); applied += 1
+                                 }) || cloudChanged
+        }
         cloudChanged = CloudMerge.merge(local: localSMB, cloud: &doc.smb, known: &state.smb,
                              firstSightUnion: { _, _, _ in nil },
                              apply: { id, value in

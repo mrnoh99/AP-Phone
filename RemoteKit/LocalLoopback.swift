@@ -24,5 +24,7 @@ public enum RemoteKitHooks {
     /// 파일 탭 설정 버튼의 문구(리모트에서는 "역할 · 연결 설정")
     /// 본체: 지금 연결된 리모트들의 이름(안테나 메뉴에 표시). 단독이면 비어 있다.
     public static var connectedRemotes: (() -> [String])?
+    /// 리모트: 본체를 거치지 않고 이 기기가 NAS 폴더 목록·표지를 직접 읽게 하는 연결(앱이 설정, 없으면 늘 본체에 물어본다)
+    public static var directBrowser: DirectBrowsing?
     public static var manageTitle = "설정 · 음악 소스 관리 (외장하드·SMB)"
 }
