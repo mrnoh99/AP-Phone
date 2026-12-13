@@ -136,6 +136,7 @@
 		AEBF5EFB83D5B50239E99626 /* APPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */; };
 		AECC8127BF8144F133EB98DA /* Playlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6073CB3D0E435173D04A8D8B /* Playlist.swift */; };
 		AFA09E1E02F985A080B85826 /* AlbumLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC639C192DCCF1E691927E /* AlbumLogic.swift */; };
+		B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */; };
 		B2F32B7E79765A807666A401 /* AppleMusicHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EB02A0497F186AA68E64951 /* AppleMusicHost.swift */; };
 		B33041D79F2E24F47D85E301 /* AppModel+Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8249726B18C57C7817D0348 /* AppModel+Remote.swift */; };
 		B3DC824F52587A04C4ADC374 /* SACD30nKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8CC1E72DCBA1C4531904007E /* SACD30nKit */; };
@@ -375,6 +376,7 @@
 		CDC267E833E36B8E27AFE01F /* AddToPlaylistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToPlaylistView.swift; sourceTree = "<group>"; };
 		CF73FB31F6491AC09D98E9D3 /* QueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueLogic.swift; sourceTree = "<group>"; };
 		D07032B5143FFD5C872214E2 /* FWMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWMapping.swift; sourceTree = "<group>"; };
+		D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListingBundleTests.swift; sourceTree = "<group>"; };
 		D28CA10B6A772A09F31D1A04 /* SMBServerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBServerStore.swift; sourceTree = "<group>"; };
 		D2ADFE0AD8F91DF470EDD94D /* SACDLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SACDLibrary.swift; sourceTree = "<group>"; };
 		D337F18E925A5EB3809FD0D3 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
@@ -594,6 +596,7 @@
 				E376973BE545459FB197C5D9 /* ArtworkLogicTests.swift */,
 				E0E16A3E5726807A740509AD /* CloudMergeTests.swift */,
 				349D9752803A0F607DB132BE /* FileLocationTests.swift */,
+				D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */,
 				64DA523989E14B7E4FFFE020 /* LoopbackGuardTests.swift */,
 				6588C9E74E75EF1E4BC7728F /* MediaServerTests.swift */,
 				0D06E7AE0BD5246F59A046EE /* PlayedHistoryTests.swift */,
@@ -926,6 +929,7 @@
 				010009DBAC3CA1B919C99947 /* ArtworkLogicTests.swift in Sources */,
 				5852D788377987F96EB80CFC /* CloudMergeTests.swift in Sources */,
 				A91A0EDEA9B8C328165C9F42 /* FileLocationTests.swift in Sources */,
+				B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */,
 				05B65AEB0FFFB6B35A4638DE /* LoopbackGuardTests.swift in Sources */,
 				543346E6E942796314F4DD04 /* MediaServerTests.swift in Sources */,
 				1B0B164663349F3441732D8C /* PlayedHistoryTests.swift in Sources */,
