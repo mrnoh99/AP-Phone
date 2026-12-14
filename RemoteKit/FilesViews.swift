@@ -91,7 +91,8 @@ private struct FilesRootScreen: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(fw.isConnected ? "AllPlayer 연결됨" : "AllPlayer")
                             .font(.callout.weight(.semibold))
-                        Text(fw.status.text + (fw.playerName.map { fw.isConnected ? " — \($0)" : "" } ?? ""))
+                        Text(fw.status.text + (fw.playerName.map { (fw.isConnected || fw.status == .awaitingPIN) ? " — \($0)" : "" } ?? "")
+                             + (fw.status == .awaitingPIN ? (fw.authError.map { "\n\($0) (저장된 PIN 이 거절돼 지웠습니다)" } ?? "\n이 본체의 PIN 이 저장돼 있지 않습니다") : ""))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     Spacer(minLength: 0)
