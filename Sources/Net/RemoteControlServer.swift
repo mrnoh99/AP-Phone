@@ -606,7 +606,10 @@ final class RemoteControlServer: ObservableObject {
                     link.send(.predownloadProgress(RemotePredownloadProgress(total: n, done: 0, failed: 0, current: nil, running: false, pending: n)))
                 }
             }
-            Task { [weak self] in link.send(.cachedTracks(await self?.cachedPayloadResolvingMeta() ?? Self.cachedTracksPayload())) }
+            Task { [weak self] in
+                guard let self else { return }
+                link.send(.cachedTracks(await self.cachedPayloadResolvingMeta()))
+            }
         case .cancelPredownload:
             if predownloadTask != nil {
                 predownloadUserCancelled = true
@@ -1344,8 +1347,12 @@ final class RemoteControlServer: ObservableObject {
         var known: [String: Int64] = [:]
         if let tracks {
             wanted = tracks.map { ($0.sourceID, $0.path) }
-        } else if let sourceID, let path, let smb = registry.source(for: sourceID) as? SMBFileSource,
-                  let found = try? await smb.audioItems(in: path, recursive: true) {
+        } else if let sourceID, let path, let smb = registry.source(for: sourceID) as? SMBFileSource {
+            // 저장된 목록이 없으면 서버 전체를 훑어야 해서 한참 걸린다 — 계산하지 않고 바로 알린다
+            guard await smb.hasCachedListings(), let found = try? await smb.audioItems(in: path, recursive: true) else {
+                return RemotePredownloadEstimate(key: key, count: 0, bytes: 0, unknownCount: 0, alreadyCount: 0,
+                                                 freeBytes: TrackCache.freeBytes(), unavailable: true)
+            }
             for item in found where item.kind == .audio {
                 wanted.append((sourceID, item.path))
                 if let s = item.size { known[sourceID + "\n" + item.path] = s }

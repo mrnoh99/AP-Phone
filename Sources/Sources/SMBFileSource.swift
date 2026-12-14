@@ -66,6 +66,8 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     /// 저장된 폴더 목록 전체와 폴더 수(리모트에 보내거나, 받은 목록을 합칠 때 쓴다)
     func allCachedListings() async -> [String: [FileItem]] { await listingCache.allEntries() }
     func cachedFolderCount() async -> Int { await listingCache.folderCount }
+    /// 저장된 폴더 목록이 있는가(없으면 폴더 전체를 서버에서 훑어야 해서 오래 걸린다)
+    func hasCachedListings() async -> Bool { !(await listingCache.isEmpty) }
     func mergeCachedListings(_ incoming: [String: [FileItem]], persist: Bool) async {
         await listingCache.merge(incoming, persist: persist)
         if persist { await listingCache.computePlayabilityIndex() }

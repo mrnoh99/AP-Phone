@@ -213,6 +213,8 @@ struct RemotePredownloadEstimate: Codable, Hashable {
     var alreadyCount: Int
     /// 본체의 남은 저장 공간
     var freeBytes: Int64?
+    /// 폴더의 곡 목록을 아직 읽어 두지 않아 계산하지 못했다(받는 것은 가능). 없으면 nil
+    var unavailable: Bool? = nil
 }
 
 /// 미리 받기 진행 상황(프로토콜 19 이상). 곡 단위로 갱신한다.

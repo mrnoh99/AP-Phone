@@ -1423,6 +1423,10 @@ struct PredownloadConfirm: ViewModifier {
     @ObservedObject var fw: FWPlayerClient
     @Binding var request: PredownloadRequest?
     @State private var key = ""
+    /// 확인 중인 요청(예상 용량이 올 때까지 기다린 뒤 확인창을 띄운다)
+    @State private var active: PredownloadRequest?
+    @State private var ready = false
+    @State private var timedOut = false
 
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
 
@@ -1431,14 +1435,17 @@ struct PredownloadConfirm: ViewModifier {
     }
     /// 남은 공간의 80% 를 넘으면 받을 수 없다
     private var tooBig: Bool {
-        guard let e = estimate, let free = e.freeBytes else { return false }
+        guard let e = estimate, e.unavailable != true, let free = e.freeBytes else { return false }
         return e.bytes > Int64(Double(free) * 0.8)
     }
+    private var supportsEstimate: Bool { (fw.state?.protocolVersion ?? 0) >= 20 }
     private var message: String {
-        guard (fw.state?.protocolVersion ?? 0) >= 20 else {
+        guard supportsEstimate else {
             return "본체 저장 공간을 쓰고 시간이 걸릴 수 있습니다. 와이파이가 좋은 곳에서 하세요. (본체를 새 버전으로 갱신하면 예상 용량이 보입니다)"
         }
-        guard let e = estimate else { return "예상 용량을 계산하는 중…" }
+        guard let e = estimate, e.unavailable != true else {
+            return "예상 용량을 계산하지 못했습니다(서버 목록을 아직 읽지 않은 폴더일 수 있습니다). 그래도 받을 수 있습니다. 와이파이가 좋은 곳에서 하세요."
+        }
         var t = e.count == 0 ? "새로 받을 곡이 없습니다" : "새로 받을 곡 \(e.count)개 · 약 \(size(e.bytes))"
         if e.unknownCount > 0 { t += " (크기를 모르는 \(e.unknownCount)곡 제외)" }
         if e.alreadyCount > 0 { t += "\n이미 받아 둔 곡 \(e.alreadyCount)개는 건너뜁니다" }
@@ -1451,25 +1458,56 @@ struct PredownloadConfirm: ViewModifier {
         content
             .onChange(of: request) { r in
                 guard let r else { return }
+                request = nil
+                active = r
+                ready = false
+                timedOut = false
                 key = UUID().uuidString
+                guard supportsEstimate else { ready = true; return }
                 switch r {
                 case .folder(let sid, let p, _): fw.requestPredownloadEstimate(key: key, sourceID: sid, path: p, tracks: nil)
                 case .tracks(let t, _): fw.requestPredownloadEstimate(key: key, sourceID: nil, path: nil, tracks: t)
                 }
+                // 확인창은 한 번 뜨면 내용이 갱신되지 않을 수 있어, 예상 용량이 올 때까지(최대 20초) 기다렸다가 띄운다
+                let mine = key
+                Task {
+                    for _ in 0..<40 {
+                        if key != mine { return }
+                        if estimate != nil { break }
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                    }
+                    guard key == mine else { return }
+                    timedOut = estimate == nil
+                    ready = true
+                }
             }
-            .confirmationDialog("'\(request?.title ?? "")' 을(를) 본체에 미리 받아 둘까요?",
-                                isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
+            .overlay {
+                if active != nil && !ready {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("예상 용량 계산 중…").font(.footnote)
+                        Button("취소", role: .cancel) { active = nil; key = "" }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(20)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .confirmationDialog("'\(active?.title ?? "")' 을(를) 본체에 미리 받아 둘까요?",
+                                isPresented: Binding(get: { ready && active != nil },
+                                                     set: { if !$0 { ready = false; active = nil } }),
                                 titleVisibility: .visible) {
                 Button("미리 받아 두기") {
-                    switch request {
+                    switch active {
                     case .folder(let sid, let p, _): fw.predownload(sourceID: sid, path: p)
                     case .tracks(let t, _): fw.predownload(tracks: t)
                     case nil: break
                     }
-                    request = nil
+                    ready = false
+                    active = nil
                 }
-                .disabled(tooBig || ((fw.state?.protocolVersion ?? 0) >= 20 && estimate == nil))
-                Button("취소", role: .cancel) { request = nil }
+                .disabled(tooBig)
+                Button("취소", role: .cancel) { ready = false; active = nil }
             } message: {
                 Text(message)
             }
