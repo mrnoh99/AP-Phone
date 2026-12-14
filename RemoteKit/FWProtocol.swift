@@ -205,6 +205,20 @@ struct FWRemoteCachedTracks: Codable, Hashable {
     var limitBytes: Int64
 }
 
+/// 미리 받기 전에 보여 주는 예상 용량(프로토콜 20 이상). `key` 는 요청한 쪽이 보낸 값 그대로.
+struct FWRemotePredownloadEstimate: Codable, Hashable {
+    var key: String
+    /// 새로 받아야 하는 곡 수와 용량(이미 받아 둔 곡은 뺀다)
+    var count: Int
+    var bytes: Int64
+    /// 크기를 알 수 없어 용량에 넣지 못한 곡 수
+    var unknownCount: Int
+    /// 이미 받아 둔 곡 수
+    var alreadyCount: Int
+    /// 본체의 남은 저장 공간
+    var freeBytes: Int64?
+}
+
 /// 미리 받기 진행 상황(프로토콜 19 이상). 곡 단위로 갱신한다.
 struct FWRemotePredownloadProgress: Codable, Hashable {
     var total: Int
@@ -219,6 +233,8 @@ struct FWRemotePredownloadProgress: Codable, Hashable {
     var bytesPerSecond: Double? = nil
     /// 받기를 잠시 멈춘 이유(셀룰러·충전 아님·재생 중). 멈추지 않았으면 nil
     var pausedReason: String? = nil
+    /// 멈추지는 않지만 속도를 낮춰 받는 이유(재생 중). 없으면 nil
+    var slowReason: String? = nil
     /// 중단돼 남아 있는 곡 수(`running` 이 false 일 때만). 있으면 `resumePredownload` 로 이어받을 수 있다.
     var pending: Int? = nil
 }
@@ -316,6 +332,8 @@ enum FWRemoteCommand: Codable, Hashable {
     case cancelPredownload
     /// 앱이 꺼지거나 실패해서 남은 미리 받기를 이어서 한다(프로토콜 20 이상).
     case resumePredownload
+    /// 미리 받기 전에 예상 용량을 `predownloadEstimate` 로 알려 달라고 한다. 폴더(`sourceID`+`path`) 또는 곡 목록 중 하나를 준다.
+    case estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?)
     /// 플레이리스트의 곡을 늘 받아 두도록 켜고 끈다(프로토콜 20 이상). 곡이 바뀌면 본체가 알아서 받는다.
     case setKeepPlaylist(playlistID: String, on: Bool)
     /// 받아 둔 곡을 id 로 지운다. 지운 뒤의 목록을 `cachedTracks` 로 다시 보낸다.
@@ -483,6 +501,8 @@ enum FWRemoteMessage: Codable {
     case cachedTracks(FWRemoteCachedTracks)
     /// 미리 받기 진행 상황(프로토콜 19 이상).
     case predownloadProgress(FWRemotePredownloadProgress)
+    /// 미리 받기 예상 용량(`estimatePredownload` 의 응답).
+    case predownloadEstimate(FWRemotePredownloadEstimate)
     case artwork(FWRemoteArtwork)
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)

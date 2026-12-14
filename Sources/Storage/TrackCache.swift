@@ -10,6 +10,8 @@ final class TrackCache: @unchecked Sendable {
     static let defaultLimitMB = 2048
     private static let pinName = ".pinned"
     private static let metaName = "meta.json"
+    /// '늘 받아 두기' 플레이리스트가 고정한 곡의 표시(직접 고정한 곡과 구분해, 목록에서 빠지면 고정을 푼다)
+    private static let autoName = ".auto"
     private static let keepNewest = 4
 
     private let root: URL
@@ -101,6 +103,28 @@ final class TrackCache: @unchecked Sendable {
         return name.isEmpty ? "track" : name
     }
 
+    /// 곡의 보관 폴더 이름(받아 둔 곡 목록의 id 와 같다)
+    func entryID(sourceID: String, path: String) -> String {
+        folder(sourceID: sourceID, path: path).lastPathComponent
+    }
+
+    /// '늘 받아 두기' 로 고정했던 곡 가운데 `keeping`(보관 폴더 이름)에 없는 곡의 고정을 푼다. 푼 곡 수를 돌려준다.
+    @discardableResult
+    func releaseAutoPins(keeping: Set<String>) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        var n = 0
+        for e in entries() where e.pinned && !keeping.contains(e.dir.lastPathComponent) {
+            let auto = e.dir.appendingPathComponent(Self.autoName)
+            guard fm.fileExists(atPath: auto.path) else { continue }
+            try? fm.removeItem(at: e.dir.appendingPathComponent(Self.pinName))
+            try? fm.removeItem(at: auto)
+            n += 1
+        }
+        if n > 0 { trimLocked() }
+        return n
+    }
+
     /// 이미 고정해 둔 곡인가(파일 시각을 건드리지 않음)
     func isPinned(sourceID: String, path: String) -> Bool {
         FileManager.default.fileExists(atPath: folder(sourceID: sourceID, path: path).appendingPathComponent(Self.pinName).path)
@@ -118,7 +142,7 @@ final class TrackCache: @unchecked Sendable {
 
     /// 다 받은 임시 파일을 캐시로 옮기고 새 위치를 돌려 준다(실패하거나 캐시를 안 쓰면 원래 파일 그대로).
     @discardableResult
-    func adopt(_ file: URL, sourceID: String, path: String, pin: Bool) -> URL {
+    func adopt(_ file: URL, sourceID: String, path: String, pin: Bool, auto: Bool = false) -> URL {
         guard limitBytes > 0 || pin else { return file }
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
@@ -131,7 +155,10 @@ final class TrackCache: @unchecked Sendable {
         } catch {
             return file
         }
-        if pin { fm.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data()) }
+        if pin {
+            fm.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data())
+            if auto { fm.createFile(atPath: dir.appendingPathComponent(Self.autoName).path, contents: Data()) }
+        }
         writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
         TemporaryDownloads.remove(file)          // 비어 버린 임시 폴더 정리
         trimLocked()
@@ -139,10 +166,20 @@ final class TrackCache: @unchecked Sendable {
     }
 
     /// 이 캐시 안의 곡을 고정한다(한도로 지워지지 않게)
-    func pin(_ url: URL, sourceID: String, path: String) {
+    func pin(_ url: URL, sourceID: String, path: String, auto: Bool = false) {
         let dir = url.deletingLastPathComponent()
         guard dir.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { return }
-        FileManager.default.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data())
+        let fm = FileManager.default
+        let alreadyPinned = fm.fileExists(atPath: dir.appendingPathComponent(Self.pinName).path)
+        if auto {
+            if !alreadyPinned {
+                fm.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data())
+                fm.createFile(atPath: dir.appendingPathComponent(Self.autoName).path, contents: Data())
+            }
+        } else {
+            fm.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data())
+            try? fm.removeItem(at: dir.appendingPathComponent(Self.autoName))     // 직접 고정하면 자동 정리 대상에서 뺀다
+        }
         writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
     }
 
@@ -172,7 +209,7 @@ final class TrackCache: @unchecked Sendable {
         let fm = FileManager.default
         return entries().compactMap { e in
             let files = ((try? fm.contentsOfDirectory(at: e.dir, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.lastPathComponent != Self.pinName && $0.lastPathComponent != Self.metaName }
+                .filter { $0.lastPathComponent != Self.pinName && $0.lastPathComponent != Self.metaName && $0.lastPathComponent != Self.autoName }
             guard let file = files.first else { return nil }
             let meta = (try? Data(contentsOf: e.dir.appendingPathComponent(Self.metaName)))
                 .flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
@@ -200,7 +237,7 @@ final class TrackCache: @unchecked Sendable {
             var pinned = false
             for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
                 if f.lastPathComponent == Self.pinName { pinned = true; continue }
-                if f.lastPathComponent == Self.metaName { continue }
+                if f.lastPathComponent == Self.metaName || f.lastPathComponent == Self.autoName { continue }
                 size += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
             }
             let date = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast

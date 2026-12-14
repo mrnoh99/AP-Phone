@@ -230,12 +230,18 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     }
 
     /// '미리 받아 두기': 받아서 캐시에 고정한다(이미 받아 둔 곡이면 고정만).
-    func pinTrack(path: String, gate: (@Sendable () async throws -> Void)? = nil,
+    func pinTrack(path: String, auto: Bool = false, gate: (@Sendable () async throws -> Void)? = nil,
                   progress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
-        _ = try await fetch(path: path, pin: true, gate: gate, progress: progress)
+        _ = try await fetch(path: path, pin: true, auto: auto, gate: gate, progress: progress)
     }
 
-    private func fetch(path: String, pin: Bool, gate: (@Sendable () async throws -> Void)? = nil,
+    /// 저장된 폴더 목록에서 아는 곡 크기(없으면 nil). 예상 용량 계산용.
+    func knownSize(path: String) async -> Int64? {
+        let parent = (path as NSString).deletingLastPathComponent
+        return await listingCache.listing(path: parent)?.first { $0.path == path }?.size
+    }
+
+    private func fetch(path: String, pin: Bool, auto: Bool = false, gate: (@Sendable () async throws -> Void)? = nil,
                        progress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws -> URL {
         #if canImport(SMBClient)
         if let virtual = SACDVirtualPath.split(path) {
@@ -243,7 +249,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         }
         // 한 번 받아 둔 곡은 다시 받지 않는다(느린 와이파이·오프라인에서도 바로 재생)
         if let hit = TrackCache.shared.lookup(sourceID: id, path: path) {
-            if pin { TrackCache.shared.pin(hit, sourceID: id, path: path) }
+            if pin { TrackCache.shared.pin(hit, sourceID: id, path: path, auto: auto) }
             return hit
         }
         // 받는 대로 디스크에 쓴다(전체를 메모리에 모으지 않음). 도중에 끊기면 받은 데까지는 두고 이어받는다.
@@ -258,7 +264,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
                 if smbErrorIsObjectNotFound(error) { try? FileManager.default.removeItem(at: part) }
                 throw error
             }
-            return TrackCache.shared.adopt(part, sourceID: id, path: path, pin: pin)
+            return TrackCache.shared.adopt(part, sourceID: id, path: path, pin: pin, auto: auto)
         }
         let dest = try TemporaryDownloads.newFileURL(named: (path as NSString).lastPathComponent)
         do {
@@ -267,7 +273,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
             TemporaryDownloads.remove(dest)
             throw error
         }
-        return TrackCache.shared.adopt(dest, sourceID: id, path: path, pin: pin)
+        return TrackCache.shared.adopt(dest, sourceID: id, path: path, pin: pin, auto: auto)
         #else
         throw FileSourceError.smbUnavailable
         #endif
@@ -673,9 +679,10 @@ private actor SMBConnection {
                 throw FileSourceError.smbFailure("임시 파일을 만들지 못했습니다.")
             }
         }
-        let handle = try FileHandle(forWritingTo: dest)
+        let handle = try FileHandle(forUpdating: dest)
         defer { try? handle.close() }
         try handle.seek(toOffset: offset)
+        var headVerified = offset == 0
         var total: UInt64?
         var retries = 0
         while true {
@@ -695,6 +702,21 @@ private actor SMBConnection {
                 progress?(Int64(offset), Int64(size))
                 let r = client.fileReader(path: path)
                 closeReader = { _ = try? await r.close() }
+                // 이어받기: 서버의 파일이 그 사이 바뀌지 않았는지 앞부분을 비교한다(다르면 처음부터)
+                if !headVerified, offset > 0 {
+                    let n = UInt32(min(65_536, offset))
+                    let remote = try await withTimeout(chunkTimeout) { try await r.read(offset: 0, length: n) }
+                    try handle.seek(toOffset: 0)
+                    let local = try handle.read(upToCount: Int(n)) ?? Data()
+                    if remote != local {
+                        DiagnosticsLog.log("smb", "resume of \(path) discarded: file changed on the server")
+                        try handle.truncate(atOffset: 0)
+                        offset = 0
+                    }
+                    try handle.seek(toOffset: offset)
+                    headVerified = true
+                    progress?(Int64(offset), Int64(size))
+                }
                 while offset < size {
                     try Task.checkCancellation()
                     try await gate?()

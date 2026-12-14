@@ -57,4 +57,24 @@ final class TrackCacheTests: XCTestCase {
         cache.clear(includePinned: true)
         XCTAssertNil(cache.lookup(sourceID: "smb:X", path: "p.flac"))
     }
+
+    func testAutoPinReleasedWhenNoLongerWanted() throws {
+        let f1 = try tempFile("k1.flac", bytes: 100)
+        let f2 = try tempFile("k2.flac", bytes: 100)
+        cache.adopt(f1, sourceID: "smb:X", path: "k1.flac", pin: true, auto: true)
+        cache.adopt(f2, sourceID: "smb:X", path: "k2.flac", pin: true)            // 직접 고정
+        let keep = cache.entryID(sourceID: "smb:X", path: "k1.flac")
+        XCTAssertEqual(cache.releaseAutoPins(keeping: [keep]), 0, "목록에 남은 곡은 그대로")
+        XCTAssertEqual(cache.releaseAutoPins(keeping: []), 1, "자동 고정만 풀린다")
+        XCTAssertFalse(cache.isPinned(sourceID: "smb:X", path: "k1.flac"))
+        XCTAssertTrue(cache.isPinned(sourceID: "smb:X", path: "k2.flac"), "직접 고정한 곡은 유지")
+    }
+
+    func testPartialClaimIsExclusive() {
+        let a = cache.claimPartial(sourceID: "smb:X", path: "p.flac")
+        XCTAssertNotNil(a)
+        XCTAssertNil(cache.claimPartial(sourceID: "smb:X", path: "p.flac"), "같은 곡을 동시에 받지 않는다")
+        cache.releasePartial(a!)
+        XCTAssertNotNil(cache.claimPartial(sourceID: "smb:X", path: "p.flac"))
+    }
 }

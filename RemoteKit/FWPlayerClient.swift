@@ -523,6 +523,7 @@ final class FWPlayerClient: ObservableObject {
         listingBundleAsked = []
         cachedTracks = nil
         predownload = nil
+        predownloadEstimate = nil
     }
 
     // MARK: - PIN
@@ -637,6 +638,9 @@ final class FWPlayerClient: ObservableObject {
             let doneChanged = p.running && p.done != predownload?.done
             predownload = (p.running || (p.pending ?? 0) > 0) ? p : nil
             if finished || doneChanged { requestCachedTracks() }
+        case .predownloadEstimate(let e):
+            guard status == .connected else { return }
+            predownloadEstimate = e
         case .cachedTracks(let c):
             guard status == .connected else { return }
             cachedTracks = c
@@ -825,6 +829,16 @@ final class FWPlayerClient: ObservableObject {
 
     /// 본체가 미리 받는 중이면 그 진행 상황. 아니면 nil
     @Published private(set) var predownload: FWRemotePredownloadProgress?
+
+    /// 미리 받기 전에 본체가 계산해 보낸 예상 용량(요청한 `key` 와 같은 것만 유효)
+    @Published private(set) var predownloadEstimate: FWRemotePredownloadEstimate?
+
+    /// 예상 용량을 요청한다. 폴더면 sourceID+path, 곡 목록이면 tracks. 프로토콜 20 미만 본체는 답하지 않는다.
+    func requestPredownloadEstimate(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?) {
+        predownloadEstimate = nil
+        guard isConnected, (state?.protocolVersion ?? 0) >= 20 else { return }
+        send(.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks))
+    }
 
     /// 중단돼 남은 미리 받기를 이어서 한다(프로토콜 20 이상).
     func resumePredownload() {

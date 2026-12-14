@@ -12,8 +12,10 @@ final class PredownloadPolicy {
     static let wifiOnlyKey = "apphone.predownloadWifiOnly"
     /// 충전 중일 때만 받는다(기본 끔)
     static let chargingOnlyKey = "apphone.predownloadChargingOnly"
-    /// 곡을 재생하는 동안에는 잠시 멈춰 재생에 회선을 양보한다(기본 켬)
-    static let yieldKey = "apphone.predownloadYieldToPlayback"
+    /// 곡을 재생하는 동안의 동작: pause(멈춤) / slow(천천히, 기본) / full(그대로)
+    static let playModeKey = "apphone.predownloadPlayMode"
+    /// 천천히 받을 때 4MB 조각마다 쉬는 시간(초). 대략 초당 1MB 이하가 된다.
+    static let slowDelay: UInt64 = 4
 
     private let monitor = NWPathMonitor()
     private var expensive = false
@@ -46,7 +48,14 @@ final class PredownloadPolicy {
             if s == .unplugged { return "충전 중이 아니라 멈춤" }
         }
         #endif
-        if playbackActive, Self.bool(Self.yieldKey, default: true) { return "재생 중이라 잠시 멈춤" }
+        if playbackActive, mode == "pause" { return "재생 중이라 잠시 멈춤" }
         return nil
+    }
+
+    var mode: String { UserDefaults.standard.string(forKey: Self.playModeKey) ?? "slow" }
+
+    /// 재생 중 천천히 받는 모드면 그 이유, 아니면 nil
+    func slowReason(playbackActive: Bool) -> String? {
+        playbackActive && mode == "slow" ? "재생 중이라 천천히 받는 중" : nil
     }
 }

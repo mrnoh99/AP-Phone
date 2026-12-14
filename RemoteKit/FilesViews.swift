@@ -124,7 +124,7 @@ private struct FilesRootScreen: View {
                         ForEach(sources) { s in
                             let down = fw.library?.unreachableSources?.contains(s.id) == true
                             NavigationLink(value: FilesRoute.folder(sourceID: s.id, path: "", title: s.displayName)) {
-                                LibraryRow(title: s.displayName, subtitle: down ? "닿지 않음 — 집·사무실 네트워크에 연결하세요" : nil, leading: .icon(s.symbolName))
+                                LibraryRow(title: s.displayName, subtitle: down ? "닿지 않음 — 집·사무실 네트워크에 연결하세요 (받아 둔 곡은 재생됩니다)" : nil, leading: .icon(s.symbolName))
                                     .opacity(down ? 0.6 : 1)
                             }
                             .contextMenu {
@@ -236,6 +236,7 @@ private struct FilesFolderScreen: View {
     @State private var artFolder: String?
     @State private var showFolderArtPicker = false
     @State private var pickedFolderArt: PhotosPickerItem?
+    @State private var predownloadRequest: PredownloadRequest?
 
     var body: some View {
         Group {
@@ -274,7 +275,7 @@ private struct FilesFolderScreen: View {
                         Label("이 폴더 전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
                     Divider()
-                    Button { fw.predownload(sourceID: sourceID, path: path) } label: {
+                    Button { predownloadRequest = .folder(sourceID: sourceID, path: path, title: name) } label: {
                         Label("이 폴더 미리 받아 두기", systemImage: "arrow.down.circle")
                     }
                     Divider()
@@ -296,6 +297,7 @@ private struct FilesFolderScreen: View {
             }
         }
         // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
+        .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
         .task(id: "\(fw.isConnected)|\(path)") {
             guard fw.isConnected else { return }
             for attempt in 0..<4 {
@@ -361,7 +363,7 @@ private struct FilesFolderScreen: View {
                             LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
                         }
                         .contextMenu {
-                            Button { fw.predownload(sourceID: sourceID, path: item.path) } label: {
+                            Button { predownloadRequest = .folder(sourceID: sourceID, path: item.path, title: item.name) } label: {
                                 Label("미리 받아 두기", systemImage: "arrow.down.circle")
                             }
                             Divider()
@@ -661,7 +663,9 @@ private struct FilesPlaylistScreen: View {
     @State private var renameText = ""
     @State private var confirmDelete = false
     @State private var confirmClear = false
-    @State private var confirmPredownload = false
+    @State private var predownloadRequest: PredownloadRequest?
+    /// 본체에 받아 둔 곡(서버 + 경로) — 서버가 닿지 않을 때 재생 가능 여부 판단용
+    @State private var cachedKeys: Set<String> = []
     @State private var selecting = false
     @State private var selected: Set<String> = []
 
@@ -733,7 +737,20 @@ private struct FilesPlaylistScreen: View {
     /// 곡이 있는 서버가 지금 닿지 않으면 그 서버 이름(재생을 시도하지 않는다)
     private func unreachable(_ t: FWRemoteQueueTrack) -> String? {
         guard let lib = fw.library, lib.unreachableSources?.contains(t.sourceID) == true else { return nil }
+        if cachedKeys.contains(t.sourceID + "\n" + t.path) { return nil }      // 본체에 받아 둔 곡은 서버가 닿지 않아도 재생된다
         return lib.sources.first { $0.id == t.sourceID }?.displayName ?? "서버"
+    }
+
+    private static func keys(_ c: FWRemoteCachedTracks?) -> Set<String> {
+        Set((c?.items ?? []).compactMap { i in
+            guard let s = i.sourceID, let p = i.path else { return nil }
+            return s + "\n" + p
+        })
+    }
+
+    /// 서버는 닿지 않지만 본체에 받아 둔 곡이라 재생할 수 있는가
+    private func offlineCached(_ t: FWRemoteQueueTrack) -> Bool {
+        fw.library?.unreachableSources?.contains(t.sourceID) == true && cachedKeys.contains(t.sourceID + "\n" + t.path)
     }
 
     /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
@@ -759,6 +776,7 @@ private struct FilesPlaylistScreen: View {
                         let off = down ?? unavailable(t)
                         FileSongRow(app: app, fw: fw, track: t, title: t.title,
                                     subtitle: down.map { "\($0) 서버에 닿지 않음" } ?? off.map { $0.isEmpty ? "드라이브 연결 필요" : "\($0) 드라이브 연결 필요" }
+                                        ?? (offlineCached(t) ? "서버에 닿지 않음 · 받아 둔 곡으로 재생" : nil)
                                         ?? (substituted(t) ? "다른 드라이브의 같은 곡으로 재생"
                                             : (playlist.partialPaths?.contains(t.path) == true ? "⚠︎ 일부 서버에만 있는 곡" : nil)),
                                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
@@ -815,7 +833,7 @@ private struct FilesPlaylistScreen: View {
                     Button { app.placeFiles(tracks, .later, label: title) } label: {
                         Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
-                    Button { confirmPredownload = true } label: {
+                    Button { predownloadRequest = .tracks(shown, title: title) } label: {
                         Label("미리 받아 두기", systemImage: "arrow.down.circle")
                     }
                     let keeping = fw.library?.playlists.first(where: { $0.id == playlistID })?.keepCached == true
@@ -874,12 +892,10 @@ private struct FilesPlaylistScreen: View {
             }
             Button("취소", role: .cancel) {}
         }
-        .confirmationDialog("'\(title)' 의 \(shown.count)곡을 본체에 미리 받아 둘까요?", isPresented: $confirmPredownload, titleVisibility: .visible) {
-            Button("미리 받아 두기") { fw.predownload(tracks: shown) }
-            Button("취소", role: .cancel) {}
-        } message: {
-            Text("본체 저장 공간을 쓰고 시간이 걸릴 수 있습니다(곡이 많거나 무손실이면 수십 GB). 와이파이가 좋은 곳에서 하세요. 받은 곡은 설정에서 지울 때까지 남습니다.")
-        }
+        .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
+        .onAppear { fw.requestCachedTracks() }
+        .onChange(of: fw.cachedTracks) { c in cachedKeys = Self.keys(c) }
+        .task { cachedKeys = Self.keys(fw.cachedTracks) }
         .confirmationDialog("'\(title)' 의 모든 곡을 비울까요? (플레이리스트는 남습니다)", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("모두 비우기", role: .destructive) {
                 fw.send(.clearPlaylist(playlistID: playlistID))
@@ -1374,6 +1390,73 @@ struct FilesTrashScreen: View {
 
 /// 본체에 받아 둔 곡(미리 받아 둔 곡 + 재생하면서 보관된 곡)의 목록
 /// 본체가 곡을 미리 받는 중일 때 보이는 진행 줄
+/// 미리 받기 요청(폴더 또는 곡 목록). 확인창에서 본체가 계산한 예상 용량을 보여 준다.
+enum PredownloadRequest: Equatable {
+    case folder(sourceID: String, path: String, title: String)
+    case tracks([FWRemoteQueueTrack], title: String)
+
+    var title: String {
+        switch self { case .folder(_, _, let t), .tracks(_, let t): return t }
+    }
+}
+
+struct PredownloadConfirm: ViewModifier {
+    @ObservedObject var fw: FWPlayerClient
+    @Binding var request: PredownloadRequest?
+    @State private var key = ""
+
+    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
+    private var estimate: FWRemotePredownloadEstimate? {
+        fw.predownloadEstimate.flatMap { $0.key == key ? $0 : nil }
+    }
+    /// 남은 공간의 80% 를 넘으면 받을 수 없다
+    private var tooBig: Bool {
+        guard let e = estimate, let free = e.freeBytes else { return false }
+        return e.bytes > Int64(Double(free) * 0.8)
+    }
+    private var message: String {
+        guard (fw.state?.protocolVersion ?? 0) >= 20 else {
+            return "본체 저장 공간을 쓰고 시간이 걸릴 수 있습니다. 와이파이가 좋은 곳에서 하세요. (본체를 새 버전으로 갱신하면 예상 용량이 보입니다)"
+        }
+        guard let e = estimate else { return "예상 용량을 계산하는 중…" }
+        var t = e.count == 0 ? "새로 받을 곡이 없습니다" : "새로 받을 곡 \(e.count)개 · 약 \(size(e.bytes))"
+        if e.unknownCount > 0 { t += " (크기를 모르는 \(e.unknownCount)곡 제외)" }
+        if e.alreadyCount > 0 { t += "\n이미 받아 둔 곡 \(e.alreadyCount)개는 건너뜁니다" }
+        if let free = e.freeBytes { t += "\n본체 남은 공간 \(size(free))" }
+        if tooBig { t += "\n남은 공간의 80%를 넘어 받을 수 없습니다" }
+        return t
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: request) { r in
+                guard let r else { return }
+                key = UUID().uuidString
+                switch r {
+                case .folder(let sid, let p, _): fw.requestPredownloadEstimate(key: key, sourceID: sid, path: p, tracks: nil)
+                case .tracks(let t, _): fw.requestPredownloadEstimate(key: key, sourceID: nil, path: nil, tracks: t)
+                }
+            }
+            .confirmationDialog("'\(request?.title ?? "")' 을(를) 본체에 미리 받아 둘까요?",
+                                isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }),
+                                titleVisibility: .visible) {
+                Button("미리 받아 두기") {
+                    switch request {
+                    case .folder(let sid, let p, _): fw.predownload(sourceID: sid, path: p)
+                    case .tracks(let t, _): fw.predownload(tracks: t)
+                    case nil: break
+                    }
+                    request = nil
+                }
+                .disabled(tooBig || ((fw.state?.protocolVersion ?? 0) >= 20 && estimate == nil))
+                Button("취소", role: .cancel) { request = nil }
+            } message: {
+                Text(message)
+            }
+    }
+}
+
 struct PredownloadBanner: View {
     @ObservedObject var fw: FWPlayerClient
 
@@ -1394,6 +1477,8 @@ struct PredownloadBanner: View {
                         ProgressView(value: fraction(p), total: 1)
                         if let reason = p.pausedReason {
                             Label(reason, systemImage: "pause.circle").font(.caption).foregroundStyle(.orange)
+                        } else if let reason = p.slowReason {
+                            Label(reason, systemImage: "tortoise").font(.caption).foregroundStyle(.secondary)
                         }
                         if let c = p.current {
                             Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1)
