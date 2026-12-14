@@ -759,6 +759,9 @@ final class AudioPlayer: NSObject, ObservableObject {
             if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: upcomingExt) { continue }
             if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt) { continue }
 
+            // 한 번에 한 곡만 미리 받는다: 약한 와이파이에서 여러 곡이 대역폭을 나눠 쓰면
+            // 지금 듣는 곡과 다음 곡이 모두 늦어진다. 한 곡이 끝나면 다음 곡을 이어서 받는다.
+            if !prefetchTasks.isEmpty { break }
             prefetchTasks[track.id] = Task { [weak self] in
                 let url = try? await source.fileURL(forPath: track.path)
                 await MainActor.run {
@@ -770,6 +773,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                     guard let url else { return }
                     if self.upcomingTrackIDs().contains(track.id) {
                         self.prefetched[track.id] = (source.id, url)
+                        self.prefetchUpcoming()     // 성공했을 때만 다음 곡으로(실패한 곡을 끝없이 다시 받지 않도록)
                     } else {
                         source.releaseTemporaryURL(url)   // no longer upcoming
                     }

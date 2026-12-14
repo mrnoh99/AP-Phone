@@ -230,9 +230,14 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         if let virtual = SACDVirtualPath.split(path) {
             return try await extractTrack(image: virtual.image, track: virtual.track)
         }
-        let data = try await downloadConnection.download(path: path)
+        // 받는 대로 디스크에 쓴다(전체를 메모리에 모으지 않음). 도중에 끊기면 받은 데까지는 두고 이어받는다.
         let dest = try TemporaryDownloads.newFileURL(named: (path as NSString).lastPathComponent)
-        try data.write(to: dest, options: .atomic)
+        do {
+            try await downloadConnection.download(path: path, to: dest)
+        } catch {
+            TemporaryDownloads.remove(dest)
+            throw error
+        }
         return dest
         #else
         throw FileSourceError.smbUnavailable
@@ -484,6 +489,8 @@ private actor SMBConnection {
     private let connectTimeout: TimeInterval = 20
     private let listTimeout: TimeInterval = 30
     private let downloadTimeout: TimeInterval = 300
+    /// 파일을 이어서 받을 때 한 조각(4 MB)에 허용하는 시간. 느린 와이파이에서도 전체 시간 제한에 걸리지 않게 조각마다 센다.
+    private let chunkTimeout: TimeInterval = 90
 
     private let config: SMBServerConfig
     private let password: String
@@ -615,6 +622,54 @@ private actor SMBConnection {
                 return try await performDownload(path: path)
             }
             throw error
+        }
+    }
+
+    /// 파일을 4 MB 씩 읽어 `dest` 에 바로 쓴다. 느린 와이파이를 위해
+    /// - 전체 시간이 아니라 조각마다 제한 시간을 둔다(큰 파일이 천천히 받아져도 실패하지 않음).
+    /// - 연결이 끊기면 다시 접속해서 받은 위치부터 이어받는다(최대 3번).
+    /// - 받는 동안 메모리에는 한 조각만 둔다.
+    func download(path: String, to dest: URL) async throws {
+        let chunk: UInt64 = 4 * 1024 * 1024
+        guard FileManager.default.createFile(atPath: dest.path, contents: nil) else {
+            throw FileSourceError.smbFailure("임시 파일을 만들지 못했습니다.")
+        }
+        let handle = try FileHandle(forWritingTo: dest)
+        defer { try? handle.close() }
+        var offset: UInt64 = 0
+        var total: UInt64?
+        var retries = 0
+        while true {
+            try Task.checkCancellation()
+            var closeReader: (() async -> Void)?
+            do {
+                let client = try await connectedClient()
+                if total == nil {
+                    total = try await withTimeout(listTimeout) { try await client.fileStat(path: path).size }
+                }
+                let size = total ?? 0
+                let r = client.fileReader(path: path)
+                closeReader = { _ = try? await r.close() }
+                while offset < size {
+                    try Task.checkCancellation()
+                    let want = UInt32(min(chunk, size - offset))
+                    let data = try await withTimeout(chunkTimeout) { try await r.read(offset: offset, length: want) }
+                    if data.isEmpty { throw FileSourceError.timedOut }
+                    try handle.write(contentsOf: data)
+                    offset += UInt64(data.count)
+                }
+                await closeReader?()
+                return
+            } catch {
+                await closeReader?()
+                if error is CancellationError { throw error }
+                if smbErrorIsObjectNotFound(error) { throw error }
+                dropClient()
+                retries += 1
+                DiagnosticsLog.log("smb", "download of \(path) interrupted at \(offset) bytes (retry \(retries)): \(smbDescribe(error))")
+                guard retries <= 3, smbShouldReconnect(error) else { throw error }
+                // 같은 위치에서 다시 시작한다
+            }
         }
     }
 
