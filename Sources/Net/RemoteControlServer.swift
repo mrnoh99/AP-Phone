@@ -79,6 +79,8 @@ final class RemoteControlServer: ObservableObject {
     /// restart (after a failure) doesn't stack duplicate subscriptions.
     private var didInstallBroadcasts = false
     private var predownloadTask: Task<Void, Never>?
+    /// 받는 도중에 새로 요청한 곡(받는 중인 목록 뒤에 이어 붙인다)
+    private var predownloadExtras: [(sourceID: String, path: String)] = []
     private var lastPredownloadProgress: RemotePredownloadProgress?
     private var pdTotal = 0, pdDone = 0, pdFailed = 0, pdIndex = 0
     private var pdCurrent: String?
@@ -609,21 +611,17 @@ final class RemoteControlServer: ObservableObject {
             link.send(.library(buildLibrary()))
 
         case .predownloadFolder(let sourceID, let path):
-            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
-            resetAutoRetry()
             guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
                 link.send(.notice("이 소스는 미리 받아 둘 수 없습니다(SMB 서버만 가능)"))
                 return
             }
-            predownloadTask = Task { [weak self] in
+            startOrAppendPredownload(link: link) {
                 guard let found = try? await smb.audioItems(in: path, recursive: true) else {
                     link.send(.notice("폴더의 곡 목록을 읽지 못했습니다"))
-                    self?.predownloadTask = nil
-                    return
+                    return []
                 }
                 // 2GB 가 넘는 파일은 건너뛴다
-                let items = found.filter { $0.kind == .audio && ($0.size ?? 0) < 2 << 30 }
-                await self?.runPredownload(items.map { (sourceID, $0.path) }, link: link)
+                return found.filter { $0.kind == .audio && ($0.size ?? 0) < 2 << 30 }.map { (sourceID, $0.path) }
             }
 
         case .requestCachedTracks:
@@ -701,14 +699,12 @@ final class RemoteControlServer: ObservableObject {
             }
 
         case .predownloadSelection(let sourceID, let folders, let tracks):
-            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
-            resetAutoRetry()
             guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
                 link.send(.notice("이 소스는 미리 받아 둘 수 없습니다(SMB 서버만 가능)"))
                 return
             }
-            predownloadTask = Task { [weak self] in
-                var wanted: [(String, String)] = tracks.map { (sourceID, $0) }
+            startOrAppendPredownload(link: link) {
+                var wanted: [(sourceID: String, path: String)] = tracks.map { (sourceID, $0) }
                 for f in folders {
                     guard let found = try? await smb.audioItems(in: f, recursive: true) else {
                         link.send(.notice("폴더의 곡 목록을 읽지 못했습니다: \((f as NSString).lastPathComponent)"))
@@ -716,16 +712,11 @@ final class RemoteControlServer: ObservableObject {
                     }
                     wanted += found.filter { $0.kind == .audio && ($0.size ?? 0) < 2 << 30 }.map { (sourceID, $0.path) }
                 }
-                guard !wanted.isEmpty else { self?.predownloadTask = nil; return }
-                await self?.runPredownload(wanted, link: link)
+                return wanted
             }
 
         case .predownloadTracks(let tracks):
-            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
-            resetAutoRetry()
-            predownloadTask = Task { [weak self] in
-                await self?.runPredownload(tracks.map { ($0.sourceID, $0.path) }, link: link)
-            }
+            startOrAppendPredownload(link: link) { tracks.map { ($0.sourceID, $0.path) } }
 
         case .requestListingBundle(let sourceID):
             Task {
@@ -1336,11 +1327,58 @@ final class RemoteControlServer: ObservableObject {
             .sorted()
     }
 
+    /// 직접 한 미리 받기 요청을 처리한다. 이미 받는 중이면 거절하지 않고 받는 목록 뒤에 이어 붙인다.
+    private func startOrAppendPredownload(link: RemoteLink,
+                                          collect: @escaping () async -> [(sourceID: String, path: String)]) {
+        resetAutoRetry()
+        if predownloadTask != nil {
+            Task { [weak self] in
+                let wanted = await collect()
+                guard let self, !wanted.isEmpty else { return }
+                // 이어 붙이기 전에 남은 공간을 확인한다
+                if let free = TrackCache.freeBytes() {
+                    let work = wanted.compactMap { w in
+                        (self.registry.source(for: w.sourceID) as? SMBFileSource).map { ($0, w.sourceID, w.path) }
+                    }
+                    let need = await Self.plannedBytes(work).bytes
+                    if need > Int64(Double(free) * 0.8) {
+                        let f = ByteCountFormatter()
+                        link.send(.notice("저장 공간 부족: 더할 곡 약 \(f.string(fromByteCount: need)) / 남은 공간 \(f.string(fromByteCount: free))"))
+                        return
+                    }
+                }
+                if self.predownloadTask != nil {
+                    self.predownloadExtras += wanted
+                    link.send(.notice("받는 중인 목록 뒤에 \(wanted.count)곡을 더했습니다"))
+                } else {
+                    self.predownloadTask = Task { [weak self] in await self?.runPredownload(wanted, link: link) }
+                }
+            }
+            return
+        }
+        predownloadTask = Task { [weak self] in
+            let wanted = await collect()
+            guard let self else { return }
+            guard !wanted.isEmpty else { self.finishPredownloadSlot(); return }
+            await self.runPredownload(wanted, link: link)
+        }
+    }
+
+    /// 받기를 시작하지 못하고 끝났을 때 자리를 비운다. 그 사이 이어 붙이려던 곡이 있으면 새로 받기 시작한다.
+    private func finishPredownloadSlot() {
+        let rest = predownloadUserCancelled ? [] : predownloadExtras
+        predownloadExtras = []
+        predownloadTask = nil
+        predownloadUserCancelled = false
+        if !rest.isEmpty {
+            predownloadTask = Task { [weak self] in await self?.runPredownload(rest, link: nil) }
+        }
+    }
+
     /// 곡들을 순서대로 받아 캐시에 고정한다. SMB 서버의 곡만 받고(SACD 이미지 안의 곡 제외), 진행은 알림으로 알린다.
     private func runPredownload(_ wanted: [(sourceID: String, path: String)], link: RemoteLink?, auto: Bool = false) async {
         defer {
-            predownloadTask = nil
-            predownloadUserCancelled = false
+            finishPredownloadSlot()
             if needsKeepSync { needsKeepSync = false; keepSignature = ""; syncKeptPlaylists() }
         }
         var seen = Set<String>()
@@ -1368,35 +1406,67 @@ final class RemoteControlServer: ObservableObject {
         link?.send(.notice("미리 받기 시작: \(work.count)곡" + (skipped > 0 ? " (\(skipped)곡은 받을 수 없어 제외)" : "")))
         // 앱이 꺼져도 이어받을 수 있게 남은 목록을 저장해 둔다
         if !auto { work = prioritized(work) }
-        let items = work.map { PredownloadItem(sourceID: $0.sourceID, path: $0.path) }
+        var items = work.map { PredownloadItem(sourceID: $0.sourceID, path: $0.path) }
         Self.saveQueue(items)
         pdRetryAt = nil
         pdTotal = work.count; pdDone = 0; pdFailed = 0; pdPaused = nil; pdSpeed = 0
         let thisRun = Set(work.map { $0.sourceID + "\n" + $0.path })
         pdFailures.removeAll { thisRun.contains($0.id) }      // 다시 받는 곡의 지난 실패 기록은 지운다
-        var stopIndex = work.count
+        var autoFlags = [Bool](repeating: auto, count: work.count)
+        /// 받는 도중에 새로 요청한 곡을 목록 뒤에 붙인다(이미 목록에 있고 아직 안 받았으면 직접 요청한 것으로 바꾼다)
+        func absorbExtras(from index: Int) {
+            guard !predownloadExtras.isEmpty else { return }
+            let extra = predownloadExtras
+            predownloadExtras = []
+            var added = 0
+            for (sid, p) in extra {
+                let key = sid + "\n" + p
+                if seen.contains(key) {
+                    if let j = work.indices.dropFirst(index).first(where: { work[$0].sourceID == sid && work[$0].path == p }) { autoFlags[j] = false }
+                    continue
+                }
+                guard SACDVirtualPath.split(p) == nil, let smb = registry.source(for: sid) as? SMBFileSource else { continue }
+                seen.insert(key)
+                work.append((smb, sid, p))
+                items.append(PredownloadItem(sourceID: sid, path: p))
+                autoFlags.append(false)
+                pdFailures.removeAll { $0.id == key }
+                added += 1
+            }
+            if added > 0 {
+                pdTotal = work.count
+                Self.saveQueue(Array(items[min(index, items.count)...]))
+                sendPredownloadProgress(running: true)
+            }
+        }
+        var stopIndex: Int?
         var stoppedEarly = false
         var hitFailureLimit = false
-        for (i, w) in work.enumerated() {
+        var i = 0
+        while true {
+            absorbExtras(from: i)
+            guard i < work.count else { break }
+            let idx = i
+            let w = work[i]
             if Task.isCancelled { stopIndex = i; stoppedEarly = true; break }
             if let free = TrackCache.freeBytes(), free < 1 << 30 {
                 link?.send(.notice("저장 공간이 1GB 미만이라 미리 받기를 멈춥니다"))
                 stopIndex = i; stoppedEarly = true; break
             }
-            pdIndex = i
+            pdIndex = idx
             pdCurrent = (w.path as NSString).lastPathComponent
             pdBytes = 0; pdBytesTotal = 0; pdLastSample = nil
             sendPredownloadProgress(running: true)
             do {
                 try await waitWhilePredownloadPaused()
                 try await w.smb.pinTrack(
-                    path: w.path, auto: auto,
+                    path: w.path, auto: autoFlags[idx],
                     gate: { [weak self] in try await self?.waitWhilePredownloadPaused() },
                     progress: { [weak self] done, total in
-                        Task { @MainActor in self?.notePredownloadBytes(index: i, done: done, total: total) }
+                        Task { @MainActor in self?.notePredownloadBytes(index: idx, done: done, total: total) }
                     })
                 pdDone += 1
-                Self.saveQueue(Array(items[(i + 1)...]))
+                Self.saveQueue(Array(items[(idx + 1)...]))
             } catch {
                 if Task.isCancelled || error is CancellationError { stopIndex = i; stoppedEarly = true; break }
                 pdFailed += 1
@@ -1406,8 +1476,9 @@ final class RemoteControlServer: ObservableObject {
                 if pdFailures.count > 100 { pdFailures.removeFirst(pdFailures.count - 100) }
                 if pdFailed >= 3 { stopIndex = i + 1; stoppedEarly = true; hitFailureLimit = true; break }
             }
+            i += 1
         }
-        let remaining = Array(items[min(stopIndex, items.count)...])
+        let remaining = Array(items[min(stopIndex ?? work.count, items.count)...])
         let userStopped = Task.isCancelled && predownloadUserCancelled
         if stoppedEarly && !userStopped && !remaining.isEmpty {
             Self.saveQueue(remaining)           // 다음에 '이어받기'로 계속한다
