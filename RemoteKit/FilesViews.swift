@@ -2173,7 +2173,12 @@ struct FilesCachedScreen: View {
                         Label(selecting ? "선택 끝내기" : "선택하여 지우기", systemImage: "checkmark.circle")
                     }
                     .disabled(items.isEmpty)
-                    Divider()
+                } label: { Image(systemName: "ellipsis.circle") }
+                .disabled(!fw.isConnected)
+            }
+            // 지우기 메뉴는 따로 둔다(한 메뉴에 항목이 많으면 아래쪽 '미리 받아 둔 곡까지 모두 지우기'가 화면 밖으로 밀려 가려진다)
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
                     Button(role: .destructive) { fw.removeCachedTracks(ids: items.filter { $0.path == nil }.map(\.id)) } label: {
                         Label("서버 정보 없는 곡 모두 지우기", systemImage: "questionmark.folder")
                     }
@@ -2186,8 +2191,8 @@ struct FilesCachedScreen: View {
                         Label("미리 받아 둔 곡까지 모두 지우기", systemImage: "trash.slash")
                     }
                     .disabled(items.isEmpty)
-                } label: { Image(systemName: "ellipsis.circle") }
-                .disabled(!fw.isConnected)
+                } label: { Image(systemName: "trash") }
+                .disabled(!fw.isConnected || items.isEmpty)
             }
         }
         .confirmationDialog("미리 받아 둔 곡을 포함해 \(items.count)곡을 모두 지울까요?", isPresented: $confirmAll, titleVisibility: .visible) {
