@@ -136,12 +136,22 @@ struct SettingsView: View {
                     Text("같은 Apple 계정의 다른 기기와 SMB 서버 정보·파일 플레이리스트를 맞춥니다. SMB 비밀번호는 iCloud 키체인으로 옮겨지므로 설정 ▸ Apple 계정 ▸ iCloud ▸ 암호 및 키체인이 켜져 있어야 합니다. 외장하드 폴더는 기기마다 따로입니다.")
                 }
                 Section {
-                    Picker("받아 둔 곡 보관 용량", selection: $cacheLimitMB) {
-                        Text("끔").tag(0)
-                        Text("1 GB").tag(1024)
-                        Text("2 GB").tag(2048)
-                        Text("5 GB").tag(5120)
-                        Text("10 GB").tag(10240)
+                    HStack {
+                        Text("받아 둔 곡 보관 용량")
+                        Spacer()
+                        TextField("GB", value: Binding(get: { Double(cacheLimitMB) / 1024 },
+                                                       set: { cacheLimitMB = max(0, Int(($0 * 1024).rounded())) }),
+                                  format: .number.precision(.fractionLength(0...1)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 80)
+                        Text("GB").foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        ForEach([0, 10, 50, 100, 500], id: \.self) { gb in
+                            Button(gb == 0 ? "끔" : "\(gb)GB") { cacheLimitMB = gb * 1024 }
+                                .buttonStyle(.bordered).controlSize(.small)
+                        }
                     }
                     Text(cacheInfo).font(.footnote).foregroundStyle(.secondary)
                     Toggle("셀룰러·핫스팟에서는 미리 받지 않기", isOn: $predownloadWifiOnly)
@@ -150,7 +160,7 @@ struct SettingsView: View {
                     Button("보관한 곡 비우기") { TrackCache.shared.clear(includePinned: false); refreshCacheInfo() }
                     Button("미리 받아 둔 곡까지 모두 지우기", role: .destructive) { TrackCache.shared.clear(includePinned: true); refreshCacheInfo() }
                 } header: { Text("느린 와이파이 대비") } footer: {
-                    Text("한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
+                    Text("보관 용량은 원하는 크기를 직접 적을 수 있고, 남은 저장 공간보다 크면 남은 공간의 80%까지만 씁니다. 미리 받아 둔 곡은 이 한도와 별개이며, 남은 공간이 1GB 아래면 미리 받기를 멈춥니다. 한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
                 }
                 .task { refreshCacheInfo() }
                 Section("앱 정보") {
@@ -238,7 +248,10 @@ extension SettingsView {
         Task.detached {
             let u = TrackCache.shared.usage()
             let f = ByteCountFormatter()
-            let text = "보관 중 \(f.string(fromByteCount: u.cached)) · 미리 받아 둔 곡 \(f.string(fromByteCount: u.pinned))"
+            var text = "보관 중 \(f.string(fromByteCount: u.cached)) · 미리 받아 둔 곡 \(f.string(fromByteCount: u.pinned))"
+            if let free = TrackCache.freeBytes() { text += " · 남은 공간 \(f.string(fromByteCount: free))" }
+            let want = TrackCache.shared.requestedLimitBytes, eff = TrackCache.shared.limitBytes
+            if want > eff { text += "\n남은 공간보다 커서 실제로는 \(f.string(fromByteCount: eff))(남은 공간의 80%)까지만 보관합니다." }
             await MainActor.run { cacheInfo = text }
         }
     }

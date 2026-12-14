@@ -25,9 +25,26 @@ final class TrackCache: @unchecked Sendable {
     }
 
     /// 한도(바이트). 0 이면 캐시를 쓰지 않는다(고정한 곡은 예외).
+    /// 설정한 값이 남은 저장 공간을 넘으면 남은 공간(지금 보관 중인 곡 포함)의 80% 로 줄인다.
     var limitBytes: Int64 {
+        let want = requestedLimitBytes
+        guard want > 0 else { return 0 }
+        guard let free = Self.freeBytes() else { return want }
+        let held = entries().filter { !$0.pinned }.reduce(Int64(0)) { $0 + $1.size }
+        return min(want, Int64(Double(free + held) * 0.8))
+    }
+
+    /// 사용자가 설정한 값(바이트). 남은 공간은 고려하지 않는다.
+    var requestedLimitBytes: Int64 {
         let mb = (UserDefaults.standard.object(forKey: Self.limitKey) as? Int) ?? Self.defaultLimitMB
         return Int64(max(0, mb)) * 1_048_576
+    }
+
+    /// 이 기기의 남은 저장 공간(바이트). 알 수 없으면 nil
+    static func freeBytes() -> Int64? {
+        let url = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return v?.volumeAvailableCapacityForImportantUsage
     }
 
     private func folder(sourceID: String, path: String) -> URL {

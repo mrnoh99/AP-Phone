@@ -1277,6 +1277,10 @@ final class RemoteControlServer: ObservableObject {
         var stoppedEarly = false
         for (i, w) in work.enumerated() {
             if Task.isCancelled { stopIndex = i; stoppedEarly = true; break }
+            if let free = TrackCache.freeBytes(), free < 1 << 30 {
+                link?.send(.notice("저장 공간이 1GB 미만이라 미리 받기를 멈춥니다"))
+                stopIndex = i; stoppedEarly = true; break
+            }
             pdIndex = i
             pdCurrent = (w.path as NSString).lastPathComponent
             pdBytes = 0; pdBytesTotal = 0; pdLastSample = nil
