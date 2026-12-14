@@ -226,7 +226,18 @@ private struct FilesRootScreen: View {
 
 // MARK: - 폴더
 
+private extension String {
+    var apEmptyToNil: String? { isEmpty ? nil : self }
+}
+
 private struct FilesFolderScreen: View {
+    private static func cachedKeySet(_ c: FWRemoteCachedTracks?) -> Set<String> {
+        Set((c?.items ?? []).compactMap { i in
+            guard let s = i.sourceID, let p = i.path else { return nil }
+            return s + "\n" + p
+        })
+    }
+
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
     let sourceID: String
@@ -237,6 +248,8 @@ private struct FilesFolderScreen: View {
     @State private var showFolderArtPicker = false
     @State private var pickedFolderArt: PhotosPickerItem?
     @State private var predownloadRequest: PredownloadRequest?
+    /// 본체에 받아 둔 곡(서버 + 경로). 파일 홈에서 이미 받아 온 목록을 쓴다
+    @State private var cachedKeys: Set<String> = []
 
     var body: some View {
         Group {
@@ -298,6 +311,8 @@ private struct FilesFolderScreen: View {
         }
         // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
         .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
+        .onChange(of: fw.cachedTracks) { c in cachedKeys = Self.cachedKeySet(c) }
+        .task { cachedKeys = Self.cachedKeySet(fw.cachedTracks) }
         .task(id: "\(fw.isConnected)|\(path)") {
             guard fw.isConnected else { return }
             for attempt in 0..<4 {
@@ -371,7 +386,8 @@ private struct FilesFolderScreen: View {
                         }
                         .id(item.path)
                     case .audio:
-                        FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)
+                        FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks,
+                                     cached: cachedKeys.contains(sourceID + "\n" + item.path))
                             .id(item.path)
                             .listRowBackground(isLocated(item) ? app.themeAccent.opacity(0.25) : nil)
                     }
@@ -610,6 +626,8 @@ private struct FileTrackRow: View {
     let sourceID: String
     let item: FWRemoteFileItem
     let folderTracks: [FWRemoteQueueTrack]
+    /// 본체에 받아 둔 곡이면 크기 앞에 표시한다
+    var cached = false
 
     private var track: FWRemoteQueueTrack { FWMapping.queueTrack(sourceID: sourceID, item: item) }
     private var index: Int { folderTracks.firstIndex { $0.path == item.path } ?? 0 }
@@ -620,7 +638,8 @@ private struct FileTrackRow: View {
 
     var body: some View {
         FileSongRow(app: app, fw: fw, track: track, title: track.title,
-                    subtitle: item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) },
+                    subtitle: [cached ? "⬇︎ 받아 둠" : nil, item.size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }]
+                        .compactMap { $0 }.joined(separator: " · ").apEmptyToNil,
                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                     isCurrent: isCurrent,
                     onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
@@ -1525,6 +1544,14 @@ struct FilesCachedScreen: View {
     }
     private var kept: [FWRemoteCachedTrack] { items.filter { !$0.pinned }.sorted { $0.date > $1.date } }
 
+    /// 화면에 보이는 순서(미리 받아 둔 곡 → 보관 중)대로 재생할 곡
+    private var playable: [FWRemoteQueueTrack] {
+        (pinned + kept).compactMap { t in
+            guard let sid = t.sourceID, let path = t.path else { return nil }
+            return FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)
+        }
+    }
+
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
 
     var body: some View {
@@ -1535,6 +1562,19 @@ struct FilesCachedScreen: View {
                     .foregroundStyle(.secondary)
             } else if items.isEmpty {
                 Text("받아 둔 곡이 없습니다. 폴더나 플레이리스트의 ⋯ 메뉴에서 '미리 받아 두기'를 쓰세요.").foregroundStyle(.secondary)
+            }
+            if !playable.isEmpty, !selecting {
+                Section {
+                    HStack(spacing: 12) {
+                        Button { app.placeFiles(playable, .now, label: "받아 둔 곡") } label: {
+                            Label("전체 재생", systemImage: "play.fill").frame(maxWidth: .infinity)
+                        }
+                        Button { app.placeFiles(playable.shuffled(), .now, label: "받아 둔 곡") } label: {
+                            Label("셔플 재생", systemImage: "shuffle").frame(maxWidth: .infinity)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
             }
             if !pinned.isEmpty {
                 Section("미리 받아 둔 곡 (\(pinned.count)곡 · \(size(pinned.reduce(0) { $0 + $1.size })))") {
