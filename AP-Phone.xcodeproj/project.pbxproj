@@ -131,6 +131,7 @@
 		A7047BECB6507BFC57FFCAF9 /* DSDDoPDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82C94B0AB05F27667298EE29 /* DSDDoPDecoder.swift */; };
 		A74BEA0F5AEB671DAF23A316 /* MediaServerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09463038383B099445285555 /* MediaServerStore.swift */; };
 		A91A0EDEA9B8C328165C9F42 /* FileLocationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349D9752803A0F607DB132BE /* FileLocationTests.swift */; };
+		ABB4ACE53A654A9634B93F7D /* PredownloadPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EF7F55E4D47203BD33788A3 /* PredownloadPolicy.swift */; };
 		ABCFA7A948DEEC05D7EE443A /* SMBFileSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ED044BB253EBE1800236901 /* SMBFileSource.swift */; };
 		AE0BEAF8D172828C6D67FE31 /* AudioSessionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B6DA5958E5790CFE7EE84ED /* AudioSessionCoordinator.swift */; };
 		AEBF5EFB83D5B50239E99626 /* APPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */; };
@@ -337,6 +338,7 @@
 		8C4D239538A559F5A0CD4E7B /* BoundedCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoundedCache.swift; sourceTree = "<group>"; };
 		8C90A7BBB74296CE826E7954 /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		8E09F8CE29956DE4CC197548 /* ccp_calc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = ccp_calc.c; sourceTree = "<group>"; };
+		8EF7F55E4D47203BD33788A3 /* PredownloadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PredownloadPolicy.swift; sourceTree = "<group>"; };
 		91AF4181AC3CB47937783610 /* PublicAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicAPI.swift; sourceTree = "<group>"; };
 		9869D5F4A3E63ABC3E44C49C /* APPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = APPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9B3FF8E26102FFEADABBA55B /* dst_fram.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dst_fram.c; sourceTree = "<group>"; };
@@ -588,6 +590,7 @@
 				8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */,
 				217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */,
 				017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */,
+				8EF7F55E4D47203BD33788A3 /* PredownloadPolicy.swift */,
 				540878CA8BAE05E915C79006 /* RemoteControlServer.swift */,
 				5AA23086466678BF37629F0E /* RemotePairingGuard.swift */,
 			);
@@ -1032,6 +1035,7 @@
 				D2E84CF1ED532B400723548C /* PlaylistDetailView.swift in Sources */,
 				E6DCD09798EA925F2E6A9A3F /* PlaylistManager.swift in Sources */,
 				7586EC548353B0B78B908505 /* PlaylistStore.swift in Sources */,
+				ABB4ACE53A654A9634B93F7D /* PredownloadPolicy.swift in Sources */,
 				F5FB0D94A0FEC929A549D287 /* QueueHistoryStore.swift in Sources */,
 				0451C293786F2147B98122F7 /* QueueIndex.swift in Sources */,
 				BA142D5B2BBF7F0F4DAB63F5 /* QueueLogic.swift in Sources */,
