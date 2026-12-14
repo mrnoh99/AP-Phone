@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 21
+let fwRemoteProtocolVersion = 22
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -216,6 +216,8 @@ struct RemoteCachedTracks: Codable, Hashable {
     var pendingCount: Int? = nil
     var failures: [RemotePredownloadFailure]? = nil
     var hostBuild: String? = nil
+    /// 프로토콜 22 이상: 폴더별 전체 곡 수(저장된 폴더 목록 기준). 키 = sourceID + "\n" + 폴더 경로
+    var folderTotals: [String: Int]? = nil
 }
 
 /// 미리 받기 전에 보여 주는 예상 용량(프로토콜 20 이상). `key` 는 요청한 쪽이 보낸 값 그대로.
@@ -354,6 +356,8 @@ enum RemoteCommand: Codable, Hashable {
     case resumePredownload
     /// 실패한 곡만 다시 받는다(프로토콜 21 이상).
     case retryFailedPredownload
+    /// 본체의 진단 로그를 `diagnostics` 로 보내 달라고 한다(프로토콜 22 이상).
+    case requestDiagnostics
     /// 미리 받기 전에 예상 용량을 `predownloadEstimate` 로 알려 달라고 한다. 폴더(`sourceID`+`path`) 또는 곡 목록 중 하나를 준다.
     case estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [RemoteQueueTrack]?)
     /// 플레이리스트의 곡을 늘 받아 두도록 켜고 끈다(프로토콜 20 이상). 곡이 바뀌면 본체가 알아서 받는다.
@@ -532,6 +536,8 @@ enum RemoteMessage: Codable {
     case predownloadProgress(RemotePredownloadProgress)
     /// 미리 받기 예상 용량(`estimatePredownload` 의 응답).
     case predownloadEstimate(RemotePredownloadEstimate)
+    /// 서버 주소를 가린 진단 로그(`requestDiagnostics` 의 응답).
+    case diagnostics(String)
     case artwork(RemoteArtwork)
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)

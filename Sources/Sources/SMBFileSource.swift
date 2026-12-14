@@ -67,6 +67,11 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     func allCachedListings() async -> [String: [FileItem]] { await listingCache.allEntries() }
     func cachedFolderCount() async -> Int { await listingCache.folderCount }
     /// 저장된 폴더 목록이 있는가(없으면 폴더 전체를 서버에서 훑어야 해서 오래 걸린다)
+    /// 이 폴더(하위 포함)의 저장된 목록에서 센 곡 수. 목록을 저장해 두지 않았으면 nil
+    func cachedAudioCount(in dir: String) async -> Int? {
+        guard await listingCache.listing(path: dir) != nil else { return nil }
+        return await listingCache.recursiveAudio(in: dir).count
+    }
     func hasCachedListings() async -> Bool { !(await listingCache.isEmpty) }
     func mergeCachedListings(_ incoming: [String: [FileItem]], persist: Bool) async {
         await listingCache.merge(incoming, persist: persist)

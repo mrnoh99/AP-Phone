@@ -633,6 +633,8 @@ final class RemoteControlServer: ObservableObject {
                 let est = await self.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks)
                 link.send(.predownloadEstimate(est))
             }
+        case .requestDiagnostics:
+            link.send(.diagnostics(Self.redactedDiagnostics(hostBuild: Bundle.main.infoDictionary?["CFBundleVersion"] as? String)))
         case .retryFailedPredownload:
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
             resetAutoRetry()
@@ -1578,7 +1580,53 @@ final class RemoteControlServer: ObservableObject {
         payload.pendingCount = Self.loadQueue().count
         payload.failures = pdFailures
         payload.hostBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        payload.folderTotals = await folderTotals(for: payload.items)
         return payload
+    }
+
+    private var folderTotalsMemo: [String: (count: Int, at: Date)] = [:]
+
+    /// 받아 둔 곡이 있는 폴더(와 그 상위 폴더)의 전체 곡 수. 폴더 목록을 저장해 두지 않은 서버는 빠진다.
+    private func folderTotals(for items: [RemoteCachedTrack]) async -> [String: Int] {
+        var dirs: [String: Set<String>] = [:]
+        for i in items {
+            guard let s = i.sourceID, let p = i.path else { continue }
+            var dir = (p as NSString).deletingLastPathComponent
+            while !dir.isEmpty {
+                dirs[s, default: []].insert(dir)
+                dir = (dir as NSString).deletingLastPathComponent
+            }
+        }
+        var out: [String: Int] = [:]
+        let now = Date()
+        for (sid, set) in dirs {
+            guard let smb = registry.source(for: sid) as? SMBFileSource else { continue }
+            for dir in set {
+                let key = sid + "\n" + dir
+                if let m = folderTotalsMemo[key], now.timeIntervalSince(m.at) < 600 { out[key] = m.count; continue }
+                if let n = await smb.cachedAudioCount(in: dir) {
+                    folderTotalsMemo[key] = (n, now)
+                    out[key] = n
+                }
+            }
+        }
+        return out
+    }
+
+    /// 진단 로그에서 서버 주소·IP·계정처럼 보이는 부분을 가린다(공유하기 전에 한 번 더 훑어 보게 한다).
+    static func redactedDiagnostics(hostBuild: String?) -> String {
+        var text = DiagnosticsLog.shared.text()
+        let rules: [(String, String)] = [
+            (#"smb://[^\s,"']+"#, "smb://<서버>"),
+            (#"\b\d{1,3}(\.\d{1,3}){3}\b"#, "x.x.x.x"),
+            (#"(?i)(password|passwd|pwd|token)\s*[=:]\s*\S+"#, "$1=<가림>"),
+            (#"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, "<메일>"),
+        ]
+        for (pattern, repl) in rules {
+            text = text.replacingOccurrences(of: pattern, with: repl, options: .regularExpression)
+        }
+        let head = "본체 빌드 \(hostBuild ?? "?") · 프로토콜 \(fwRemoteProtocolVersion)\n"
+        return head + (text.isEmpty ? "(기록 없음)" : text)
     }
 
     private static func cachedTracksPayload() async -> RemoteCachedTracks {

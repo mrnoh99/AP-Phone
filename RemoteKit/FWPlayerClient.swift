@@ -638,6 +638,9 @@ final class FWPlayerClient: ObservableObject {
             let doneChanged = p.running && (p.done != predownload?.done || p.failed != predownload?.failed)
             predownload = (p.running || (p.pending ?? 0) > 0) ? p : nil
             if finished || doneChanged { requestCachedTracks() }
+        case .diagnostics(let t):
+            guard status == .connected else { return }
+            diagnosticsText = t
         case .predownloadEstimate(let e):
             guard status == .connected else { return }
             predownloadEstimate = e
@@ -822,6 +825,12 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var cachedTracks: FWRemoteCachedTracks?
 
     /// 받아 둔 곡 목록을 요청한다(프로토콜 18 이상 본체만 답한다).
+    /// 본체의 진단 로그를 요청한다(프로토콜 22 이상).
+    func requestDiagnostics() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 22 else { return }
+        send(.requestDiagnostics)
+    }
+
     func requestCachedTracks() {
         guard isConnected, (state?.protocolVersion ?? 0) >= 18 else { return }
         send(.requestCachedTracks)
@@ -832,6 +841,8 @@ final class FWPlayerClient: ObservableObject {
 
     /// 미리 받기 전에 본체가 계산해 보낸 예상 용량(요청한 `key` 와 같은 것만 유효)
     @Published private(set) var predownloadEstimate: FWRemotePredownloadEstimate?
+    /// 본체가 보내 준 진단 로그(서버 주소는 가려져 있다)
+    @Published private(set) var diagnosticsText: String?
 
     /// 예상 용량을 요청한다. 폴더면 sourceID+path, 곡 목록이면 tracks. 프로토콜 20 미만 본체는 답하지 않는다.
     func requestPredownloadEstimate(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?) {
@@ -1029,6 +1040,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 19 { m.append("미리 받기 진행 줄·취소") }
         if v < 20 { m.append("예상 용량·이어받기·늘 받아 두기") }
         if v < 21 { m.append("실패한 곡 다시 받기·상태 화면의 본체 정보") }
+        if v < 22 { m.append("진단 로그 공유·앨범별 받은 곡 수(N곡 중 M곡)") }
         return m
     }
 

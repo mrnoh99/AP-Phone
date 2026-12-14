@@ -262,6 +262,15 @@ private struct FilesFolderScreen: View {
         return counts
     }
 
+    /// 폴더 줄 밑의 받아 둔 곡 현황("N곡 중 M곡 받아 둠" / "모두 받아 둠")
+    private func cachedFolderSubtitle(_ key: String) -> String? {
+        guard let n = cachedFolderCounts[key], n > 0 else { return nil }
+        if let total = fw.cachedTracks?.folderTotals?[key], total > 0 {
+            return n >= total ? "⬇︎ 모두 받아 둠 (\(total)곡)" : "⬇︎ \(total)곡 중 \(n)곡 받아 둠"
+        }
+        return "⬇︎ 받아 둔 곡 \(n)곡"
+    }
+
     private static func cachedKeySet(_ c: FWRemoteCachedTracks?) -> Set<String> {
         Set((c?.items ?? []).compactMap { i in
             guard let s = i.sourceID, let p = i.path else { return nil }
@@ -424,7 +433,7 @@ private struct FilesFolderScreen: View {
                     case .directory:
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
                             LibraryRow(title: item.name,
-                                       subtitle: cachedFolderCounts[sourceID + "\n" + item.path].map { "⬇︎ 받아 둔 곡 \($0)곡" },
+                                       subtitle: cachedFolderSubtitle(sourceID + "\n" + item.path),
                                        leading: .icon("folder.fill"))
                         }
                         .contextMenu {
@@ -1654,6 +1663,17 @@ struct FilesStatusScreen: View {
     private var items: [FWRemoteCachedTrack] { cached?.items ?? [] }
     private var appBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
 
+    /// 공유할 진단 문서: 본체 로그(서버가 가림) + 이 기기 로그(주소 가림)
+    private var diagnosticsReport: String {
+        var local = AppLog.shared.text
+        for (p, r) in [(#"smb://[^\s,"']+"#, "smb://<서버>"), (#"\b\d{1,3}(\.\d{1,3}){3}\b"#, "x.x.x.x"),
+                       (#"(?i)(password|passwd|pwd|token)\s*[=:]\s*\S+"#, "$1=<가림>")] {
+            local = local.replacingOccurrences(of: p, with: r, options: .regularExpression)
+        }
+        return "== 이 기기 (빌드 \(appBuild), 프로토콜 \(fwRemoteProtocolVersion)) ==\n" + (local.isEmpty ? "(기록 없음)" : local)
+            + "\n\n== 본체 ==\n" + (fw.diagnosticsText ?? "(받지 못함 — 본체가 프로토콜 22 미만이거나 연결 안 됨)")
+    }
+
     var body: some View {
         List {
             PredownloadBanner(fw: fw)
@@ -1688,6 +1708,11 @@ struct FilesStatusScreen: View {
                     Text(fw.isConnected ? "불러오는 중…" : "본체에 연결되어 있지 않습니다.").foregroundStyle(.secondary)
                 }
             }
+            Section {
+                ShareLink(item: diagnosticsReport) { Label("진단 로그 공유", systemImage: "square.and.arrow.up") }
+            } footer: {
+                Text("본체와 이 기기의 최근 재생·받기 기록입니다. 서버 주소·IP·비밀번호는 가렸지만, 보내기 전에 내용을 한 번 확인하세요.")
+            }
             if let n = cached?.pendingCount, n > 0, fw.predownload == nil {
                 Section("남은 미리 받기") {
                     row("멈춘 곡", "\(n)곡", .orange)
@@ -1713,7 +1738,7 @@ struct FilesStatusScreen: View {
         .bottomClearance()
         .navigationTitle("받아 두기 상태")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { fw.requestCachedTracks() }
+        .onAppear { fw.requestCachedTracks(); fw.requestDiagnostics() }
         .refreshable { fw.requestCachedTracks() }
     }
 
@@ -1733,6 +1758,7 @@ struct FilesCachedScreen: View {
     @State private var selecting = false
     @State private var selected: Set<String> = []
     @State private var query = ""
+    @State private var predownloadRequest: PredownloadRequest?
     @AppStorage("apphone.cachedGrouped") private var grouped = true
     @AppStorage("apphone.cachedSort") private var sortRaw = "name"      // name / recent / size
 
@@ -1758,6 +1784,7 @@ struct FilesCachedScreen: View {
         var title: String
         var parent: String
         var tracks: [FWRemoteCachedTrack]
+        var sourceID: String? { tracks.first?.sourceID }
         var bytes: Int64 { tracks.reduce(0) { $0 + $1.size } }
     }
     private var albums: [Album] {
@@ -1792,7 +1819,7 @@ struct FilesCachedScreen: View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 Text(a.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Text("\(a.tracks.count)곡 · \(size(a.bytes))" + (a.parent.isEmpty ? "" : " · " + a.parent))
+                Text(albumCountText(a) + " · \(size(a.bytes))" + (a.parent.isEmpty ? "" : " · " + a.parent))
                     .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -1809,6 +1836,11 @@ struct FilesCachedScreen: View {
                     Label("앨범 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
                 .disabled(q.isEmpty)
+                if let sid = a.sourceID, a.id != "\u{0}none", !a.id.isEmpty, isPartial(a) {
+                    Button { predownloadRequest = .folder(sourceID: sid, path: a.id, title: a.title) } label: {
+                        Label("나머지 받기", systemImage: "arrow.down.circle")
+                    }
+                }
                 Divider()
                 Button(role: .destructive) { fw.removeCachedTracks(ids: a.tracks.map(\.id)) } label: {
                     Label("이 앨범 지우기", systemImage: "trash")
@@ -1819,6 +1851,16 @@ struct FilesCachedScreen: View {
             .disabled(!fw.isConnected)
         }
         .textCase(nil)
+    }
+
+    private func total(_ a: Album) -> Int? {
+        guard let sid = a.sourceID, a.id != "\u{0}none" else { return nil }
+        return fw.cachedTracks?.folderTotals?[sid + "\n" + a.id].flatMap { $0 > 0 ? $0 : nil }
+    }
+    private func isPartial(_ a: Album) -> Bool { total(a).map { a.tracks.count < $0 } ?? false }
+    private func albumCountText(_ a: Album) -> String {
+        guard let t = total(a) else { return "\(a.tracks.count)곡" }
+        return a.tracks.count >= t ? "\(t)곡 모두" : "\(t)곡 중 \(a.tracks.count)곡"
     }
 
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
@@ -1867,6 +1909,7 @@ struct FilesCachedScreen: View {
         }
         .listStyle(.plain)
         .searchable(text: $query, prompt: "받아 둔 곡 검색")
+        .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
         .bottomClearance()
         .navigationTitle("받아 둔 곡")
         .navigationBarTitleDisplayMode(.inline)
