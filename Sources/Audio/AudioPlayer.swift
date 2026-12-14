@@ -756,8 +756,11 @@ final class AudioPlayer: NSObject, ObservableObject {
             if source.directURL(forPath: track.path) != nil { continue }   // local: no download
             // DSD from a share streams when it starts; don't download it ahead.
             let upcomingExt = (track.path as NSString).pathExtension.lowercased()
-            if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: upcomingExt) { continue }
-            if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt) { continue }
+            // 와이파이가 느리면 스트리밍 곡도 미리 받아 둔다(재생 때 스트리밍하지 않고 받은 파일로 재생)
+            if !NetworkQuality.shared.preferDownloadFirst {
+                if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: upcomingExt) { continue }
+                if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt) { continue }
+            }
 
             // 한 번에 한 곡만 미리 받는다: 약한 와이파이에서 여러 곡이 대역폭을 나눠 쓰면
             // 지금 듣는 곡과 다음 곡이 모두 늦어진다. 한 곡이 끝나면 다음 곡을 이어서 받는다.
@@ -789,8 +792,10 @@ final class AudioPlayer: NSObject, ObservableObject {
               let source = registry.source(for: track.sourceID, path: track.path),
               source.kind != .audioCD, source.directURL(forPath: track.path) == nil else { return }
         let ext = (track.path as NSString).pathExtension.lowercased()
-        if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
-        if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(ext) { return }
+        if !NetworkQuality.shared.preferDownloadFirst {
+            if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
+            if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(ext) { return }
+        }
         prefetchTasks[track.id] = Task { [weak self] in
             let url = try? await source.fileURL(forPath: track.path)
             await MainActor.run {
@@ -917,7 +922,16 @@ final class AudioPlayer: NSObject, ObservableObject {
                    (self.streamFLAC && StreamedPCM.extensions.contains(streamExt)) || (self.liveDSD && Self.isDSDPath(track.path, ext: streamExt)) {
                     try await Task.sleep(nanoseconds: 250_000_000)
                 }
-                if self.liveDSD, let streaming = source as? ByteStreamingSource,
+                // 와이파이가 느리면(또는 설정이 '항상 받은 뒤 재생') 스트리밍하지 않고 먼저 받는다
+                let slowNet = NetworkQuality.shared.preferDownloadFirst
+                if slowNet, source is ByteStreamingSource,
+                   (self.streamFLAC && StreamedPCM.extensions.contains(streamExt)) || (self.liveDSD && Self.isDSDPath(track.path, ext: streamExt)),
+                   self.prefetched[track.id] == nil, self.recentlyPlayed[track.id] == nil,
+                   TrackCache.shared.lookup(sourceID: track.sourceID, path: track.path) == nil {
+                    self.loadingDetail = "와이파이가 느려 먼저 받는 중…"
+                    DiagnosticsLog.log("play", "slow network: downloading \"\(track.title)\" before playing")
+                }
+                if !slowNet, self.liveDSD, let streaming = source as? ByteStreamingSource,
                    Self.isDSDPath(track.path, ext: streamExt),
                    self.prefetched[track.id] == nil, self.recentlyPlayed[track.id] == nil {
                     if await self.startStreamedDSD(source: source, streaming: streaming, track: track) { return }
@@ -925,7 +939,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 }
 
                 // FLAC / WAV / AIFF from a share plays from ranged reads, with no download first.
-                if self.streamFLAC, let streaming = source as? ByteStreamingSource,
+                if !slowNet, self.streamFLAC, let streaming = source as? ByteStreamingSource,
                    StreamedPCM.extensions.contains(streamExt),
                    self.prefetched[track.id] == nil, self.recentlyPlayed[track.id] == nil {
                     if await self.startStreamedFLAC(source: source, streaming: streaming, track: track) { return }

@@ -682,7 +682,9 @@ private actor SMBConnection {
         return try await withTimeout(downloadTimeout) {
             let reader = client.fileReader(path: path)
             do {
+                let started = ProcessInfo.processInfo.systemUptime
                 let data = try await reader.read(offset: offset, length: length)
+                NetworkQuality.shared.record(bytes: data.count, seconds: ProcessInfo.processInfo.systemUptime - started)
                 try? await reader.close()
                 return data
             } catch {
@@ -768,7 +770,9 @@ private actor SMBConnection {
                     try Task.checkCancellation()
                     try await gate?()
                     let want = UInt32(min(chunk, size - offset))
+                    let readStart = ProcessInfo.processInfo.systemUptime
                     let data = try await withTimeout(chunkTimeout) { try await r.read(offset: offset, length: want) }
+                    NetworkQuality.shared.record(bytes: data.count, seconds: ProcessInfo.processInfo.systemUptime - readStart)
                     if data.isEmpty { throw FileSourceError.timedOut }
                     try handle.write(contentsOf: data)
                     offset += UInt64(data.count)

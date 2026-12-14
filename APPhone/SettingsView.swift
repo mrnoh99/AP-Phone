@@ -18,6 +18,7 @@ struct SettingsView: View {
     @AppStorage(PredownloadPolicy.wifiOnlyKey) private var predownloadWifiOnly = true
     @AppStorage(PredownloadPolicy.chargingOnlyKey) private var predownloadChargingOnly = false
     @AppStorage(PredownloadPolicy.playModeKey) private var predownloadPlayMode = "slow"
+    @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
     @State private var cacheInfo = ""
     @State private var handoutNote: String?
     @State private var showingAddMedia = false
@@ -156,6 +157,11 @@ struct SettingsView: View {
                     Text(cacheInfo).font(.footnote).foregroundStyle(.secondary)
                     Toggle("셀룰러·핫스팟에서는 미리 받지 않기", isOn: $predownloadWifiOnly)
                     Toggle("충전 중일 때만 미리 받기", isOn: $predownloadChargingOnly)
+                    Picker("느린 와이파이일 때", selection: $slowWifiMode) {
+                        Text("자동").tag(0)
+                        Text("항상 받은 뒤 재생").tag(1)
+                        Text("항상 바로 스트리밍").tag(2)
+                    }
                     Picker("재생 중 미리 받기", selection: $predownloadPlayMode) {
                         Text("멈춤").tag("pause")
                         Text("천천히").tag("slow")
