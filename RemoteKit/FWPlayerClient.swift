@@ -284,7 +284,13 @@ final class FWPlayerClient: ObservableObject {
             return
         }
         let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
-        let choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
+        var choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
+        // 와이파이가 흔들려 쓰던 본체가 잠깐 안 보일 때, 보이는 다른 본체 하나에 멋대로 갈아타지 않는다
+        // (그쪽은 PIN 이 저장돼 있지 않아 PIN 을 다시 묻게 된다). 갈아타는 것은 그 본체의 PIN 이 이미 저장돼 있을 때만.
+        if let c = choice, c.name != last, !LocalLoopback.isOn, last != nil, FWPINStore.pin(for: c.name) == nil {
+            AppLog.shared.add("AllPlayer", "쓰던 본체(\(last ?? ""))가 안 보임 — 다른 본체(\(c.name))로 자동 전환하지 않음")
+            choice = nil
+        }
         if let choice { connect(to: choice) }
     }
 
