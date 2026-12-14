@@ -1505,10 +1505,10 @@ final class RemoteControlServer: ObservableObject {
     private func cachedPayloadResolvingMeta() async -> RemoteCachedTracks {
         let needs = await Task.detached { TrackCache.shared.list().contains { $0.path == nil } }.value
         if needs {
-            var candidates: [(sourceID: String, path: String)] = []
+            var candidates: [(sourceID: String, path: String, size: Int64?)] = []
             for smb in registry.sources.compactMap({ $0 as? SMBFileSource }) {
                 for (_, items) in await smb.allCachedListings() {
-                    for it in items where it.kind == .audio { candidates.append((smb.id, it.path)) }
+                    for it in items where it.kind == .audio { candidates.append((smb.id, it.path, it.size)) }
                 }
             }
             await Task.detached { TrackCache.shared.fillMissingMeta(candidates: candidates) }.value

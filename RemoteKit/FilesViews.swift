@@ -1798,7 +1798,10 @@ struct FilesCachedScreen: View {
                 if selected.contains(t.id) { selected.remove(t.id) } else { selected.insert(t.id) }
                 return
             }
-            guard let sid = t.sourceID, let path = t.path else { return }
+            guard let sid = t.sourceID, let path = t.path else {
+                app.showToast("이 곡은 서버 정보가 없어 재생할 수 없습니다. 지우고 다시 받아 주세요")
+                return
+            }
             app.placeFiles([FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)], .now, label: t.name)
         } label: {
             HStack {

@@ -899,7 +899,11 @@ final class AudioPlayer: NSObject, ObservableObject {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                guard let source = self.registry.source(for: track.sourceID, path: track.path) else {
+                // 받아 둔 곡이면 원래 곡의 서버 정보로 재생한다 — 서버가 안 닿아 다른 소스로 바뀌면 캐시를 못 찾기 때문
+                let cachedHere = TrackCache.shared.lookup(sourceID: track.sourceID, path: track.path) != nil
+                let resolved = (cachedHere ? self.registry.source(for: track.sourceID) : nil)
+                    ?? self.registry.source(for: track.sourceID, path: track.path)
+                guard let source = resolved else {
                     // A folder you added (external drive, iCloud…) vs a server: say which.
                     throw track.sourceID.hasPrefix("local:") ? FileSourceError.folderUnavailable
                                                              : FileSourceError.notConnected

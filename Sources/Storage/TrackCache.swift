@@ -192,17 +192,35 @@ final class TrackCache: @unchecked Sendable {
 
     /// 서버·경로 정보(meta.json)가 없는 옛 곡에, 알려진 곡 경로 후보 중 보관 폴더 이름이 같은 것을 찾아 채운다. 채운 곡 수를 돌려준다.
     @discardableResult
-    func fillMissingMeta(candidates: [(sourceID: String, path: String)]) -> Int {
+    func fillMissingMeta(candidates: [(sourceID: String, path: String, size: Int64?)]) -> Int {
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
-        let missing = Set(entries().map(\.dir).filter { !fm.fileExists(atPath: $0.appendingPathComponent(Self.metaName).path) }
+        var missing = Set(entries().map(\.dir).filter { !fm.fileExists(atPath: $0.appendingPathComponent(Self.metaName).path) }
             .map(\.lastPathComponent))
         guard !missing.isEmpty else { return 0 }
         var n = 0
+        // 1) 보관 폴더 이름(해시)이 같은 후보
         for c in candidates {
             let dir = folder(sourceID: c.sourceID, path: c.path)
             guard missing.contains(dir.lastPathComponent) else { continue }
             writeMetaIfMissing(dir: dir, sourceID: c.sourceID, path: c.path)
+            missing.remove(dir.lastPathComponent)
+            n += 1
+        }
+        // 2) 그래도 남은 곡: 파일 이름과 크기가 같은 후보가 하나뿐이면 그 곡으로 보고, 보관 폴더를 그 곡의 이름으로 옮긴다
+        //    (옛 방식으로 저장돼 이름이 달라진 경우에도 재생 때 캐시를 찾게 하려는 것)
+        for name in missing {
+            let dir = root.appendingPathComponent(name, isDirectory: true)
+            guard let file = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+                .first(where: { ![Self.pinName, Self.metaName, Self.autoName].contains($0.lastPathComponent) }),
+                  let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { continue }
+            let matches = candidates.filter { ($0.path as NSString).lastPathComponent == file.lastPathComponent && $0.size == Int64(size) }
+            guard matches.count == 1, let c = matches.first else { continue }
+            let target = folder(sourceID: c.sourceID, path: c.path)
+            if target != dir {
+                guard !fm.fileExists(atPath: target.path), (try? fm.moveItem(at: dir, to: target)) != nil else { continue }
+            }
+            writeMetaIfMissing(dir: target, sourceID: c.sourceID, path: c.path)
             n += 1
         }
         return n
