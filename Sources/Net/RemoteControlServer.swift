@@ -558,22 +558,20 @@ final class RemoteControlServer: ObservableObject {
                 return
             }
             predownloadTask = Task { [weak self] in
-                defer { self?.predownloadTask = nil }
                 guard let found = try? await smb.audioItems(in: path, recursive: true) else {
                     link.send(.notice("폴더의 곡 목록을 읽지 못했습니다"))
+                    self?.predownloadTask = nil
                     return
                 }
-                // SACD 이미지 안의 곡(가상 경로)과 2GB 가 넘는 파일은 건너뛴다
-                let audio = found.filter {
-                    $0.kind == .audio && SACDVirtualPath.split($0.path) == nil && ($0.size ?? 0) < 2 << 30
-                }
-                link.send(.notice("미리 받기 시작: \(audio.count)곡"))
-                var done = 0, failed = 0
-                for item in audio {
-                    if Task.isCancelled { break }
-                    do { try await smb.pinTrack(path: item.path); done += 1 } catch { failed += 1; if failed >= 3 { break } }
-                }
-                link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패"))
+                // 2GB 가 넘는 파일은 건너뛴다
+                let items = found.filter { $0.kind == .audio && ($0.size ?? 0) < 2 << 30 }
+                await self?.runPredownload(items.map { (sourceID, $0.path) }, link: link)
+            }
+
+        case .predownloadTracks(let tracks):
+            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            predownloadTask = Task { [weak self] in
+                await self?.runPredownload(tracks.map { ($0.sourceID, $0.path) }, link: link)
             }
 
         case .requestListingBundle(let sourceID):
@@ -1182,6 +1180,30 @@ final class RemoteControlServer: ObservableObject {
         return registry.unreachableSMB
             .filter { registry.browsingAlternative(forUnreachable: $0) == nil }
             .sorted()
+    }
+
+    /// 곡들을 순서대로 받아 캐시에 고정한다. SMB 서버의 곡만 받고(SACD 이미지 안의 곡 제외), 진행은 알림으로 알린다.
+    private func runPredownload(_ wanted: [(sourceID: String, path: String)], link: RemoteLink) async {
+        defer { predownloadTask = nil }
+        var seen = Set<String>()
+        var work: [(SMBFileSource, String)] = []
+        var skipped = 0
+        for (sourceID, path) in wanted {
+            guard seen.insert(sourceID + "\n" + path).inserted else { continue }
+            guard SACDVirtualPath.split(path) == nil, let smb = registry.source(for: sourceID) as? SMBFileSource else { skipped += 1; continue }
+            work.append((smb, path))
+        }
+        guard !work.isEmpty else {
+            link.send(.notice("미리 받을 수 있는 곡이 없습니다(SMB 서버의 곡만 가능)"))
+            return
+        }
+        link.send(.notice("미리 받기 시작: \(work.count)곡" + (skipped > 0 ? " (\(skipped)곡은 받을 수 없어 제외)" : "")))
+        var done = 0, failed = 0
+        for (smb, path) in work {
+            if Task.isCancelled { break }
+            do { try await smb.pinTrack(path: path); done += 1 } catch { failed += 1; if failed >= 3 { break } }
+        }
+        link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패"))
     }
 
     private func buildListing(sourceID: String, path: String, forceRefresh: Bool) async -> RemoteListing {

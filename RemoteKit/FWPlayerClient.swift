@@ -891,6 +891,15 @@ final class FWPlayerClient: ObservableObject {
         send(.predownloadFolder(sourceID: sourceID, path: path))
     }
 
+    /// 이 곡들(플레이리스트 등)을 본체에 미리 받아 둔다. 프로토콜 17 이상 본체만 된다.
+    func predownload(tracks: [FWRemoteQueueTrack]) {
+        guard (state?.protocolVersion ?? 0) >= 17 else {
+            onNotice?("본체 앱을 새 버전으로 갱신해야 미리 받아 둘 수 있습니다")
+            return
+        }
+        send(.predownloadTracks(tracks: tracks))
+    }
+
     func playFolder(sourceID: String, path: String, recursive: Bool = true, placement: String? = nil) {
         send(.playFolder(sourceID: sourceID, path: path, recursive: recursive, placement: placement))
     }

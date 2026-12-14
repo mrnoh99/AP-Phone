@@ -650,6 +650,7 @@ private struct FilesPlaylistScreen: View {
     @State private var renameText = ""
     @State private var confirmDelete = false
     @State private var confirmClear = false
+    @State private var confirmPredownload = false
     @State private var selecting = false
     @State private var selected: Set<String> = []
 
@@ -803,6 +804,9 @@ private struct FilesPlaylistScreen: View {
                     Button { app.placeFiles(tracks, .later, label: title) } label: {
                         Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
+                    Button { confirmPredownload = true } label: {
+                        Label("미리 받아 두기", systemImage: "arrow.down.circle")
+                    }
                     if driveChoices.count > 1 || filterSource != nil {
                         Divider()
                         Picker("드라이브별 보기", selection: $filterSource) {
@@ -854,6 +858,12 @@ private struct FilesPlaylistScreen: View {
                 refreshSoon()
             }
             Button("취소", role: .cancel) {}
+        }
+        .confirmationDialog("'\(title)' 의 \(shown.count)곡을 본체에 미리 받아 둘까요?", isPresented: $confirmPredownload, titleVisibility: .visible) {
+            Button("미리 받아 두기") { fw.predownload(tracks: shown) }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("본체 저장 공간을 쓰고 시간이 걸릴 수 있습니다(곡이 많거나 무손실이면 수십 GB). 와이파이가 좋은 곳에서 하세요. 받은 곡은 설정에서 지울 때까지 남습니다.")
         }
         .confirmationDialog("'\(title)' 의 모든 곡을 비울까요? (플레이리스트는 남습니다)", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("모두 비우기", role: .destructive) {
