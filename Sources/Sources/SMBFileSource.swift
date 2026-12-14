@@ -241,7 +241,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         }
         // 한 번 받아 둔 곡은 다시 받지 않는다(느린 와이파이·오프라인에서도 바로 재생)
         if let hit = TrackCache.shared.lookup(sourceID: id, path: path) {
-            if pin { TrackCache.shared.pin(hit) }
+            if pin { TrackCache.shared.pin(hit, sourceID: id, path: path) }
             return hit
         }
         // 받는 대로 디스크에 쓴다(전체를 메모리에 모으지 않음). 도중에 끊기면 받은 데까지는 두고 이어받는다.

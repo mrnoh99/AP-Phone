@@ -9,6 +9,7 @@ final class TrackCache: @unchecked Sendable {
     static let limitKey = "apphone.trackCacheLimitMB"
     static let defaultLimitMB = 2048
     private static let pinName = ".pinned"
+    private static let metaName = "meta.json"
     private static let keepNewest = 4
 
     private let root: URL
@@ -46,6 +47,7 @@ final class TrackCache: @unchecked Sendable {
         let url = dir.appendingPathComponent(fileName(path))
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.path)
+        writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
         return url
     }
 
@@ -65,16 +67,61 @@ final class TrackCache: @unchecked Sendable {
             return file
         }
         if pin { fm.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data()) }
+        writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
         TemporaryDownloads.remove(file)          // 비어 버린 임시 폴더 정리
         trimLocked()
         return dest
     }
 
     /// 이 캐시 안의 곡을 고정한다(한도로 지워지지 않게)
-    func pin(_ url: URL) {
+    func pin(_ url: URL, sourceID: String, path: String) {
         let dir = url.deletingLastPathComponent()
         guard dir.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL else { return }
         FileManager.default.createFile(atPath: dir.appendingPathComponent(Self.pinName).path, contents: Data())
+        writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
+    }
+
+    /// 목록에서 어떤 곡인지 알아볼 수 있게 서버와 경로를 곁에 적어 둔다.
+    private struct Meta: Codable { var sourceID: String; var path: String }
+
+    private func writeMetaIfMissing(dir: URL, sourceID: String, path: String) {
+        let url = dir.appendingPathComponent(Self.metaName)
+        guard !FileManager.default.fileExists(atPath: url.path),
+              let data = try? JSONEncoder().encode(Meta(sourceID: sourceID, path: path)) else { return }
+        try? data.write(to: url)
+    }
+
+    struct CachedItem {
+        var id: String
+        var sourceID: String?
+        var path: String?
+        var name: String
+        var size: Int64
+        var date: Date
+        var pinned: Bool
+    }
+
+    /// 받아 둔 곡 전체(고정한 곡 포함). 이 기능이 생기기 전에 받은 곡은 서버·경로를 모르고 파일 이름만 나온다.
+    func list() -> [CachedItem] {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        return entries().compactMap { e in
+            let files = ((try? fm.contentsOfDirectory(at: e.dir, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent != Self.pinName && $0.lastPathComponent != Self.metaName }
+            guard let file = files.first else { return nil }
+            let meta = (try? Data(contentsOf: e.dir.appendingPathComponent(Self.metaName)))
+                .flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
+            return CachedItem(id: e.dir.lastPathComponent, sourceID: meta?.sourceID, path: meta?.path,
+                              name: file.lastPathComponent, size: e.size, date: e.date, pinned: e.pinned)
+        }
+    }
+
+    /// 목록의 id(폴더 이름)로 곡을 지운다
+    func remove(ids: [String]) {
+        lock.lock(); defer { lock.unlock() }
+        for id in ids where !id.isEmpty && !id.contains("/") && !id.contains("..") {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(id, isDirectory: true))
+        }
     }
 
     private struct Entry { var dir: URL; var size: Int64; var date: Date; var pinned: Bool }
@@ -88,6 +135,7 @@ final class TrackCache: @unchecked Sendable {
             var pinned = false
             for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
                 if f.lastPathComponent == Self.pinName { pinned = true; continue }
+                if f.lastPathComponent == Self.metaName { continue }
                 size += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
             }
             let date = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
