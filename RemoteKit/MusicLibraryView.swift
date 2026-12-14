@@ -304,6 +304,7 @@ struct MusicLibraryView: View {
             LibraryHome(app: app, net: net, thumbs: app.thumbs)
                 .navigationTitle("보관함")
                 .navigationBarTitleDisplayMode(.large)
+                .toolbar { ToolbarItem(placement: .topBarLeading) { RoleChip() } }   // 이 기기의 역할
                 // 분류(플레이리스트·아티스트·앨범·곡) → 목록 화면
                 .navigationDestination(for: LibraryCategory.self) { category in
                     LibraryCategoryScreen(app: app, net: net, category: category, path: $path)

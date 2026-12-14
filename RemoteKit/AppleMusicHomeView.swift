@@ -132,6 +132,15 @@ struct AppleMusicHomeView: View {
             }
             .sheet(isPresented: $showSettings) { RemoteKitHooks.manageSources?() }
             .toolbar {
+                if mode != .search {
+                    // 제목 옆에 이 기기의 역할(단독/본체/리모트)을 보인다
+                    ToolbarItem(placement: .principal) {
+                        HStack(spacing: 8) {
+                            Text(mode.title).font(.headline)
+                            RoleChip()
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         // 1) 자신 이외에 연결된 기기 이름  2) 자신의 이름(설정에서 입력한 이름)
