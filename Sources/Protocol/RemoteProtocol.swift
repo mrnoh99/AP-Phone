@@ -252,6 +252,8 @@ struct RemotePredownloadProgress: Codable, Hashable {
     var slowReason: String? = nil
     /// 중단돼 남아 있는 곡 수(`running` 이 false 일 때만). 있으면 `resumePredownload` 로 이어받을 수 있다.
     var pending: Int? = nil
+    /// 멈춘 미리 받기를 본체가 자동으로 다시 시도할 시각(초, 1970 기준). 없으면 nil
+    var retryAt: Double? = nil
 }
 
 /// 저장된 폴더 목록 묶음의 한 조각(`requestListingBundle` 의 응답).

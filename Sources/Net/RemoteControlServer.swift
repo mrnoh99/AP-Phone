@@ -90,6 +90,10 @@ final class RemoteControlServer: ObservableObject {
     private var pdLastSample: (at: Date, bytes: Int64)?
     private var predownloadUserCancelled = false
     private var needsKeepSync = false
+    /// 연속 실패로 멈춘 미리 받기를 자동으로 다시 시도하는 예약(최대 5번, 5·10·15분 간격)
+    private var autoRetryTask: Task<Void, Never>?
+    private var autoRetryCount = 0
+    private var pdRetryAt: Double?
     /// 미리 받기에 실패한 곡과 이유(앱을 끌 때까지, 최대 100개)
     private var pdFailures: [RemotePredownloadFailure] = []
     /// 마지막으로 확인한 '늘 받아 두기' 곡 목록의 지문 — 재생 기록처럼 상관없는 변경에는 다시 훑지 않는다
@@ -584,6 +588,7 @@ final class RemoteControlServer: ObservableObject {
 
         case .predownloadFolder(let sourceID, let path):
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            resetAutoRetry()
             guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
                 link.send(.notice("이 소스는 미리 받아 둘 수 없습니다(SMB 서버만 가능)"))
                 return
@@ -605,7 +610,7 @@ final class RemoteControlServer: ObservableObject {
             } else {
                 let n = Self.loadQueue().count
                 if n > 0 {
-                    link.send(.predownloadProgress(RemotePredownloadProgress(total: n, done: 0, failed: 0, current: nil, running: false, pending: n)))
+                    link.send(.predownloadProgress(RemotePredownloadProgress(total: n, done: 0, failed: 0, current: nil, running: false, pending: n, retryAt: pdRetryAt)))
                 }
             }
             Task { [weak self] in
@@ -613,6 +618,7 @@ final class RemoteControlServer: ObservableObject {
                 link.send(.cachedTracks(await self.cachedPayloadResolvingMeta()))
             }
         case .cancelPredownload:
+            resetAutoRetry()
             if predownloadTask != nil {
                 predownloadUserCancelled = true
                 predownloadTask?.cancel()
@@ -629,6 +635,7 @@ final class RemoteControlServer: ObservableObject {
             }
         case .retryFailedPredownload:
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            resetAutoRetry()
             let failed = pdFailures.map { ($0.sourceID, $0.path) }
             guard !failed.isEmpty else { link.send(.notice("다시 받을 실패한 곡이 없습니다")); return }
             predownloadTask = Task { [weak self] in
@@ -636,6 +643,7 @@ final class RemoteControlServer: ObservableObject {
             }
         case .resumePredownload:
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            resetAutoRetry()
             let queue = Self.loadQueue()
             guard !queue.isEmpty else { link.send(.notice("이어서 받을 곡이 없습니다")); return }
             predownloadTask = Task { [weak self] in
@@ -656,6 +664,7 @@ final class RemoteControlServer: ObservableObject {
 
         case .predownloadTracks(let tracks):
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            resetAutoRetry()
             predownloadTask = Task { [weak self] in
                 await self?.runPredownload(tracks.map { ($0.sourceID, $0.path) }, link: link)
             }
@@ -1300,13 +1309,16 @@ final class RemoteControlServer: ObservableObject {
         }
         link?.send(.notice("미리 받기 시작: \(work.count)곡" + (skipped > 0 ? " (\(skipped)곡은 받을 수 없어 제외)" : "")))
         // 앱이 꺼져도 이어받을 수 있게 남은 목록을 저장해 둔다
+        if !auto { work = prioritized(work) }
         let items = work.map { PredownloadItem(sourceID: $0.sourceID, path: $0.path) }
         Self.saveQueue(items)
+        pdRetryAt = nil
         pdTotal = work.count; pdDone = 0; pdFailed = 0; pdPaused = nil; pdSpeed = 0
         let thisRun = Set(work.map { $0.sourceID + "\n" + $0.path })
         pdFailures.removeAll { thisRun.contains($0.id) }      // 다시 받는 곡의 지난 실패 기록은 지운다
         var stopIndex = work.count
         var stoppedEarly = false
+        var hitFailureLimit = false
         for (i, w) in work.enumerated() {
             if Task.isCancelled { stopIndex = i; stoppedEarly = true; break }
             if let free = TrackCache.freeBytes(), free < 1 << 30 {
@@ -1334,7 +1346,7 @@ final class RemoteControlServer: ObservableObject {
                     sourceID: w.sourceID, path: w.path, name: (w.path as NSString).lastPathComponent,
                     reason: predownloadFailureReason(error), at: Date().timeIntervalSince1970))
                 if pdFailures.count > 100 { pdFailures.removeFirst(pdFailures.count - 100) }
-                if pdFailed >= 3 { stopIndex = i + 1; stoppedEarly = true; break }
+                if pdFailed >= 3 { stopIndex = i + 1; stoppedEarly = true; hitFailureLimit = true; break }
             }
         }
         let remaining = Array(items[min(stopIndex, items.count)...])
@@ -1346,7 +1358,12 @@ final class RemoteControlServer: ObservableObject {
         }
         let pending = (stoppedEarly && !userStopped) ? remaining.count : nil
         pdPaused = nil
-        sendPredownloadProgress(running: false, pending: pending)
+        if hitFailureLimit && !userStopped && !remaining.isEmpty {
+            pdRetryAt = scheduleAutoRetry()
+        } else if !stoppedEarly || userStopped {
+            resetAutoRetry()
+        }
+        sendPredownloadProgress(running: false, pending: pending, retryAt: pdRetryAt)
         if userStopped {
             link?.send(.notice("미리 받기를 취소했습니다: \(pdDone)곡 완료"))
         } else if stoppedEarly {
@@ -1397,14 +1414,56 @@ final class RemoteControlServer: ObservableObject {
         return (count, bytes, unknown, already)
     }
 
-    private func sendPredownloadProgress(running: Bool, pending: Int? = nil) {
+    /// 지금 듣는 곡과 대기열의 다음 곡, 그다음 지금 듣는 곡이 있는 폴더의 곡을 먼저 받는다(나머지는 요청 순서 그대로).
+    private func prioritized(_ work: [(smb: SMBFileSource, sourceID: String, path: String)])
+        -> [(smb: SMBFileSource, sourceID: String, path: String)] {
+        let upcoming = Set(player.queue.prefix(8).map { $0.sourceID + "\n" + $0.path })
+        let current = player.currentTrack
+        let curDir = current.map { $0.sourceID + "\n" + ($0.path as NSString).deletingLastPathComponent }
+        func rank(_ w: (smb: SMBFileSource, sourceID: String, path: String)) -> Int {
+            if upcoming.contains(w.sourceID + "\n" + w.path) { return 0 }
+            if let curDir, curDir == w.sourceID + "\n" + (w.path as NSString).deletingLastPathComponent { return 1 }
+            return 2
+        }
+        return work.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+
+    private func resetAutoRetry() {
+        autoRetryTask?.cancel()
+        autoRetryTask = nil
+        autoRetryCount = 0
+        pdRetryAt = nil
+    }
+
+    /// 연속 실패로 멈췄을 때 잠시 뒤 남은 곡을 다시 받는다. 다시 해도 소용없는 이유(로그인·권한·공간 부족)면 하지 않는다.
+    /// 다시 시도할 시각(초)을 돌려주고, 하지 않으면 nil.
+    private func scheduleAutoRetry() -> Double? {
+        let hopeless = ["로그인", "권한", "공유 이름", "저장 공간"]
+        if pdFailures.suffix(3).allSatisfy({ f in hopeless.contains { f.reason.contains($0) } }) { return nil }
+        guard autoRetryCount < 5 else { return nil }
+        autoRetryCount += 1
+        let seconds = UInt64(min(autoRetryCount, 3) * 5 * 60)
+        autoRetryTask?.cancel()
+        autoRetryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.predownloadTask == nil else { return }
+            let queue = Self.loadQueue()
+            guard !queue.isEmpty else { return }
+            self.predownloadTask = Task { [weak self] in
+                await self?.runPredownload(queue.map { ($0.sourceID, $0.path) }, link: nil)
+            }
+        }
+        return Date().timeIntervalSince1970 + Double(seconds)
+    }
+
+    private func sendPredownloadProgress(running: Bool, pending: Int? = nil, retryAt: Double? = nil) {
         let p = RemotePredownloadProgress(
             total: pdTotal, done: pdDone, failed: pdFailed,
             current: running ? pdCurrent : nil, running: running,
             bytesDone: running && pdBytesTotal > 0 ? pdBytes : nil,
             bytesTotal: running && pdBytesTotal > 0 ? pdBytesTotal : nil,
             bytesPerSecond: running && pdSpeed > 0 ? pdSpeed : nil,
-            pausedReason: running ? pdPaused : nil, slowReason: running ? pdSlow : nil, pending: pending)
+            pausedReason: running ? pdPaused : nil, slowReason: running ? pdSlow : nil, pending: pending, retryAt: retryAt)
         lastPredownloadProgress = p
         pdLastSend = Date()
         for client in clients.values where client.isAuthenticated { client.link.send(.predownloadProgress(p)) }

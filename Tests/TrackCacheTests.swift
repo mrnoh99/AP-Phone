@@ -77,4 +77,31 @@ final class TrackCacheTests: XCTestCase {
         cache.releasePartial(a!)
         XCTAssertNotNil(cache.claimPartial(sourceID: "smb:X", path: "p.flac"))
     }
+
+    func testIndexStaysConsistentAfterChanges() throws {
+        let a = try tempFile("a.flac", bytes: 500)
+        let b = try tempFile("b.flac", bytes: 700)
+        cache.adopt(a, sourceID: "smb:X", path: "d/a.flac", pin: true)
+        cache.adopt(b, sourceID: "smb:X", path: "d/b.flac", pin: false)
+        XCTAssertEqual(cache.list().count, 2)
+        XCTAssertEqual(cache.usage().pinned, 500)
+        XCTAssertEqual(cache.usage().cached, 700)
+        cache.remove(ids: [cache.entryID(sourceID: "smb:X", path: "d/b.flac")])
+        XCTAssertEqual(cache.list().count, 1, "지운 곡이 목록에서 빠진다")
+        XCTAssertNil(cache.lookup(sourceID: "smb:X", path: "d/b.flac"))
+        XCTAssertEqual(cache.list().first?.path, "d/a.flac")
+    }
+
+    func testMissingMetaRecoveredByNameAndSize() throws {
+        // 옛 방식으로 저장돼 보관 폴더 이름이 다르고 정보 파일도 없는 곡
+        let oldDir = root.appendingPathComponent("0123456789abcdef", isDirectory: true)
+        try FileManager.default.createDirectory(at: oldDir, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 321).write(to: oldDir.appendingPathComponent("x.flac"))
+        FileManager.default.createFile(atPath: oldDir.appendingPathComponent(".pinned").path, contents: Data())
+        XCTAssertNil(cache.list().first?.path)
+        let n = cache.fillMissingMeta(candidates: [("smb:X", "alb/x.flac", 321), ("smb:X", "other/y.flac", 5)])
+        XCTAssertEqual(n, 1)
+        XCTAssertNotNil(cache.lookup(sourceID: "smb:X", path: "alb/x.flac"), "복구한 뒤에는 서버 정보로 캐시를 찾는다")
+        XCTAssertEqual(cache.list().first?.path, "alb/x.flac")
+    }
 }

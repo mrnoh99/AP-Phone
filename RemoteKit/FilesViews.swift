@@ -114,6 +114,12 @@ private struct FilesRootScreen: View {
             }
 
             if fw.isConnected {
+                if let down = fw.library?.unreachableSources, !down.isEmpty {
+                    Section {
+                        Label("서버 \(down.count)개에 닿지 않음 · 받아 둔 곡만 재생됩니다", systemImage: "wifi.slash")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                }
                 if let manage = RemoteKitHooks.manageSources {
                     Section {
                         Button { showManageSources = true } label: {
@@ -241,6 +247,21 @@ private extension String {
 }
 
 private struct FilesFolderScreen: View {
+    /// 폴더마다 그 아래에 받아 둔 곡이 몇 곡인지(상위 폴더에도 모두 센다)
+    private static func cachedFolderCountMap(_ c: FWRemoteCachedTracks?) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for i in c?.items ?? [] {
+            guard let s = i.sourceID, let p = i.path else { continue }
+            var dir = (p as NSString).deletingLastPathComponent
+            while true {
+                counts[s + "\n" + dir, default: 0] += 1
+                if dir.isEmpty { break }
+                dir = (dir as NSString).deletingLastPathComponent
+            }
+        }
+        return counts
+    }
+
     private static func cachedKeySet(_ c: FWRemoteCachedTracks?) -> Set<String> {
         Set((c?.items ?? []).compactMap { i in
             guard let s = i.sourceID, let p = i.path else { return nil }
@@ -260,6 +281,11 @@ private struct FilesFolderScreen: View {
     @State private var predownloadRequest: PredownloadRequest?
     /// 본체에 받아 둔 곡(서버 + 경로). 파일 홈에서 이미 받아 온 목록을 쓴다
     @State private var cachedKeys: Set<String> = []
+    /// 폴더(하위 포함)별로 받아 둔 곡 수 — 키는 서버 + "\n" + 폴더 경로
+    @State private var cachedFolderCounts: [String: Int] = [:]
+    /// 서버에 닿지 않을 때 받아 둔 곡만 보이게 하는 스위치
+    @AppStorage("apphone.filesCachedOnly") private var cachedOnly = false
+    private var serverDown: Bool { fw.library?.unreachableSources?.contains(sourceID) == true }
 
     var body: some View {
         Group {
@@ -321,8 +347,8 @@ private struct FilesFolderScreen: View {
         }
         // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
         .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
-        .onChange(of: fw.cachedTracks) { c in cachedKeys = Self.cachedKeySet(c) }
-        .task { cachedKeys = Self.cachedKeySet(fw.cachedTracks) }
+        .onChange(of: fw.cachedTracks) { c in cachedKeys = Self.cachedKeySet(c); cachedFolderCounts = Self.cachedFolderCountMap(c) }
+        .task { cachedKeys = Self.cachedKeySet(fw.cachedTracks); cachedFolderCounts = Self.cachedFolderCountMap(fw.cachedTracks) }
         .task(id: "\(fw.isConnected)|\(path)") {
             guard fw.isConnected else { return }
             for attempt in 0..<4 {
@@ -381,11 +407,25 @@ private struct FilesFolderScreen: View {
                     Label("이 서버에 닿지 않아 '\(via)' 의 같은 폴더를 보여 줍니다", systemImage: "arrow.triangle.swap")
                         .font(.footnote).foregroundStyle(.orange)
                 }
-                ForEach(items) { item in
+                if serverDown {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("서버에 닿지 않음 · 받아 둔 곡만 재생됩니다", systemImage: "wifi.slash")
+                            .font(.footnote).foregroundStyle(.orange)
+                        Toggle("받아 둔 곡만 보기", isOn: $cachedOnly).font(.footnote)
+                    }
+                }
+                ForEach(items.filter { item in
+                    guard serverDown, cachedOnly else { return true }
+                    return item.kind == .directory
+                        ? (cachedFolderCounts[sourceID + "\n" + item.path] ?? 0) > 0
+                        : cachedKeys.contains(sourceID + "\n" + item.path)
+                }) { item in
                     switch item.kind {
                     case .directory:
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
-                            LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
+                            LibraryRow(title: item.name,
+                                       subtitle: cachedFolderCounts[sourceID + "\n" + item.path].map { "⬇︎ 받아 둔 곡 \($0)곡" },
+                                       leading: .icon("folder.fill"))
                         }
                         .contextMenu {
                             Button { predownloadRequest = .folder(sourceID: sourceID, path: item.path, title: item.name) } label: {
@@ -1581,6 +1621,10 @@ struct PredownloadBanner: View {
                 } else if let n = p.pending, n > 0 {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("미리 받기가 멈췄습니다 · \(n)곡 남음").font(.subheadline.weight(.semibold))
+                        if let at = p.retryAt, at > Date().timeIntervalSince1970 {
+                            let m = max(1, Int((at - Date().timeIntervalSince1970) / 60))
+                            Text("약 \(m)분 뒤 본체가 자동으로 다시 시도합니다").font(.caption).foregroundStyle(.secondary)
+                        }
                         HStack {
                             Button("이어받기") { fw.resumePredownload() }.buttonStyle(.borderedProminent)
                             Button("버리기", role: .destructive) { fw.cancelPredownload() }.buttonStyle(.bordered)
@@ -1634,7 +1678,12 @@ struct FilesStatusScreen: View {
                     if let f = c.freeBytes { row("남은 공간", size(f), f < 1 << 30 ? .red : nil) }
                     if let p = c.partialBytes, p > 0 { row("받다 만 파일", size(p), nil) }
                     let unknown = items.filter { $0.path == nil }.count
-                    if unknown > 0 { row("서버 정보 없는 곡", "\(unknown)곡 — 지우고 다시 받아야 재생됩니다", .orange) }
+                    if unknown > 0 {
+                        row("서버 정보 없는 곡", "\(unknown)곡 — 지우고 다시 받아야 재생됩니다", .orange)
+                        Button("서버 정보 없는 곡 모두 지우기", role: .destructive) {
+                            fw.removeCachedTracks(ids: items.filter { $0.path == nil }.map(\.id))
+                        }
+                    }
                 } else {
                     Text(fw.isConnected ? "불러오는 중…" : "본체에 연결되어 있지 않습니다.").foregroundStyle(.secondary)
                 }
@@ -1683,19 +1732,93 @@ struct FilesCachedScreen: View {
     @State private var confirmAll = false
     @State private var selecting = false
     @State private var selected: Set<String> = []
+    @State private var query = ""
+    @AppStorage("apphone.cachedGrouped") private var grouped = true
+    @AppStorage("apphone.cachedSort") private var sortRaw = "name"      // name / recent / size
 
     private var items: [FWRemoteCachedTrack] { fw.cachedTracks?.items ?? [] }
-    private var pinned: [FWRemoteCachedTrack] {
-        items.filter(\.pinned).sorted { ($0.path ?? $0.name) < ($1.path ?? $1.name) }
+    /// 검색어에 맞는 곡
+    private var filtered: [FWRemoteCachedTrack] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? items : items.filter { ($0.path ?? $0.name).localizedCaseInsensitiveContains(q) }
     }
-    private var kept: [FWRemoteCachedTrack] { items.filter { !$0.pinned }.sorted { $0.date > $1.date } }
+    private func ordered(_ a: [FWRemoteCachedTrack]) -> [FWRemoteCachedTrack] {
+        switch sortRaw {
+        case "recent": return a.sorted { $0.date > $1.date }
+        case "size": return a.sorted { $0.size > $1.size }
+        default: return a.sorted { ($0.path ?? $0.name) < ($1.path ?? $1.name) }
+        }
+    }
+    private var pinned: [FWRemoteCachedTrack] { ordered(filtered.filter(\.pinned)) }
+    private var kept: [FWRemoteCachedTrack] { ordered(filtered.filter { !$0.pinned }) }
 
-    /// 화면에 보이는 순서(미리 받아 둔 곡 → 보관 중)대로 재생할 곡
-    private var playable: [FWRemoteQueueTrack] {
-        (pinned + kept).compactMap { t in
+    /// 앨범(폴더) 묶음
+    private struct Album: Identifiable {
+        var id: String
+        var title: String
+        var parent: String
+        var tracks: [FWRemoteCachedTrack]
+        var bytes: Int64 { tracks.reduce(0) { $0 + $1.size } }
+    }
+    private var albums: [Album] {
+        let noInfo = "\u{0}none"
+        let groups = Dictionary(grouping: filtered) { t in t.path.map { ($0 as NSString).deletingLastPathComponent } ?? noInfo }
+        let list = groups.map { key, tracks -> Album in
+            let title = key == noInfo ? "서버 정보 없는 곡" : (key.isEmpty ? "(최상위)" : (key as NSString).lastPathComponent)
+            let parent = key == noInfo || key.isEmpty ? "" : (key as NSString).deletingLastPathComponent
+            return Album(id: key, title: title, parent: parent, tracks: ordered(tracks))
+        }
+        switch sortRaw {
+        case "recent": return list.sorted { ($0.tracks.map(\.date).max() ?? 0) > ($1.tracks.map(\.date).max() ?? 0) }
+        case "size": return list.sorted { $0.bytes > $1.bytes }
+        default: return list.sorted { $0.id < $1.id }
+        }
+    }
+
+    private func queueTracks(_ list: [FWRemoteCachedTrack]) -> [FWRemoteQueueTrack] {
+        list.compactMap { t in
             guard let sid = t.sourceID, let path = t.path else { return nil }
             return FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)
         }
+    }
+
+    /// 화면에 보이는 순서대로 재생할 곡
+    private var playable: [FWRemoteQueueTrack] {
+        grouped ? queueTracks(albums.flatMap(\.tracks)) : queueTracks(pinned + kept)
+    }
+
+    @ViewBuilder private func albumHeader(_ a: Album) -> some View {
+        let q = queueTracks(a.tracks)
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text("\(a.tracks.count)곡 · \(size(a.bytes))" + (a.parent.isEmpty ? "" : " · " + a.parent))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Menu {
+                Button { app.placeFiles(q, .now, label: a.title) } label: { Label("앨범 재생", systemImage: "play.fill") }
+                    .disabled(q.isEmpty)
+                Button { app.placeFiles(q.shuffled(), .now, label: a.title) } label: { Label("앨범 셔플 재생", systemImage: "shuffle") }
+                    .disabled(q.isEmpty)
+                Button { app.placeFiles(q, .next, label: a.title) } label: {
+                    Label("앨범 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                .disabled(q.isEmpty)
+                Button { app.placeFiles(q, .later, label: a.title) } label: {
+                    Label("앨범 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+                .disabled(q.isEmpty)
+                Divider()
+                Button(role: .destructive) { fw.removeCachedTracks(ids: a.tracks.map(\.id)) } label: {
+                    Label("이 앨범 지우기", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3)
+            }
+            .disabled(!fw.isConnected)
+        }
+        .textCase(nil)
     }
 
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
@@ -1722,18 +1845,28 @@ struct FilesCachedScreen: View {
                     .buttonStyle(.bordered)
                 }
             }
-            if !pinned.isEmpty {
-                Section("미리 받아 둔 곡 (\(pinned.count)곡 · \(size(pinned.reduce(0) { $0 + $1.size })))") {
-                    ForEach(pinned) { row($0) }
+            if grouped {
+                ForEach(albums) { album in
+                    Section { ForEach(album.tracks) { row($0) } } header: { albumHeader(album) }
+                }
+            } else {
+                if !pinned.isEmpty {
+                    Section("미리 받아 둔 곡 (\(pinned.count)곡 · \(size(pinned.reduce(0) { $0 + $1.size })))") {
+                        ForEach(pinned) { row($0) }
+                    }
+                }
+                if !kept.isEmpty {
+                    Section("보관 중 (\(kept.count)곡 · \(size(kept.reduce(0) { $0 + $1.size })) · 오래 안 들으면 자동으로 지워짐)") {
+                        ForEach(kept) { row($0) }
+                    }
                 }
             }
-            if !kept.isEmpty {
-                Section("보관 중 (\(kept.count)곡 · \(size(kept.reduce(0) { $0 + $1.size })) · 오래 안 들으면 자동으로 지워짐)") {
-                    ForEach(kept) { row($0) }
-                }
+            if !query.isEmpty, filtered.isEmpty {
+                Text("'\(query)' 와 맞는 곡이 없습니다.").foregroundStyle(.secondary)
             }
         }
         .listStyle(.plain)
+        .searchable(text: $query, prompt: "받아 둔 곡 검색")
         .bottomClearance()
         .navigationTitle("받아 둔 곡")
         .navigationBarTitleDisplayMode(.inline)
@@ -1757,12 +1890,23 @@ struct FilesCachedScreen: View {
                     }
                     .disabled(playable.isEmpty)
                     Divider()
+                    Toggle(isOn: $grouped) { Label("앨범별로 묶기", systemImage: "rectangle.stack") }
+                    Picker("정렬", selection: $sortRaw) {
+                        Text("이름순").tag("name")
+                        Text("최근 받은 순").tag("recent")
+                        Text("용량 큰 순").tag("size")
+                    }
+                    Divider()
                     Button { selected = []; selecting.toggle() } label: {
                         Label(selecting ? "선택 끝내기" : "선택하여 지우기", systemImage: "checkmark.circle")
                     }
                     .disabled(items.isEmpty)
                     Divider()
-                    Button(role: .destructive) { fw.removeCachedTracks(ids: kept.map(\.id)) } label: {
+                    Button(role: .destructive) { fw.removeCachedTracks(ids: items.filter { $0.path == nil }.map(\.id)) } label: {
+                        Label("서버 정보 없는 곡 모두 지우기", systemImage: "questionmark.folder")
+                    }
+                    .disabled(!items.contains { $0.path == nil })
+                    Button(role: .destructive) { fw.removeCachedTracks(ids: items.filter { !$0.pinned }.map(\.id)) } label: {
                         Label("보관 중인 곡 모두 지우기", systemImage: "trash")
                     }
                     .disabled(kept.isEmpty)

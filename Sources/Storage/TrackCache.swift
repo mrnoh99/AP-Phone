@@ -31,6 +31,7 @@ final class TrackCache: @unchecked Sendable {
     var limitBytes: Int64 {
         let want = requestedLimitBytes
         guard want > 0 else { return 0 }
+        lock.lock(); defer { lock.unlock() }
         return clamp(want, held: entries().filter { !$0.pinned }.reduce(Int64(0)) { $0 + $1.size })
     }
 
@@ -125,7 +126,7 @@ final class TrackCache: @unchecked Sendable {
             try? fm.removeItem(at: auto)
             n += 1
         }
-        if n > 0 { trimLocked() }
+        if n > 0 { invalidateLocked(); trimLocked() }
         return n
     }
 
@@ -140,7 +141,13 @@ final class TrackCache: @unchecked Sendable {
         let url = dir.appendingPathComponent(fileName(path))
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.path)
-        writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
+        lock.lock()
+        if writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path) {
+            invalidateLocked()
+        } else if let i = entriesCache?.firstIndex(where: { $0.dir == dir }) {
+            entriesCache?[i].date = Date()           // 목록의 사용 시각만 맞춘다
+        }
+        lock.unlock()
         return url
     }
 
@@ -165,6 +172,12 @@ final class TrackCache: @unchecked Sendable {
         }
         writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
         TemporaryDownloads.remove(file)          // 비어 버린 임시 폴더 정리
+        if entriesCache != nil {                 // 목록 색인에 새 곡만 더한다(전체를 다시 읽지 않는다)
+            let size = Int64((try? dest.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            entriesCache?.removeAll { $0.dir == dir }
+            entriesCache?.append(Entry(dir: dir, size: size, date: Date(), pinned: pin,
+                                       name: dest.lastPathComponent, meta: Meta(sourceID: sourceID, path: path)))
+        }
         trimLocked()
         return dest
     }
@@ -185,6 +198,7 @@ final class TrackCache: @unchecked Sendable {
             try? fm.removeItem(at: dir.appendingPathComponent(Self.autoName))     // 직접 고정하면 자동 정리 대상에서 뺀다
         }
         writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path)
+        lock.lock(); invalidateLocked(); lock.unlock()
     }
 
     /// 목록에서 어떤 곡인지 알아볼 수 있게 서버와 경로를 곁에 적어 둔다.
@@ -223,14 +237,17 @@ final class TrackCache: @unchecked Sendable {
             writeMetaIfMissing(dir: target, sourceID: c.sourceID, path: c.path)
             n += 1
         }
+        if n > 0 { invalidateLocked() }
         return n
     }
 
-    private func writeMetaIfMissing(dir: URL, sourceID: String, path: String) {
+    /// 정보 파일이 없어 새로 썼으면 true
+    @discardableResult
+    private func writeMetaIfMissing(dir: URL, sourceID: String, path: String) -> Bool {
         let url = dir.appendingPathComponent(Self.metaName)
         guard !FileManager.default.fileExists(atPath: url.path),
-              let data = try? JSONEncoder().encode(Meta(sourceID: sourceID, path: path)) else { return }
-        try? data.write(to: url)
+              let data = try? JSONEncoder().encode(Meta(sourceID: sourceID, path: path)) else { return false }
+        return (try? data.write(to: url)) != nil
     }
 
     struct CachedItem {
@@ -246,15 +263,10 @@ final class TrackCache: @unchecked Sendable {
     /// 받아 둔 곡 전체(고정한 곡 포함). 이 기능이 생기기 전에 받은 곡은 서버·경로를 모르고 파일 이름만 나온다.
     func list() -> [CachedItem] {
         lock.lock(); defer { lock.unlock() }
-        let fm = FileManager.default
         return entries().compactMap { e in
-            let files = ((try? fm.contentsOfDirectory(at: e.dir, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.lastPathComponent != Self.pinName && $0.lastPathComponent != Self.metaName && $0.lastPathComponent != Self.autoName }
-            guard let file = files.first else { return nil }
-            let meta = (try? Data(contentsOf: e.dir.appendingPathComponent(Self.metaName)))
-                .flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
-            return CachedItem(id: e.dir.lastPathComponent, sourceID: meta?.sourceID, path: meta?.path,
-                              name: file.lastPathComponent, size: e.size, date: e.date, pinned: e.pinned)
+            guard let name = e.name else { return nil }
+            return CachedItem(id: e.dir.lastPathComponent, sourceID: e.meta?.sourceID, path: e.meta?.path,
+                              name: name, size: e.size, date: e.date, pinned: e.pinned)
         }
     }
 
@@ -264,24 +276,48 @@ final class TrackCache: @unchecked Sendable {
         for id in ids where !id.isEmpty && !id.contains("/") && !id.contains("..") {
             try? FileManager.default.removeItem(at: root.appendingPathComponent(id, isDirectory: true))
         }
+        invalidateLocked()
     }
 
-    private struct Entry { var dir: URL; var size: Int64; var date: Date; var pinned: Bool }
+    private struct Entry {
+        var dir: URL; var size: Int64; var date: Date; var pinned: Bool
+        var name: String?       // 곡 파일 이름
+        var meta: Meta?         // 서버·경로(옛 곡은 nil)
+    }
 
+    /// 목록 색인: 곡이 수천 개여도 매번 폴더를 전부 읽지 않게 메모리에 두고, 바뀔 때만 다시 만든다.
+    private var entriesCache: [Entry]?
+    private var entriesCacheAt = Date.distantPast
+    private func invalidateLocked() { entriesCache = nil }
+
+    /// (잠금을 잡은 상태에서 부른다)
     private func entries() -> [Entry] {
+        // 시스템이 캐시 폴더를 비웠을 수도 있어 2분이 지나면 다시 읽는다
+        if let c = entriesCache, Date().timeIntervalSince(entriesCacheAt) < 120 { return c }
+        let fresh = scanEntries()
+        entriesCache = fresh
+        entriesCacheAt = Date()
+        return fresh
+    }
+
+    private func scanEntries() -> [Entry] {
         let fm = FileManager.default
         guard let dirs = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]) else { return [] }
         return dirs.compactMap { dir in
             guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
             var size: Int64 = 0
             var pinned = false
+            var name: String?
             for f in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
                 if f.lastPathComponent == Self.pinName { pinned = true; continue }
                 if f.lastPathComponent == Self.metaName || f.lastPathComponent == Self.autoName { continue }
+                if name == nil { name = f.lastPathComponent }
                 size += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
             }
             let date = (try? dir.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-            return Entry(dir: dir, size: size, date: date, pinned: pinned)
+            let meta = (try? Data(contentsOf: dir.appendingPathComponent(Self.metaName)))
+                .flatMap { try? JSONDecoder().decode(Meta.self, from: $0) }
+            return Entry(dir: dir, size: size, date: date, pinned: pinned, name: name, meta: meta)
         }
     }
 
@@ -293,6 +329,7 @@ final class TrackCache: @unchecked Sendable {
         var i = unpinned.count - 1
         while total > limit, i >= Self.keepNewest {
             try? FileManager.default.removeItem(at: unpinned[i].dir)
+            entriesCache?.removeAll { $0.dir == unpinned[i].dir }
             total -= unpinned[i].size
             i -= 1
         }
@@ -309,6 +346,7 @@ final class TrackCache: @unchecked Sendable {
     func clear(includePinned: Bool) {
         lock.lock(); defer { lock.unlock() }
         for e in entries() where includePinned || !e.pinned { try? FileManager.default.removeItem(at: e.dir) }
+        invalidateLocked()
         if includePinned {
             for f in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             where f.pathExtension == "part" && !activePartials.contains(f.lastPathComponent) {
