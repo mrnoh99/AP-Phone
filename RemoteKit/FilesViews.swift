@@ -80,6 +80,12 @@ private struct FilesRootScreen: View {
             PredownloadBanner(fw: fw)
             NewSongsBanner(fw: fw)
             Section {
+                HStack(spacing: 8) {
+                    RoleChip()
+                    Text((AppRole.stored() ?? .standalone).shortHint)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
                 HStack(spacing: 10) {
                     Circle().fill(statusColor).frame(width: 9, height: 9)
                     VStack(alignment: .leading, spacing: 2) {

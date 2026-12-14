@@ -86,3 +86,37 @@ public enum AppRole: String, CaseIterable, Identifiable {
         d.set(role.usesLoopback ? hostPIN(d) : (d.string(forKey: remoteCodeKey) ?? ""), forKey: "pairingCode")
     }
 }
+
+import SwiftUI
+
+public extension AppRole {
+    /// 화면에 보이는 한 줄 설명(칩 옆에 붙인다)
+    var shortHint: String {
+        switch self {
+        case .standalone: return "이 기기에서 재생"
+        case .host: return "이 기기에서 재생 · 리모트가 붙을 수 있음"
+        case .remote: return "재생은 본체에서"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .standalone: return .blue
+        case .host: return .orange
+        case .remote: return .purple
+        }
+    }
+}
+
+/// 이 기기의 역할(단독/본체/리모트)을 한눈에 보여 주는 칩
+public struct RoleChip: View {
+    let role: AppRole
+    public init(role: AppRole = AppRole.stored() ?? .standalone) { self.role = role }
+    public var body: some View {
+        Label(role.title, systemImage: role.symbol)
+            .font(.caption.weight(.bold))
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .foregroundStyle(role.tint)
+            .background(role.tint.opacity(0.15), in: Capsule())
+            .accessibilityLabel("이 기기의 역할: \(role.title)")
+    }
+}
