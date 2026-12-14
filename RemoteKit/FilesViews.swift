@@ -660,6 +660,8 @@ private struct FileTrackRow: View {
                 addToQueue: { app.queueFiles([track], next: false, label: track.title) },
                 nextFromHere: { app.queueFiles(Array(folderTracks[index...]), next: true, label: "여기부터 \(folderTracks.count - index)곡") },
                 queueFromHere: { app.queueFiles(Array(folderTracks[index...]), next: false, label: "여기부터 \(folderTracks.count - index)곡") })
+            Divider()
+            Button { fw.predownload(tracks: [track]) } label: { Label("이 곡 미리 받아 두기", systemImage: "arrow.down.circle") }
         }
         // 다른 곡 목록과 같은 스와이프: 오른쪽으로 밀면 다음에 재생, 왼쪽으로 밀면 대기열에 추가
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
@@ -827,6 +829,10 @@ private struct FilesPlaylistScreen: View {
                                 addToQueue: { app.queueFiles([t], next: false, label: t.title) },
                                 nextFromHere: { app.queueFiles(rest, next: true, label: "여기부터 \(rest.count)곡") },
                                 queueFromHere: { app.queueFiles(rest, next: false, label: "여기부터 \(rest.count)곡") })
+                            if off == nil {
+                                Divider()
+                                Button { fw.predownload(tracks: [t]) } label: { Label("이 곡 미리 받아 두기", systemImage: "arrow.down.circle") }
+                            }
                         }
                     }
                     .onMove(perform: filterSource == nil ? { from, to in
@@ -1179,6 +1185,10 @@ struct FilesQueueView: View {
                 addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
                 nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
                 queueFromHere: { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") })
+            if let q = qt {
+                Divider()
+                Button { fw.predownload(tracks: [q]) } label: { Label("이 곡 미리 받아 두기", systemImage: "arrow.down.circle") }
+            }
         }
     }
 
@@ -1209,6 +1219,10 @@ struct FilesQueueView: View {
                     addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
                     nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
                     queueFromHere: { app.queueFiles(fromHere(index), next: false, label: "여기부터 \(fromHere(index).count)곡") })
+                if let q = qt {
+                    Divider()
+                    Button { fw.predownload(tracks: [q]) } label: { Label("이 곡 미리 받아 두기", systemImage: "arrow.down.circle") }
+                }
             }
             if !isCurrent {
                 handle(index: index)
