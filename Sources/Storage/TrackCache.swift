@@ -190,6 +190,24 @@ final class TrackCache: @unchecked Sendable {
     /// 목록에서 어떤 곡인지 알아볼 수 있게 서버와 경로를 곁에 적어 둔다.
     private struct Meta: Codable { var sourceID: String; var path: String }
 
+    /// 서버·경로 정보(meta.json)가 없는 옛 곡에, 알려진 곡 경로 후보 중 보관 폴더 이름이 같은 것을 찾아 채운다. 채운 곡 수를 돌려준다.
+    @discardableResult
+    func fillMissingMeta(candidates: [(sourceID: String, path: String)]) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        let missing = Set(entries().map(\.dir).filter { !fm.fileExists(atPath: $0.appendingPathComponent(Self.metaName).path) }
+            .map(\.lastPathComponent))
+        guard !missing.isEmpty else { return 0 }
+        var n = 0
+        for c in candidates {
+            let dir = folder(sourceID: c.sourceID, path: c.path)
+            guard missing.contains(dir.lastPathComponent) else { continue }
+            writeMetaIfMissing(dir: dir, sourceID: c.sourceID, path: c.path)
+            n += 1
+        }
+        return n
+    }
+
     private func writeMetaIfMissing(dir: URL, sourceID: String, path: String) {
         let url = dir.appendingPathComponent(Self.metaName)
         guard !FileManager.default.fileExists(atPath: url.path),

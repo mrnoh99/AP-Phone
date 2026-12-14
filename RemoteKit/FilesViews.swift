@@ -1653,7 +1653,8 @@ struct FilesCachedScreen: View {
 
     @ViewBuilder private func row(_ t: FWRemoteCachedTrack) -> some View {
         let folder = t.path.map { ($0 as NSString).deletingLastPathComponent } ?? ""
-        let sub = [folder.isEmpty ? nil : folder, size(t.size)].compactMap { $0 }.joined(separator: " · ")
+        let sub = [folder.isEmpty ? nil : folder, size(t.size), t.path == nil ? "서버 정보 없음 · 지우고 다시 받으면 재생 가능" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
         Button {
             if selecting {
                 if selected.contains(t.id) { selected.remove(t.id) } else { selected.insert(t.id) }

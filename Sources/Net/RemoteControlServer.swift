@@ -606,7 +606,7 @@ final class RemoteControlServer: ObservableObject {
                     link.send(.predownloadProgress(RemotePredownloadProgress(total: n, done: 0, failed: 0, current: nil, running: false, pending: n)))
                 }
             }
-            Task { link.send(.cachedTracks(await Self.cachedTracksPayload())) }
+            Task { [weak self] in link.send(.cachedTracks(await self?.cachedPayloadResolvingMeta() ?? Self.cachedTracksPayload())) }
         case .cancelPredownload:
             if predownloadTask != nil {
                 predownloadUserCancelled = true
@@ -639,7 +639,7 @@ final class RemoteControlServer: ObservableObject {
         case .removeCachedTracks(let ids):
             Task {
                 TrackCache.shared.remove(ids: ids)
-                link.send(.cachedTracks(await Self.cachedTracksPayload()))
+                link.send(.cachedTracks(await self.cachedPayloadResolvingMeta()))
             }
 
         case .predownloadTracks(let tracks):
@@ -1477,6 +1477,21 @@ final class RemoteControlServer: ObservableObject {
     private static func loadQueue() -> [PredownloadItem] {
         guard let url = queueURL, let data = try? Data(contentsOf: url) else { return [] }
         return (try? JSONDecoder().decode([PredownloadItem].self, from: data)) ?? []
+    }
+
+    /// 서버·경로를 모르는 옛 받아 둔 곡이 있으면, 저장된 폴더 목록에서 찾아 채운 뒤 목록을 만든다(그래야 재생 메뉴가 생긴다).
+    private func cachedPayloadResolvingMeta() async -> RemoteCachedTracks {
+        let needs = await Task.detached { TrackCache.shared.list().contains { $0.path == nil } }.value
+        if needs {
+            var candidates: [(sourceID: String, path: String)] = []
+            for smb in registry.sources.compactMap({ $0 as? SMBFileSource }) {
+                for (_, items) in await smb.allCachedListings() {
+                    for it in items where it.kind == .audio { candidates.append((smb.id, it.path)) }
+                }
+            }
+            await Task.detached { TrackCache.shared.fillMissingMeta(candidates: candidates) }.value
+        }
+        return await Self.cachedTracksPayload()
     }
 
     private static func cachedTracksPayload() async -> RemoteCachedTracks {
