@@ -253,6 +253,8 @@ extension SettingsView {
             let u = TrackCache.shared.usage()
             let f = ByteCountFormatter()
             var text = "보관 중 \(f.string(fromByteCount: u.cached)) · 미리 받아 둔 곡 \(f.string(fromByteCount: u.pinned))"
+            let part = TrackCache.shared.partialBytes()
+            if part > 0 { text += " · 받다 만 파일 \(f.string(fromByteCount: part))" }
             if let free = TrackCache.freeBytes() { text += " · 남은 공간 \(f.string(fromByteCount: free))" }
             let want = TrackCache.shared.requestedLimitBytes, eff = TrackCache.shared.limitBytes
             if want > eff { text += "\n남은 공간보다 커서 실제로는 \(f.string(fromByteCount: eff))(남은 공간의 80%)까지만 보관합니다." }

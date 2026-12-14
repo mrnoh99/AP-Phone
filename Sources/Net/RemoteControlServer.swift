@@ -90,6 +90,8 @@ final class RemoteControlServer: ObservableObject {
     private var pdLastSample: (at: Date, bytes: Int64)?
     private var predownloadUserCancelled = false
     private var needsKeepSync = false
+    /// 마지막으로 확인한 '늘 받아 두기' 곡 목록의 지문 — 재생 기록처럼 상관없는 변경에는 다시 훑지 않는다
+    private var keepSignature = ""
     private static let keepKey = "apphone.keepPlaylists"
     private var keptPlaylistIDs: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: Self.keepKey) ?? []) }
@@ -1260,7 +1262,7 @@ final class RemoteControlServer: ObservableObject {
         defer {
             predownloadTask = nil
             predownloadUserCancelled = false
-            if needsKeepSync { needsKeepSync = false; syncKeptPlaylists() }
+            if needsKeepSync { needsKeepSync = false; keepSignature = ""; syncKeptPlaylists() }
         }
         var seen = Set<String>()
         var work: [(smb: SMBFileSource, sourceID: String, path: String)] = []
@@ -1437,6 +1439,9 @@ final class RemoteControlServer: ObservableObject {
         for p in playlists.playlists where keptPlaylistIDs.contains(p.id.uuidString) {
             for e in p.entries { keepIDs.insert(TrackCache.shared.entryID(sourceID: e.sourceID, path: e.path)) }
         }
+        let signature = "\(keepIDs.count)|\(keepIDs.sorted().joined().hashValue)"
+        if signature == keepSignature && !needsKeepSync { return }
+        keepSignature = signature
         Task.detached { TrackCache.shared.releaseAutoPins(keeping: keepIDs) }
         guard !keptPlaylistIDs.isEmpty else { return }
         guard predownloadTask == nil else { needsKeepSync = true; return }

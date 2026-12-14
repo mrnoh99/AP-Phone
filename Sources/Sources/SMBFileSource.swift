@@ -254,7 +254,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         }
         // 받는 대로 디스크에 쓴다(전체를 메모리에 모으지 않음). 도중에 끊기면 받은 데까지는 두고 이어받는다.
         // 캐시에 둘 곡이면 받다 만 파일을 남겨 두었다가 다음에 이어받는다(앱을 껐다 켜도).
-        if pin || TrackCache.shared.limitBytes > 0,
+        if pin || TrackCache.shared.requestedLimitBytes > 0,
            let part = TrackCache.shared.claimPartial(sourceID: id, path: path) {
             defer { TrackCache.shared.releasePartial(part) }
             do {

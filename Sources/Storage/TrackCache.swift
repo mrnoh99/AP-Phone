@@ -31,8 +31,12 @@ final class TrackCache: @unchecked Sendable {
     var limitBytes: Int64 {
         let want = requestedLimitBytes
         guard want > 0 else { return 0 }
+        return clamp(want, held: entries().filter { !$0.pinned }.reduce(Int64(0)) { $0 + $1.size })
+    }
+
+    /// 설정값을 남은 공간(이미 보관 중인 곡 `held` 포함)의 80% 로 제한한다.
+    private func clamp(_ want: Int64, held: Int64) -> Int64 {
         guard let free = Self.freeBytes() else { return want }
-        let held = entries().filter { !$0.pinned }.reduce(Int64(0)) { $0 + $1.size }
         return min(want, Int64(Double(free + held) * 0.8))
     }
 
@@ -143,7 +147,7 @@ final class TrackCache: @unchecked Sendable {
     /// 다 받은 임시 파일을 캐시로 옮기고 새 위치를 돌려 준다(실패하거나 캐시를 안 쓰면 원래 파일 그대로).
     @discardableResult
     func adopt(_ file: URL, sourceID: String, path: String, pin: Bool, auto: Bool = false) -> URL {
-        guard limitBytes > 0 || pin else { return file }
+        guard requestedLimitBytes > 0 || pin else { return file }
         lock.lock(); defer { lock.unlock() }
         let fm = FileManager.default
         let dir = folder(sourceID: sourceID, path: path)
@@ -246,9 +250,10 @@ final class TrackCache: @unchecked Sendable {
     }
 
     private func trimLocked() {
-        let limit = limitBytes
         let unpinned = entries().filter { !$0.pinned }.sorted { $0.date > $1.date }   // 최근 것이 앞
         var total = unpinned.reduce(Int64(0)) { $0 + $1.size }
+        let want = requestedLimitBytes
+        let limit = want > 0 ? clamp(want, held: total) : 0
         var i = unpinned.count - 1
         while total > limit, i >= Self.keepNewest {
             try? FileManager.default.removeItem(at: unpinned[i].dir)
