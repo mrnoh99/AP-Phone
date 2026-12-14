@@ -635,7 +635,7 @@ final class FWPlayerClient: ObservableObject {
         case .predownloadProgress(let p):
             guard status == .connected else { return }
             let finished = predownload?.running == true && !p.running
-            let doneChanged = p.running && p.done != predownload?.done
+            let doneChanged = p.running && (p.done != predownload?.done || p.failed != predownload?.failed)
             predownload = (p.running || (p.pending ?? 0) > 0) ? p : nil
             if finished || doneChanged { requestCachedTracks() }
         case .predownloadEstimate(let e):
@@ -852,6 +852,12 @@ final class FWPlayerClient: ObservableObject {
         send(.setKeepPlaylist(playlistID: id, on: on))
     }
 
+    /// 실패한 곡만 다시 받는다(프로토콜 21 이상).
+    func retryFailedPredownload() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 21 else { return }
+        send(.retryFailedPredownload)
+    }
+
     func cancelPredownload() {
         guard isConnected, (state?.protocolVersion ?? 0) >= 19 else { return }
         send(.cancelPredownload)
@@ -1005,9 +1011,25 @@ final class FWPlayerClient: ObservableObject {
     /// 플레이어가 알려 준 프로토콜 버전이 이 앱과 다르면 안내문
     var protocolNote: String? {
         guard let v = state?.protocolVersion, v != fwRemoteProtocolVersion else { return nil }
+        let missing = missingFeatures
         return v < fwRemoteProtocolVersion
-            ? "AllPlayer 가 예전 버전입니다(프로토콜 \(v), 이 앱은 \(fwRemoteProtocolVersion)). 일부 기능이 동작하지 않을 수 있습니다."
+            ? "AllPlayer 가 예전 버전입니다(프로토콜 \(v), 이 앱은 \(fwRemoteProtocolVersion)). 본체 앱을 갱신해야 쓸 수 있는 기능: "
+                + (missing.isEmpty ? "없음" : missing.joined(separator: ", ")) + "."
             : "AllPlayer 가 이 앱보다 새 버전입니다(프로토콜 \(v), 이 앱은 \(fwRemoteProtocolVersion)). AllPlayer 를 갱신해야 할 수 있습니다."
+    }
+
+    /// 본체(AllPlayer)의 프로토콜이 낮아 쓸 수 없는 기능들(본체 앱을 갱신해야 한다)
+    var missingFeatures: [String] {
+        guard let v = state?.protocolVersion else { return [] }
+        var m: [String] = []
+        if v < 15 { m.append("본체 폴더 목록 받아 두기") }
+        if v < 16 { m.append("폴더 미리 받아 두기") }
+        if v < 17 { m.append("플레이리스트 미리 받아 두기") }
+        if v < 18 { m.append("받아 둔 곡 목록·삭제") }
+        if v < 19 { m.append("미리 받기 진행 줄·취소") }
+        if v < 20 { m.append("예상 용량·이어받기·늘 받아 두기") }
+        if v < 21 { m.append("실패한 곡 다시 받기·상태 화면의 본체 정보") }
+        return m
     }
 
     /// 지금 재생 중인 곡

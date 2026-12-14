@@ -783,6 +783,25 @@ private func smbDescribe(_ error: Error) -> String {
     return "\(type(of: error)) (\(ns.domain) \(ns.code)): \(error)"
 }
 
+/// 미리 받기에 실패한 이유를 한 줄로(상태 화면에 보여 준다)
+func predownloadFailureReason(_ error: Error) -> String {
+    let ns = error as NSError
+    if ns.domain == NSCocoaErrorDomain, ns.code == NSFileWriteOutOfSpaceError { return "저장 공간 부족" }
+    if smbErrorIsObjectNotFound(error) { return "서버에서 파일을 찾지 못함(이동·삭제됐을 수 있음)" }
+    if let e = error as? FileSourceError, case .timedOut = e { return "시간 초과(와이파이가 느리거나 서버가 응답하지 않음)" }
+    if smbIsConnectionError(error) { return "서버 연결이 끊김" }
+    if let err = error as? ErrorResponse {
+        switch NTStatus(err.header.status) {
+        case .logonFailure: return "서버 로그인 실패(사용자·비밀번호 확인)"
+        case .accessDenied: return "서버에서 읽기 권한이 없음"
+        case .badNetworkName: return "서버의 공유 이름을 찾지 못함"
+        default: break
+        }
+    }
+    let text = smbDescribe(error)
+    return text.count > 80 ? String(text.prefix(80)) + "…" : text
+}
+
 private func smbShouldReconnect(_ error: Error) -> Bool {
     if error is FileSourceError { return true }
     // A socket-level failure (e.g. NWError 54 "Connection reset by peer" when the
@@ -910,3 +929,7 @@ enum AppCoverMarker {
         return out
     }
 }
+
+#if !canImport(SMBClient)
+func predownloadFailureReason(_ error: Error) -> String { "SMB 를 쓸 수 없음" }
+#endif

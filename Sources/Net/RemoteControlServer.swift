@@ -90,6 +90,8 @@ final class RemoteControlServer: ObservableObject {
     private var pdLastSample: (at: Date, bytes: Int64)?
     private var predownloadUserCancelled = false
     private var needsKeepSync = false
+    /// 미리 받기에 실패한 곡과 이유(앱을 끌 때까지, 최대 100개)
+    private var pdFailures: [RemotePredownloadFailure] = []
     /// 마지막으로 확인한 '늘 받아 두기' 곡 목록의 지문 — 재생 기록처럼 상관없는 변경에는 다시 훑지 않는다
     private var keepSignature = ""
     private static let keepKey = "apphone.keepPlaylists"
@@ -624,6 +626,13 @@ final class RemoteControlServer: ObservableObject {
                 guard let self else { return }
                 let est = await self.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks)
                 link.send(.predownloadEstimate(est))
+            }
+        case .retryFailedPredownload:
+            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            let failed = pdFailures.map { ($0.sourceID, $0.path) }
+            guard !failed.isEmpty else { link.send(.notice("다시 받을 실패한 곡이 없습니다")); return }
+            predownloadTask = Task { [weak self] in
+                await self?.runPredownload(failed, link: link)
             }
         case .resumePredownload:
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
@@ -1294,6 +1303,8 @@ final class RemoteControlServer: ObservableObject {
         let items = work.map { PredownloadItem(sourceID: $0.sourceID, path: $0.path) }
         Self.saveQueue(items)
         pdTotal = work.count; pdDone = 0; pdFailed = 0; pdPaused = nil; pdSpeed = 0
+        let thisRun = Set(work.map { $0.sourceID + "\n" + $0.path })
+        pdFailures.removeAll { thisRun.contains($0.id) }      // 다시 받는 곡의 지난 실패 기록은 지운다
         var stopIndex = work.count
         var stoppedEarly = false
         for (i, w) in work.enumerated() {
@@ -1319,6 +1330,10 @@ final class RemoteControlServer: ObservableObject {
             } catch {
                 if Task.isCancelled || error is CancellationError { stopIndex = i; stoppedEarly = true; break }
                 pdFailed += 1
+                pdFailures.append(RemotePredownloadFailure(
+                    sourceID: w.sourceID, path: w.path, name: (w.path as NSString).lastPathComponent,
+                    reason: predownloadFailureReason(error), at: Date().timeIntervalSince1970))
+                if pdFailures.count > 100 { pdFailures.removeFirst(pdFailures.count - 100) }
                 if pdFailed >= 3 { stopIndex = i + 1; stoppedEarly = true; break }
             }
         }
@@ -1498,7 +1513,13 @@ final class RemoteControlServer: ObservableObject {
             }
             await Task.detached { TrackCache.shared.fillMissingMeta(candidates: candidates) }.value
         }
-        return await Self.cachedTracksPayload()
+        var payload = await Self.cachedTracksPayload()
+        payload.freeBytes = TrackCache.freeBytes()
+        payload.partialBytes = TrackCache.shared.partialBytes()
+        payload.pendingCount = Self.loadQueue().count
+        payload.failures = pdFailures
+        payload.hostBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        return payload
     }
 
     private static func cachedTracksPayload() async -> RemoteCachedTracks {

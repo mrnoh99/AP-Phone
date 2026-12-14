@@ -12,6 +12,7 @@ enum FilesRoute: Hashable {
     case playlist(id: String, title: String)
     case trash
     case cached
+    case status
 }
 
 struct FilesRouteView: View {
@@ -31,6 +32,8 @@ struct FilesRouteView: View {
             FilesTrashScreen(fw: fw)
         case .cached:
             FilesCachedScreen(app: app, fw: fw)
+        case .status:
+            FilesStatusScreen(fw: fw)
         }
     }
 }
@@ -175,6 +178,13 @@ private struct FilesRootScreen: View {
                                    subtitle: fw.cachedTracks == nil ? "미리 받아 둔 곡·보관 중인 곡 보기"
                                        : "미리 받음 \(items.filter(\.pinned).count)곡 · 보관 중 \(items.filter { !$0.pinned }.count)곡",
                                    leading: .icon("arrow.down.circle"))
+                    }
+                    NavigationLink(value: FilesRoute.status) {
+                        let failed = fw.cachedTracks?.failures?.count ?? 0
+                        LibraryRow(title: "받아 두기 상태",
+                                   subtitle: !fw.missingFeatures.isEmpty ? "본체 앱 갱신 필요 — 일부 기능 사용 불가"
+                                       : (failed > 0 ? "실패한 곡 \(failed)곡" : "용량·이어받기·실패 기록"),
+                                   leading: .icon("stethoscope"))
                     }
                     if let n = fw.library?.trashedPlaylists?.count, n > 0 {
                         NavigationLink(value: FilesRoute.trash) {
@@ -1566,6 +1576,82 @@ struct PredownloadBanner: View {
         var cur = 0.0
         if let d = p.bytesDone, let t = p.bytesTotal, t > 0 { cur = min(1, Double(d) / Double(t)) }
         return min(1, (Double(p.done) + cur) / Double(p.total))
+    }
+}
+
+/// 받아 두기(캐시·미리 받기)의 상태를 한곳에 모아 보여 주는 화면. 기능이 안 보이거나 곡이 안 받아질 때 원인을 찾는 용도.
+struct FilesStatusScreen: View {
+    @ObservedObject var fw: FWPlayerClient
+
+    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    private var cached: FWRemoteCachedTracks? { fw.cachedTracks }
+    private var items: [FWRemoteCachedTrack] { cached?.items ?? [] }
+    private var appBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+
+    var body: some View {
+        List {
+            PredownloadBanner(fw: fw)
+            Section("연결") {
+                row("본체", fw.isConnected ? "연결됨" : "연결 안 됨", fw.isConnected ? nil : .red)
+                let v = fw.state?.protocolVersion
+                row("프로토콜", v.map { "본체 \($0) · 이 앱 \(fwRemoteProtocolVersion)" } ?? "알 수 없음",
+                    (v ?? fwRemoteProtocolVersion) == fwRemoteProtocolVersion ? nil : .orange)
+                row("빌드", "이 앱 \(appBuild)" + (cached?.hostBuild.map { " · 본체 \($0)" } ?? ""), nil)
+                if !fw.missingFeatures.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("본체 앱을 갱신해야 쓸 수 있는 기능").font(.caption).foregroundStyle(.orange)
+                        ForEach(fw.missingFeatures, id: \.self) { Text("· " + $0).font(.footnote) }
+                    }
+                }
+            }
+            Section("저장 공간 (본체)") {
+                if let c = cached {
+                    row("미리 받아 둔 곡", "\(items.filter(\.pinned).count)곡 · " + size(items.filter(\.pinned).reduce(0) { $0 + $1.size }), nil)
+                    row("보관 중인 곡", "\(items.filter { !$0.pinned }.count)곡 · " + size(items.filter { !$0.pinned }.reduce(0) { $0 + $1.size }), nil)
+                    row("보관 용량 한도", c.limitBytes > 0 ? size(c.limitBytes) : "끔", nil)
+                    if let f = c.freeBytes { row("남은 공간", size(f), f < 1 << 30 ? .red : nil) }
+                    if let p = c.partialBytes, p > 0 { row("받다 만 파일", size(p), nil) }
+                    let unknown = items.filter { $0.path == nil }.count
+                    if unknown > 0 { row("서버 정보 없는 곡", "\(unknown)곡 — 지우고 다시 받아야 재생됩니다", .orange) }
+                } else {
+                    Text(fw.isConnected ? "불러오는 중…" : "본체에 연결되어 있지 않습니다.").foregroundStyle(.secondary)
+                }
+            }
+            if let n = cached?.pendingCount, n > 0, fw.predownload == nil {
+                Section("남은 미리 받기") {
+                    row("멈춘 곡", "\(n)곡", .orange)
+                    Button("이어받기") { fw.resumePredownload() }
+                    Button("버리기", role: .destructive) { fw.cancelPredownload() }
+                }
+            }
+            if let failures = cached?.failures, !failures.isEmpty {
+                Section("실패한 곡 \(failures.count)곡") {
+                    ForEach(failures.sorted { $0.at > $1.at }) { f in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.name).lineLimit(1)
+                            Text(f.reason).font(.caption).foregroundStyle(.red)
+                            Text((f.path as NSString).deletingLastPathComponent).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Button("실패한 곡 다시 받기") { fw.retryFailedPredownload() }
+                        .disabled(fw.predownload != nil || (fw.state?.protocolVersion ?? 0) < 21)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .bottomClearance()
+        .navigationTitle("받아 두기 상태")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { fw.requestCachedTracks() }
+        .refreshable { fw.requestCachedTracks() }
+    }
+
+    private func row(_ title: String, _ value: String, _ color: Color?) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(color ?? .secondary).multilineTextAlignment(.trailing)
+        }
     }
 }
 

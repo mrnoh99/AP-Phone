@@ -97,6 +97,8 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **늘 받아 두기**: 플레이리스트 메뉴에서 켜면(`setKeepPlaylist`, `keepCached`) 본체가 곡이 바뀔 때(5초 뒤)와 앱을 켠 뒤(15초 뒤) 새 곡을 받아 고정한다. 자동으로 고정한 곡은 `.auto` 표시를 달아, 목록에서 빠지면 고정을 풀어 용량 한도 안에서 지워지게 한다(직접 고정한 곡은 유지).
 - **받아 둔 곡 화면·오프라인**: 파일 홈 ▸ "받아 둔 곡"에서 목록·곡별 삭제·여러 곡 선택 삭제. 서버가 닿지 않아도 본체에 받아 둔 곡은 플레이리스트에서 재생되도록 표시한다(`FilesPlaylistScreen.cachedKeys`).
 
+- **받아 두기 상태 화면(프로토콜 21)**: 파일 홈 ▸ "받아 두기 상태". 연결·프로토콜·빌드 번호(앱/본체), 본체 앱이 낮아서 쓸 수 없는 기능 목록(`FWPlayerClient.missingFeatures`, 파일 홈 상단 안내에도 같은 목록), 받아 둔 곡 용량·한도·남은 공간·받다 만 파일, 서버 정보 없는 곡 수, 남은 미리 받기(이어받기/버리기), 실패한 곡과 이유(`predownloadFailureReason`)와 "실패한 곡 다시 받기"(`retryFailedPredownload`)를 보여 준다. 본체 정보는 `cachedTracks` 메시지의 선택 필드(`freeBytes`·`partialBytes`·`pendingCount`·`failures`·`hostBuild`)로 온다.
+
 ## 7. 검증 상태
 
 **기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.
