@@ -137,6 +137,7 @@
 		AEBF5EFB83D5B50239E99626 /* APPhoneApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB286F12669B83DCDFD5F24 /* APPhoneApp.swift */; };
 		AECC8127BF8144F133EB98DA /* Playlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6073CB3D0E435173D04A8D8B /* Playlist.swift */; };
 		AFA09E1E02F985A080B85826 /* AlbumLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC639C192DCCF1E691927E /* AlbumLogic.swift */; };
+		B1033A3D981E722CCAB8C1B2 /* NetworkQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */; };
 		B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */; };
 		B2F32B7E79765A807666A401 /* AppleMusicHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EB02A0497F186AA68E64951 /* AppleMusicHost.swift */; };
 		B33041D79F2E24F47D85E301 /* AppModel+Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8249726B18C57C7817D0348 /* AppModel+Remote.swift */; };
@@ -188,6 +189,7 @@
 		F9307DBA124B29011C30FC55 /* dst_init.c in Sources */ = {isa = PBXBuildFile; fileRef = 9EF412EC6E48C061959BC976 /* dst_init.c */; };
 		FA877E0856BBD8E6792A96D1 /* AppleMusicSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283C7E35FE65E986F556137E /* AppleMusicSection.swift */; };
 		FD61F02B48EC148E1E51CAFF /* FileSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F436881198D1AE2BAB83C53 /* FileSource.swift */; };
+		FD7FEE006AEBF4AEFBE4102F /* NetworkQuality.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC72BEE86025FF7BC309B6D9 /* NetworkQuality.swift */; };
 		FECBED39E9314C4628C748C0 /* ccp_calc.c in Sources */ = {isa = PBXBuildFile; fileRef = 8E09F8CE29956DE4CC197548 /* ccp_calc.c */; };
 		FFDB25C5B0FE2273973AB8B6 /* AppleMusicBrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 592531BD1F54D188C621DD03 /* AppleMusicBrowseView.swift */; };
 		FFF814FE66742B52A42B2C51 /* OggAudioDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A215367746A34305D27415A /* OggAudioDecoder.swift */; };
@@ -374,6 +376,7 @@
 		C43D668C8EAB3A1C5F435354 /* TrackCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackCacheTests.swift; sourceTree = "<group>"; };
 		C69C5128EE721DD26F30763B /* Track.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Track.swift; sourceTree = "<group>"; };
 		C788BA41C9EDA54A6D732D24 /* types.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = types.h; sourceTree = "<group>"; };
+		C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkQualityTests.swift; sourceTree = "<group>"; };
 		CA21AD11407760BA6F91D77B /* MacNowPlayingRunner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacNowPlayingRunner.h; sourceTree = "<group>"; };
 		CA27F27C673C27DA885B0823 /* AppRoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoleTests.swift; sourceTree = "<group>"; };
 		CA98829813D34C9C98CD2D3C /* SMBServerConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBServerConfig.swift; sourceTree = "<group>"; };
@@ -407,6 +410,7 @@
 		E97873F819B252E9E70FB55A /* TemporaryDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporaryDownloads.swift; sourceTree = "<group>"; };
 		E9B22459416D9F070C6B3DD9 /* PlaylistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
 		EA443B6D0313078D9F3F70EC /* IndexLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexLogic.swift; sourceTree = "<group>"; };
+		EC72BEE86025FF7BC309B6D9 /* NetworkQuality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkQuality.swift; sourceTree = "<group>"; };
 		EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PureLogicTests.swift; sourceTree = "<group>"; };
 		EF26AAD0EC3F2601E170B687 /* MediaServerDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServerDiscovery.swift; sourceTree = "<group>"; };
 		F266323CC2D0D6DD2DE006A4 /* APPhoneTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = APPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -589,6 +593,7 @@
 				C0D52F50BB1D90071821BCAF /* CoverScanner.swift */,
 				8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */,
 				217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */,
+				EC72BEE86025FF7BC309B6D9 /* NetworkQuality.swift */,
 				017DBF2622B7F0462819A4D9 /* PlaylistAvailability.swift */,
 				8EF7F55E4D47203BD33788A3 /* PredownloadPolicy.swift */,
 				540878CA8BAE05E915C79006 /* RemoteControlServer.swift */,
@@ -607,6 +612,7 @@
 				D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */,
 				64DA523989E14B7E4FFFE020 /* LoopbackGuardTests.swift */,
 				6588C9E74E75EF1E4BC7728F /* MediaServerTests.swift */,
+				C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */,
 				0D06E7AE0BD5246F59A046EE /* PlayedHistoryTests.swift */,
 				EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */,
 				AFA1770A7176BE2D365E2F30 /* SourceSubstitutionTests.swift */,
@@ -941,6 +947,7 @@
 				B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */,
 				05B65AEB0FFFB6B35A4638DE /* LoopbackGuardTests.swift in Sources */,
 				543346E6E942796314F4DD04 /* MediaServerTests.swift in Sources */,
+				B1033A3D981E722CCAB8C1B2 /* NetworkQualityTests.swift in Sources */,
 				1B0B164663349F3441732D8C /* PlayedHistoryTests.swift in Sources */,
 				93B394517D3282AAE750884D /* PureLogicTests.swift in Sources */,
 				93A92C2BA6F6F03319E019C9 /* SourceSubstitutionTests.swift in Sources */,
@@ -1022,6 +1029,7 @@
 				7509A1D99F8559697684C259 /* MusicController.swift in Sources */,
 				E9A4AC480366D524A543781A /* MusicKitCatalog.swift in Sources */,
 				A66C2D7EA1B9617D7E741EBB /* MusicLibraryProvider.swift in Sources */,
+				FD7FEE006AEBF4AEFBE4102F /* NetworkQuality.swift in Sources */,
 				1DD5F65D9FCEE027EC2C1479 /* NowPlayingBar.swift in Sources */,
 				FFF814FE66742B52A42B2C51 /* OggAudioDecoder.swift in Sources */,
 				21660A7FC324FFD653FF48DB /* OrderLogic.swift in Sources */,
