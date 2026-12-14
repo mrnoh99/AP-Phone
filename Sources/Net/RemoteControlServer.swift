@@ -1712,7 +1712,40 @@ final class RemoteControlServer: ObservableObject {
         payload.hostBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
         payload.folderTotals = await folderTotals(for: payload.items)
         payload.keptFolders = keptFolders
+        payload.hostCheck = hostCheck()
         return payload
+    }
+
+    /// 소리 출력 장치(USB DAC 인지)와 외장 디스크(로컬 폴더 소스) 연결 상태
+    private func hostCheck() -> RemoteHostCheck {
+        var kind = "none"
+        var name: String?
+        var rate: Double?
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        let session = AVAudioSession.sharedInstance()
+        if let out = session.currentRoute.outputs.first {
+            switch out.portType {
+            case .usbAudio: kind = "usb"
+            case .bluetoothA2DP, .bluetoothLE, .bluetoothHFP: kind = "bluetooth"
+            case .builtInSpeaker, .builtInReceiver, .headphones: kind = "builtIn"
+            case .airPlay: kind = "airPlay"
+            case .HDMI: kind = "hdmi"
+            default: kind = "other"
+            }
+            name = out.portName
+            rate = session.sampleRate
+        }
+        #else
+        if MacOutputDevice.isUSBOutput() == true { kind = "usb" } else if player.outputDeviceSummary != nil { kind = "other" }
+        name = player.outputDeviceSummary
+        rate = player.outputSampleRate
+        #endif
+        let drives = registry.sources.compactMap { $0 as? LocalFileSource }.filter { $0.kind == .localFolder }.map { s -> RemoteHostDrive in
+            let v = s.volumeInfo
+            return RemoteHostDrive(name: s.displayName, connected: s.isReachable, removable: v.removable,
+                                   freeBytes: v.free, totalBytes: v.total)
+        }
+        return RemoteHostCheck(outputKind: kind, outputName: name, outputRate: rate, drives: drives)
     }
 
     private var folderTotalsMemo: [String: (count: Int, at: Date)] = [:]

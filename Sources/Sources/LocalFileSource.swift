@@ -49,6 +49,15 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
     /// 폴더가 지금 읽을 수 있는 상태인가(외장하드가 뽑혀 있으면 false).
     var isReachable: Bool { FileManager.default.fileExists(atPath: rootURL.path) }
 
+    /// 이 폴더가 있는 볼륨의 남은/전체 용량과 외장(뽑을 수 있는) 여부. 뽑혀 있으면 모두 nil.
+    var volumeInfo: (free: Int64?, total: Int64?, removable: Bool?) {
+        guard isReachable,
+              let v = try? rootURL.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey,
+                                                           .volumeIsInternalKey, .volumeIsRemovableKey]) else { return (nil, nil, nil) }
+        let removable: Bool? = v.volumeIsRemovable ?? v.volumeIsInternal.map { !$0 }
+        return (v.volumeAvailableCapacityForImportantUsage, v.volumeTotalCapacity.map(Int64.init), removable)
+    }
+
     func rename(_ name: String) { displayName = name }
 
     /// 이 폴더 안에 같은 경로의 파일이 있는가(다른 드라이브의 같은 곡을 찾을 때 쓴다).

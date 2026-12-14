@@ -1811,6 +1811,55 @@ struct FilesStatusScreen: View {
     private var items: [FWRemoteCachedTrack] { cached?.items ?? [] }
     private var appBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
 
+    /// 본체의 USB DAC·외장 디스크 연결 점검
+    @ViewBuilder private var hostCheckSection: some View {
+        Section {
+            if let h = cached?.hostCheck {
+                let ok = Color.green, warn = Color.orange
+                switch h.outputKind {
+                case "usb":
+                    row("출력", "USB · " + (h.outputName ?? "DAC"), ok)
+                case "bluetooth":
+                    row("출력", "블루투스 · " + (h.outputName ?? ""), warn)
+                    Text("블루투스는 압축 음질입니다. 하이레졸루션·DSD 는 USB 로 연결하세요.").font(.caption).foregroundStyle(warn)
+                case "builtIn":
+                    row("출력", "내장 스피커/헤드폰 · " + (h.outputName ?? ""), warn)
+                    Text("USB DAC 를 연결하면 여기에 USB 로 나타납니다.").font(.caption).foregroundStyle(.secondary)
+                case "none":
+                    row("출력", "출력 장치 없음", .red)
+                default:
+                    row("출력", (h.outputName ?? h.outputKind), nil)
+                }
+                if let r = h.outputRate, r > 0 {
+                    row("출력 샘플레이트", String(format: r.truncatingRemainder(dividingBy: 1000) == 0 ? "%.0f kHz" : "%.1f kHz", r / 1000), nil)
+                }
+                if h.drives.isEmpty {
+                    row("외장 디스크", "등록된 폴더 없음", warn)
+                    Text("본체 앱의 소스에서 외장 드라이브 폴더를 추가하면 여기서 연결 상태를 볼 수 있습니다.").font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(h.drives) { d in
+                    let cap = [d.freeBytes.map { "여유 " + size($0) }, d.totalBytes.map { "전체 " + size($0) }].compactMap { $0 }.joined(separator: " · ")
+                    row(d.name + (d.removable == true ? " (외장)" : ""),
+                        d.connected ? "연결됨" + (cap.isEmpty ? "" : " · " + cap) : "연결 안 됨 — 뽑혀 있습니다",
+                        d.connected ? ok : .red)
+                }
+                let ready = h.outputKind == "usb" && h.drives.contains(where: \.connected)
+                if ready {
+                    Label("USB DAC 와 디스크가 모두 연결되어 있습니다", systemImage: "checkmark.seal.fill")
+                        .font(.footnote).foregroundStyle(ok)
+                }
+            } else {
+                Text(fw.isConnected ? "불러오는 중… (본체 앱을 새 버전으로 갱신해야 보입니다)" : "본체에 연결되어 있지 않습니다.")
+                    .foregroundStyle(.secondary)
+            }
+            Button("다시 확인") { fw.requestCachedTracks() }
+        } header: {
+            Text("본체 연결 점검 (USB DAC · 외장 디스크)")
+        } footer: {
+            Text("iPhone 본체는 단자가 하나라서 DAC 와 디스크를 함께 쓰려면 전원이 있는 USB 허브가 필요할 수 있습니다. 꽂은 뒤 '다시 확인'을 누르세요.")
+        }
+    }
+
     private func keptSubtitle(_ f: FWRemoteKeptFolder) -> String {
         if let e = f.lastError { return e + (f.lastCheck.map { " · 마지막 확인 " + Self.timeText($0) } ?? "") }
         guard let t = f.lastCheck else { return "아직 확인 전" }
@@ -1850,6 +1899,7 @@ struct FilesStatusScreen: View {
                     }
                 }
             }
+            hostCheckSection
             Section("저장 공간 (본체)") {
                 if let c = cached {
                     row("미리 받아 둔 곡", "\(items.filter(\.pinned).count)곡 · " + size(items.filter(\.pinned).reduce(0) { $0 + $1.size }), nil)

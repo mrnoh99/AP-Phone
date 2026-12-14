@@ -220,6 +220,28 @@ struct RemoteCachedTracks: Codable, Hashable {
     var folderTotals: [String: Int]? = nil
     /// 프로토콜 23 이상: 늘 받아 두기로 지정한 폴더
     var keptFolders: [RemoteKeptFolder]? = nil
+    /// 본체의 출력 장치와 외장 디스크 연결 점검(상태 화면용, 없을 수 있다)
+    var hostCheck: RemoteHostCheck? = nil
+}
+
+/// 본체의 소리 출력 장치와 외장 디스크 상태. 계정·주소 같은 정보는 없다.
+struct RemoteHostCheck: Codable, Hashable {
+    /// "usb" / "bluetooth" / "builtIn" / "airPlay" / "hdmi" / "other" / "none"
+    var outputKind: String
+    var outputName: String?
+    /// 지금 출력 장치가 도는 샘플레이트(Hz)
+    var outputRate: Double?
+    var drives: [RemoteHostDrive]
+}
+
+struct RemoteHostDrive: Codable, Hashable, Identifiable {
+    var name: String
+    var connected: Bool
+    /// 뽑을 수 있는(외장) 볼륨인가. 모르면 nil
+    var removable: Bool?
+    var freeBytes: Int64?
+    var totalBytes: Int64?
+    var id: String { name }
 }
 
 /// 늘 받아 두기로 지정한 폴더(프로토콜 23 이상). 서버에 새 곡이 생기면 본체가 알아서 받는다.

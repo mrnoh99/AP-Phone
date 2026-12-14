@@ -113,6 +113,8 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 
 - **선택해서 미리 받기(프로토콜 24)**: 폴더 화면 ⋯ ▸ "선택해서 미리 받기" → 줄마다 체크 원이 생기고 탭으로 고른다(폴더·곡 섞어서 가능, "전체/해제", "받기 N", "취소"). "받기"는 예상 용량 확인창(`PredownloadRequest.selection`) 뒤 `predownloadSelection(sourceID, folders, tracks)` 로 본체가 폴더는 하위 포함 펼쳐 한 줄로 받는다(진행 줄·취소·자동 재시도는 기존과 같음). 본체가 24 미만이면 곡만 고르면 기존 `predownloadTracks`, 폴더 하나만 고르면 `predownloadFolder` 로 대신하고, 섞은 선택은 갱신 안내를 띄운다. 폴더가 들어간 예상 용량은 저장된 폴더 목록이 있어야 계산된다(`estimatePredownload` 의 `folders`).
 
+- **본체 연결 점검(USB DAC·외장 디스크)**: 상태 화면 위쪽 "본체 연결 점검" 구역. 본체의 출력 장치 종류(USB/블루투스/내장/AirPlay/HDMI, `AVAudioSession` 경로)와 샘플레이트, 외장 드라이브(로컬 폴더 소스)의 연결 여부·용량·외장 여부(`LocalFileSource.volumeInfo`)를 `cachedTracks.hostCheck`(선택 필드, 프로토콜 번호 변동 없음)로 받아 보여 준다. USB DAC 와 디스크가 모두 있으면 확인 표시, 블루투스면 압축 음질 안내. iPhone 본체(단자 하나)에서 DAC 와 디스크를 함께 쓰려면 전원 있는 USB 허브가 필요할 수 있다는 안내를 붙였다. 용도: CAS-1 같은 USB DAC·앰프에 본체를 USB 로 연결하고 디스크를 본체에 꽂아 재생하는 구성의 현장 점검.
+
 ## 7. 검증 상태
 
 **기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.
