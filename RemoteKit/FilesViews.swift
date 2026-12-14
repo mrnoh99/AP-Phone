@@ -263,6 +263,10 @@ private struct FilesFolderScreen: View {
                         Label("이 폴더 전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                     }
                     Divider()
+                    Button { fw.predownload(sourceID: sourceID, path: path) } label: {
+                        Label("이 폴더 미리 받아 두기", systemImage: "arrow.down.circle")
+                    }
+                    Divider()
                     folderArtworkMenu(folder: path)
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -345,7 +349,13 @@ private struct FilesFolderScreen: View {
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
                             LibraryRow(title: item.name, subtitle: nil, leading: .icon("folder.fill"))
                         }
-                        .contextMenu { folderArtworkMenu(folder: item.path) }
+                        .contextMenu {
+                            Button { fw.predownload(sourceID: sourceID, path: item.path) } label: {
+                                Label("미리 받아 두기", systemImage: "arrow.down.circle")
+                            }
+                            Divider()
+                            folderArtworkMenu(folder: item.path)
+                        }
                         .id(item.path)
                     case .audio:
                         FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks)

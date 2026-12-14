@@ -14,6 +14,8 @@ struct SettingsView: View {
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
     @State private var confirmHandout = false
+    @AppStorage(TrackCache.limitKey) private var cacheLimitMB = TrackCache.defaultLimitMB
+    @State private var cacheInfo = ""
     @State private var handoutNote: String?
     @State private var showingAddMedia = false
     @State private var editingSMB: SMBServerConfig?
@@ -130,6 +132,21 @@ struct SettingsView: View {
                 } header: { Text("iCloud") } footer: {
                     Text("같은 Apple 계정의 다른 기기와 SMB 서버 정보·파일 플레이리스트를 맞춥니다. SMB 비밀번호는 iCloud 키체인으로 옮겨지므로 설정 ▸ Apple 계정 ▸ iCloud ▸ 암호 및 키체인이 켜져 있어야 합니다. 외장하드 폴더는 기기마다 따로입니다.")
                 }
+                Section {
+                    Picker("받아 둔 곡 보관 용량", selection: $cacheLimitMB) {
+                        Text("끔").tag(0)
+                        Text("1 GB").tag(1024)
+                        Text("2 GB").tag(2048)
+                        Text("5 GB").tag(5120)
+                        Text("10 GB").tag(10240)
+                    }
+                    Text(cacheInfo).font(.footnote).foregroundStyle(.secondary)
+                    Button("보관한 곡 비우기") { TrackCache.shared.clear(includePinned: false); refreshCacheInfo() }
+                    Button("미리 받아 둔 곡까지 모두 지우기", role: .destructive) { TrackCache.shared.clear(includePinned: true); refreshCacheInfo() }
+                } header: { Text("느린 와이파이 대비") } footer: {
+                    Text("한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
+                }
+                .task { refreshCacheInfo() }
                 Section("앱 정보") {
                     HStack {
                         Text("AP-Phone")
@@ -211,6 +228,15 @@ struct SettingsView: View {
 }
 
 extension SettingsView {
+    fileprivate func refreshCacheInfo() {
+        Task.detached {
+            let u = TrackCache.shared.usage()
+            let f = ByteCountFormatter()
+            let text = "보관 중 \(f.string(fromByteCount: u.cached)) · 미리 받아 둔 곡 \(f.string(fromByteCount: u.pinned))"
+            await MainActor.run { cacheInfo = text }
+        }
+    }
+
     /// 듣던 대기열을 저장하고 이 기기를 리모트로 바꾼다(재시작 뒤 본체에 연결되면 이어 재생).
     fileprivate func handOut() {
         var carried = false

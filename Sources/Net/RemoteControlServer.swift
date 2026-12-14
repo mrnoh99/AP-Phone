@@ -78,6 +78,7 @@ final class RemoteControlServer: ObservableObject {
     /// Set once the Combine/timer broadcasts are installed, so a listener
     /// restart (after a failure) doesn't stack duplicate subscriptions.
     private var didInstallBroadcasts = false
+    private var predownloadTask: Task<Void, Never>?
     private var isRestarting = false
 
     private struct Client {
@@ -549,6 +550,31 @@ final class RemoteControlServer: ObservableObject {
         case .requestLibrary:
             schedulePartialScan()
             link.send(.library(buildLibrary()))
+
+        case .predownloadFolder(let sourceID, let path):
+            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
+                link.send(.notice("이 소스는 미리 받아 둘 수 없습니다(SMB 서버만 가능)"))
+                return
+            }
+            predownloadTask = Task { [weak self] in
+                defer { self?.predownloadTask = nil }
+                guard let found = try? await smb.audioItems(in: path, recursive: true) else {
+                    link.send(.notice("폴더의 곡 목록을 읽지 못했습니다"))
+                    return
+                }
+                // SACD 이미지 안의 곡(가상 경로)과 2GB 가 넘는 파일은 건너뛴다
+                let audio = found.filter {
+                    $0.kind == .audio && SACDVirtualPath.split($0.path) == nil && ($0.size ?? 0) < 2 << 30
+                }
+                link.send(.notice("미리 받기 시작: \(audio.count)곡"))
+                var done = 0, failed = 0
+                for item in audio {
+                    if Task.isCancelled { break }
+                    do { try await smb.pinTrack(path: item.path); done += 1 } catch { failed += 1; if failed >= 3 { break } }
+                }
+                link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패"))
+            }
 
         case .requestListingBundle(let sourceID):
             Task {

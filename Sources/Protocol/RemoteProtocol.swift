@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 15
+let fwRemoteProtocolVersion = 16
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -270,6 +270,8 @@ enum RemoteCommand: Codable, Hashable {
     case browse(sourceID: String, path: String)
     /// 이 서버의 저장된(스캔해 둔) 폴더 목록 전체를 `listingBundle` 여러 개로 보내 달라고 한다(프로토콜 15 이상).
     case requestListingBundle(sourceID: String)
+    /// 이 폴더(하위 포함)의 곡을 본체에 미리 받아 고정해 둔다(프로토콜 16 이상). 진행은 `notice` 로 알린다.
+    case predownloadFolder(sourceID: String, path: String)
     /// Replace the queue with `tracks` and start playing at `startAt`.
     case setQueue(tracks: [RemoteQueueTrack], startAt: Int, playlistID: String? = nil)
     /// Append `tracks` to the end of the current queue.

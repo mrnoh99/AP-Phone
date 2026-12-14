@@ -882,6 +882,15 @@ final class FWPlayerClient: ObservableObject {
     }
     func chainClear() { chain = []; send(.chainClear) }
     func chainPlay(id: String, fromHere: Bool) { send(.chainPlay(id: id, fromHere: fromHere)) }
+    /// 이 폴더의 곡을 본체에 미리 받아 둔다(느린 와이파이에서도 바로 재생). 프로토콜 16 이상 본체만 된다.
+    func predownload(sourceID: String, path: String) {
+        guard (state?.protocolVersion ?? 0) >= 16 else {
+            onNotice?("본체 앱을 새 버전으로 갱신해야 미리 받아 둘 수 있습니다")
+            return
+        }
+        send(.predownloadFolder(sourceID: sourceID, path: path))
+    }
+
     func playFolder(sourceID: String, path: String, recursive: Bool = true, placement: String? = nil) {
         send(.playFolder(sourceID: sourceID, path: path, recursive: recursive, placement: placement))
     }
