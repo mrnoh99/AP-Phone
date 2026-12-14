@@ -248,10 +248,14 @@ private extension String {
     var apEmptyToNil: String? { isEmpty ? nil : self }
 }
 
-/// 받아 둔 곡 표시용 열쇠. 집·학교 서버처럼 최상위 폴더만 다른 거울 서버의 같은 곡(최상위 폴더를 뺀 경로가 같음)도
-/// 받아 둔 것으로 센다(본체의 `TrackCache.mirrorKey` 와 같은 규칙).
-enum CachedMirror {
-    private static let mirrorPrefix = "\u{1}"
+/// 받아 둔 곡 표시용 색인. 집·학교 서버처럼 최상위 폴더만 다른 **다른 서버**의 같은 곡(최상위 폴더를 뺀 경로가 같음)도
+/// 받아 둔 것으로 센다(본체의 `TrackCache.mirrorKey` 와 같은 규칙). 같은 서버 안의 다른 최상위 폴더(예: FLAC/DSD)는
+/// 같은 곡으로 보지 않는다.
+struct CachedIndex {
+    var exact = Set<String>()                       // 서버\n경로
+    var mirror: [String: Set<String>] = [:]         // 상대경로 → 받아 둔 서버들
+    var folderExact: [String: Int] = [:]            // 서버\n폴더 → 곡 수
+    var folderMirror: [String: [String: Int]] = [:] // 상대 폴더 → (서버 → 곡 수)
 
     /// 최상위 폴더를 뺀 경로. '폴더 + 파일' 이상일 때만 있다.
     static func relKey(_ path: String) -> String? {
@@ -260,51 +264,42 @@ enum CachedMirror {
         return parts.dropFirst().joined(separator: "/")
     }
 
-    /// 받아 둔 곡의 열쇠 모음: `서버\n경로` 와, 거울용 `\u{1}상대경로`
-    static func keySet(_ c: FWRemoteCachedTracks?) -> Set<String> {
-        var out = Set<String>()
+    init() {}
+
+    init(_ c: FWRemoteCachedTracks?) {
         for i in c?.items ?? [] {
             guard let s = i.sourceID, let p = i.path else { continue }
-            out.insert(s + "\n" + p)
-            if let r = relKey(p) { out.insert(mirrorPrefix + r) }
-        }
-        return out
-    }
-
-    static func contains(_ keys: Set<String>, sourceID: String, path: String) -> Bool {
-        if keys.contains(sourceID + "\n" + path) { return true }
-        return relKey(path).map { keys.contains(mirrorPrefix + $0) } ?? false
-    }
-
-    /// 폴더마다 그 아래에 받아 둔 곡이 몇 곡인지(상위 폴더에도 센다). 거울 서버의 같은 곡은 한 곡으로 센다.
-    static func folderCounts(_ c: FWRemoteCachedTracks?) -> [String: Int] {
-        var counts: [String: Int] = [:]
-        var seenRel = Set<String>()
-        for i in c?.items ?? [] {
-            guard let s = i.sourceID, let p = i.path else { continue }
+            exact.insert(s + "\n" + p)
             var dir = (p as NSString).deletingLastPathComponent
             while true {
-                counts[s + "\n" + dir, default: 0] += 1
+                folderExact[s + "\n" + dir, default: 0] += 1
                 if dir.isEmpty { break }
                 dir = (dir as NSString).deletingLastPathComponent
             }
-            guard let rel = relKey(p), seenRel.insert(rel).inserted else { continue }
+            guard let rel = Self.relKey(p) else { continue }
+            mirror[rel, default: []].insert(s)
             var rdir = (rel as NSString).deletingLastPathComponent
             while !rdir.isEmpty {
-                counts[mirrorPrefix + rdir, default: 0] += 1
+                folderMirror[rdir, default: [:]][s, default: 0] += 1
                 rdir = (rdir as NSString).deletingLastPathComponent
             }
         }
-        return counts
+    }
+
+    /// 이 곡을 본체가 받아 두었는가(다른 서버에 받은 같은 곡 포함)
+    func contains(sourceID: String, path: String) -> Bool {
+        if exact.contains(sourceID + "\n" + path) { return true }
+        guard let rel = Self.relKey(path), let others = mirror[rel] else { return false }
+        return others.contains { $0 != sourceID }
     }
 
     /// 이 서버의 이 폴더 아래 받아 둔 곡 수(다른 서버에 받은 같은 곡 포함)
-    static func count(_ counts: [String: Int], sourceID: String, dir: String) -> Int {
-        let exact = counts[sourceID + "\n" + dir] ?? 0
-        // 폴더 경로의 최상위를 뺀 것이 거울 열쇠다(최상위 폴더 자체는 제외)
+    func count(sourceID: String, dir: String) -> Int {
+        let own = folderExact[sourceID + "\n" + dir] ?? 0
         let parts = dir.split(separator: "/").filter { !$0.isEmpty }
-        guard parts.count >= 2 else { return exact }
-        return max(exact, counts[mirrorPrefix + parts.dropFirst().joined(separator: "/")] ?? 0)
+        guard parts.count >= 2,
+              let others = folderMirror[parts.dropFirst().joined(separator: "/")] else { return own }
+        return max(own, others.filter { $0.key != sourceID }.map(\.value).max() ?? 0)
     }
 }
 
@@ -322,7 +317,7 @@ private struct FilesFolderScreen: View {
     /// 폴더 줄 밑의 받아 둔 곡 현황("N곡 중 M곡 받아 둠" / "모두 받아 둠")
     private func cachedFolderSubtitle(path: String) -> String? {
         let key = sourceID + "\n" + path
-        let n = CachedMirror.count(cachedFolderCounts, sourceID: sourceID, dir: path)
+        let n = cachedKeys.count(sourceID: sourceID, dir: path)
         var parts: [String] = []
         if n > 0 {
             if let total = fw.cachedTracks?.folderTotals?[key], total > 0 {
@@ -348,10 +343,9 @@ private struct FilesFolderScreen: View {
     @State private var pickedFolderArt: PhotosPickerItem?
     @State private var predownloadRequest: PredownloadRequest?
     /// 본체에 받아 둔 곡(서버 + 경로). 파일 홈에서 이미 받아 온 목록을 쓴다
-    @State private var cachedKeys: Set<String> = []
+    @State private var cachedKeys = CachedIndex()
     /// 폴더(하위 포함)별로 받아 둔 곡 수 — 키는 서버 + "\n" + 폴더 경로
-    @State private var cachedFolderCounts: [String: Int] = [:]
-    /// 서버에 닿지 않을 때 받아 둔 곡만 보이게 하는 스위치
+        /// 서버에 닿지 않을 때 받아 둔 곡만 보이게 하는 스위치
     @AppStorage("apphone.filesCachedOnly") private var cachedOnly = false
     private var serverDown: Bool { fw.library?.unreachableSources?.contains(sourceID) == true }
 
@@ -416,8 +410,8 @@ private struct FilesFolderScreen: View {
         }
         // 요청이나 응답이 유실돼도 "불러오는 중…"에 멈추지 않게 몇 번 다시 요청한다
         .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
-        .onChange(of: fw.cachedTracks) { c in cachedKeys = CachedMirror.keySet(c); cachedFolderCounts = CachedMirror.folderCounts(c) }
-        .task { cachedKeys = CachedMirror.keySet(fw.cachedTracks); cachedFolderCounts = CachedMirror.folderCounts(fw.cachedTracks) }
+        .onChange(of: fw.cachedTracks) { c in cachedKeys = CachedIndex(c) }
+        .task { cachedKeys = CachedIndex(fw.cachedTracks) }
         .task(id: "\(fw.isConnected)|\(path)") {
             guard fw.isConnected else { return }
             for attempt in 0..<4 {
@@ -486,8 +480,8 @@ private struct FilesFolderScreen: View {
                 ForEach(items.filter { item in
                     guard serverDown, cachedOnly else { return true }
                     return item.kind == .directory
-                        ? CachedMirror.count(cachedFolderCounts, sourceID: sourceID, dir: item.path) > 0
-                        : CachedMirror.contains(cachedKeys, sourceID: sourceID, path: item.path)
+                        ? cachedKeys.count(sourceID: sourceID, dir: item.path) > 0
+                        : cachedKeys.contains(sourceID: sourceID, path: item.path)
                 }) { item in
                     switch item.kind {
                     case .directory:
@@ -507,7 +501,7 @@ private struct FilesFolderScreen: View {
                         .id(item.path)
                     case .audio:
                         FileTrackRow(app: app, fw: fw, sourceID: sourceID, item: item, folderTracks: tracks,
-                                     cached: CachedMirror.contains(cachedKeys, sourceID: sourceID, path: item.path))
+                                     cached: cachedKeys.contains(sourceID: sourceID, path: item.path))
                             .id(item.path)
                             .listRowBackground(isLocated(item) ? app.themeAccent.opacity(0.25) : nil)
                     }
@@ -814,7 +808,7 @@ private struct FilesPlaylistScreen: View {
     @State private var confirmClear = false
     @State private var predownloadRequest: PredownloadRequest?
     /// 본체에 받아 둔 곡(서버 + 경로) — 서버가 닿지 않을 때 재생 가능 여부 판단용
-    @State private var cachedKeys: Set<String> = []
+    @State private var cachedKeys = CachedIndex()
     @State private var selecting = false
     @State private var selected: Set<String> = []
 
@@ -886,13 +880,13 @@ private struct FilesPlaylistScreen: View {
     /// 곡이 있는 서버가 지금 닿지 않으면 그 서버 이름(재생을 시도하지 않는다)
     private func unreachable(_ t: FWRemoteQueueTrack) -> String? {
         guard let lib = fw.library, lib.unreachableSources?.contains(t.sourceID) == true else { return nil }
-        if CachedMirror.contains(cachedKeys, sourceID: t.sourceID, path: t.path) { return nil }      // 본체에 받아 둔 곡은 서버가 닿지 않아도 재생된다
+        if cachedKeys.contains(sourceID: t.sourceID, path: t.path) { return nil }      // 본체에 받아 둔 곡은 서버가 닿지 않아도 재생된다
         return lib.sources.first { $0.id == t.sourceID }?.displayName ?? "서버"
     }
 
     /// 서버는 닿지 않지만 본체에 받아 둔 곡이라 재생할 수 있는가
     private func offlineCached(_ t: FWRemoteQueueTrack) -> Bool {
-        fw.library?.unreachableSources?.contains(t.sourceID) == true && CachedMirror.contains(cachedKeys, sourceID: t.sourceID, path: t.path)
+        fw.library?.unreachableSources?.contains(t.sourceID) == true && cachedKeys.contains(sourceID: t.sourceID, path: t.path)
     }
 
     /// 곡이 있는 드라이브가 지금 연결돼 있지 않으면 그 드라이브 이름(모르면 빈 문자열), 사용 가능하면 nil
@@ -1040,8 +1034,8 @@ private struct FilesPlaylistScreen: View {
         }
         .modifier(PredownloadConfirm(fw: fw, request: $predownloadRequest))
         .onAppear { fw.requestCachedTracks() }
-        .onChange(of: fw.cachedTracks) { c in cachedKeys = CachedMirror.keySet(c) }
-        .task { cachedKeys = CachedMirror.keySet(fw.cachedTracks) }
+        .onChange(of: fw.cachedTracks) { c in cachedKeys = CachedIndex(c) }
+        .task { cachedKeys = CachedIndex(fw.cachedTracks) }
         .confirmationDialog("'\(title)' 의 모든 곡을 비울까요? (플레이리스트는 남습니다)", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("모두 비우기", role: .destructive) {
                 fw.send(.clearPlaylist(playlistID: playlistID))

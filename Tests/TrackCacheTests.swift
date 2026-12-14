@@ -119,4 +119,12 @@ final class TrackCacheTests: XCTestCase {
         cache.adopt(g, sourceID: "smb:A", path: "/Home/y.flac", pin: false)
         XCTAssertNil(cache.lookup(sourceID: "smb:B", path: "/School/y.flac"))
     }
+
+    func testSameServerDifferentTopFolderIsNotMirror() throws {
+        let f = try tempFile("z.flac", bytes: 500)
+        cache.adopt(f, sourceID: "smb:A", path: "/FLAC/Art/Alb/z.flac", pin: true)
+        // 같은 서버 안에서 최상위 폴더만 다른 곡(예: DSD 판)은 같은 곡으로 보지 않는다
+        XCTAssertNil(cache.lookup(sourceID: "smb:A", path: "/DSD/Art/Alb/z.flac"))
+        XCTAssertFalse(cache.isPinned(sourceID: "smb:A", path: "/DSD/Art/Alb/z.flac"))
+    }
 }

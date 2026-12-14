@@ -117,6 +117,7 @@ final class RemoteControlServer: ObservableObject {
     private var keepSyncRunning = false
     private var keepSyncPending = false
     private var folderCheckRunning = false
+    private var folderCheckAgain = false
     private var folderCheckTimer: Timer?
     /// 새 곡 확인 간격(앱이 켜져 있는 동안)
     private static let folderCheckInterval: TimeInterval = 30 * 60
@@ -1596,11 +1597,16 @@ final class RemoteControlServer: ObservableObject {
 
     /// 늘 받아 두는 폴더를 서버에서 다시 읽어 새 곡을 찾고, 새 곡은 곧 받는다. `force` 가 아니면 간격이 안 지난 폴더는 건너뛴다.
     func checkKeptFolders(force: Bool) {
-        guard !folderCheckRunning, !keptFolders.isEmpty else { return }
+        guard !keptFolders.isEmpty else { return }
+        // 확인하는 중에 새로 지정한 폴더가 빠지지 않게, 끝난 뒤 한 번 더 한다
+        guard !folderCheckRunning else { folderCheckAgain = true; return }
         folderCheckRunning = true
         Task { [weak self] in
             guard let self else { return }
-            defer { self.folderCheckRunning = false }
+            defer {
+                self.folderCheckRunning = false
+                if self.folderCheckAgain { self.folderCheckAgain = false; self.checkKeptFolders(force: true) }
+            }
             var list = self.keptFolders
             let now = Date().timeIntervalSince1970
             for i in list.indices {

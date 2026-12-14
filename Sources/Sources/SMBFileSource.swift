@@ -79,25 +79,34 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     }
 
     /// 이 폴더 아래만 서버에서 다시 읽어 목록을 갱신하고, 새로 생긴 곡을 돌려 준다(서버에 추가만 있다는 전제).
-    /// 이전 목록이 없었으면 새 곡 수는 세지 않고 빈 배열(처음 읽는 것이므로). 읽다 실패하면 nil 이고 저장된 목록은 그대로 둔다.
+    /// 새 곡 = 저장된 목록이 있던 폴더에 늘어난 곡, 또는 새로 생긴 폴더(앨범) 안의 곡. 한 번도 읽은 적 없는 폴더의
+    /// 곡은 새 곡으로 세지 않는다. 읽다 실패하면 nil 이고 저장된 목록은 그대로 둔다.
     func rescanSubtree(_ root: String) async -> (new: [FileItem], first: Bool)? {
         #if canImport(SMBClient)
         let hadListing = await listingCache.listing(path: root) != nil
-        let before = Set((await listingCache.recursiveAudio(in: root)).map(\.path))
         var found: [String: [FileItem]] = [:]
-        var stack = [root]
-        while let p = stack.popLast() {
+        var fresh: [FileItem] = []
+        var stack: [(path: String, isNewDir: Bool)] = [(root, false)]
+        while let (p, isNewDir) = stack.popLast() {
             let items: [FileItem]
             do { items = try await listFolder(path: p) }
             catch { if smbErrorIsObjectNotFound(error) { items = [] } else { return nil } }
+            let old = await listingCache.listing(path: p)
+            let oldPaths = Set((old ?? []).map(\.path))
+            for it in items {
+                if it.kind == .audio {
+                    if (old != nil && !oldPaths.contains(it.path)) || (old == nil && isNewDir) { fresh.append(it) }
+                } else if it.kind == .directory && !SACDVirtualPath.isImage(it.path) {
+                    // 저장된 목록이 있는 폴더 안에 없던 하위 폴더 = 새 앨범. 새 폴더 아래는 모두 새것이다.
+                    stack.append((it.path, isNewDir || (old != nil && !oldPaths.contains(it.path))))
+                }
+            }
             found[p] = items
-            for it in items where it.kind == .directory && !SACDVirtualPath.isImage(it.path) { stack.append(it.path) }
         }
         for (p, items) in found { await listingCache.store(path: p, items: items, persist: false) }
         await listingCache.flush()
         await listingCache.computePlayabilityIndex()
-        let now = await listingCache.recursiveAudio(in: root)
-        return (hadListing ? now.filter { !before.contains($0.path) } : [], !hadListing)
+        return (fresh, !hadListing)
         #else
         return nil
         #endif
