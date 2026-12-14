@@ -818,6 +818,10 @@ private struct FilesPlaylistScreen: View {
                     Button { confirmPredownload = true } label: {
                         Label("미리 받아 두기", systemImage: "arrow.down.circle")
                     }
+                    let keeping = fw.library?.playlists.first(where: { $0.id == playlistID })?.keepCached == true
+                    Button { fw.setKeepPlaylist(id: playlistID, on: !keeping) } label: {
+                        Label(keeping ? "늘 받아 두기 끄기" : "늘 받아 두기 켜기", systemImage: keeping ? "arrow.down.circle.fill" : "arrow.down.circle.dotted")
+                    }
                     if driveChoices.count > 1 || filterSource != nil {
                         Divider()
                         Picker("드라이브별 보기", selection: $filterSource) {
@@ -1373,25 +1377,53 @@ struct FilesTrashScreen: View {
 struct PredownloadBanner: View {
     @ObservedObject var fw: FWPlayerClient
 
+    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
     var body: some View {
         if let p = fw.predownload {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("미리 받는 중 \(min(p.done + 1, p.total))/\(p.total)").font(.subheadline.weight(.semibold))
-                        if p.failed > 0 { Text("· 실패 \(p.failed)").font(.caption).foregroundStyle(.red) }
-                        Spacer()
-                        Button("취소", role: .destructive) { fw.cancelPredownload() }
-                            .buttonStyle(.borderless)
+                if p.running {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("미리 받는 중 \(min(p.done + 1, p.total))/\(p.total)").font(.subheadline.weight(.semibold))
+                            if p.failed > 0 { Text("· 실패 \(p.failed)").font(.caption).foregroundStyle(.red) }
+                            Spacer()
+                            Button("취소", role: .destructive) { fw.cancelPredownload() }
+                                .buttonStyle(.borderless)
+                        }
+                        ProgressView(value: fraction(p), total: 1)
+                        if let reason = p.pausedReason {
+                            Label(reason, systemImage: "pause.circle").font(.caption).foregroundStyle(.orange)
+                        }
+                        if let c = p.current {
+                            Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if let d = p.bytesDone, let t = p.bytesTotal, t > 0 {
+                            Text(size(d) + " / " + size(t) + (p.pausedReason == nil ? (p.bytesPerSecond.map { " · " + size(Int64($0)) + "/초" } ?? "") : ""))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
-                    ProgressView(value: Double(p.done), total: Double(max(p.total, 1)))
-                    if let c = p.current {
-                        Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .padding(.vertical, 2)
+                } else if let n = p.pending, n > 0 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("미리 받기가 멈췄습니다 · \(n)곡 남음").font(.subheadline.weight(.semibold))
+                        HStack {
+                            Button("이어받기") { fw.resumePredownload() }.buttonStyle(.borderedProminent)
+                            Button("버리기", role: .destructive) { fw.cancelPredownload() }.buttonStyle(.bordered)
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
             }
         }
+    }
+
+    /// 전체 진행(받은 곡 + 지금 곡의 받은 비율)
+    private func fraction(_ p: FWRemotePredownloadProgress) -> Double {
+        guard p.total > 0 else { return 0 }
+        var cur = 0.0
+        if let d = p.bytesDone, let t = p.bytesTotal, t > 0 { cur = min(1, Double(d) / Double(t)) }
+        return min(1, (Double(p.done) + cur) / Double(p.total))
     }
 }
 

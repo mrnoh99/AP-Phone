@@ -230,11 +230,13 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     }
 
     /// '미리 받아 두기': 받아서 캐시에 고정한다(이미 받아 둔 곡이면 고정만).
-    func pinTrack(path: String) async throws {
-        _ = try await fetch(path: path, pin: true)
+    func pinTrack(path: String, gate: (@Sendable () async throws -> Void)? = nil,
+                  progress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
+        _ = try await fetch(path: path, pin: true, gate: gate, progress: progress)
     }
 
-    private func fetch(path: String, pin: Bool) async throws -> URL {
+    private func fetch(path: String, pin: Bool, gate: (@Sendable () async throws -> Void)? = nil,
+                       progress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws -> URL {
         #if canImport(SMBClient)
         if let virtual = SACDVirtualPath.split(path) {
             return try await extractTrack(image: virtual.image, track: virtual.track)
@@ -245,9 +247,22 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
             return hit
         }
         // 받는 대로 디스크에 쓴다(전체를 메모리에 모으지 않음). 도중에 끊기면 받은 데까지는 두고 이어받는다.
+        // 캐시에 둘 곡이면 받다 만 파일을 남겨 두었다가 다음에 이어받는다(앱을 껐다 켜도).
+        if pin || TrackCache.shared.limitBytes > 0,
+           let part = TrackCache.shared.claimPartial(sourceID: id, path: path) {
+            defer { TrackCache.shared.releasePartial(part) }
+            do {
+                try await downloadConnection.download(path: path, to: part, resume: true, gate: gate, progress: progress)
+            } catch {
+                // 파일이 없어진 경우만 버린다. 끊기거나 취소된 경우는 받은 데까지 남겨 이어받는다.
+                if smbErrorIsObjectNotFound(error) { try? FileManager.default.removeItem(at: part) }
+                throw error
+            }
+            return TrackCache.shared.adopt(part, sourceID: id, path: path, pin: pin)
+        }
         let dest = try TemporaryDownloads.newFileURL(named: (path as NSString).lastPathComponent)
         do {
-            try await downloadConnection.download(path: path, to: dest)
+            try await downloadConnection.download(path: path, to: dest, gate: gate, progress: progress)
         } catch {
             TemporaryDownloads.remove(dest)
             throw error
@@ -643,14 +658,24 @@ private actor SMBConnection {
     /// - 전체 시간이 아니라 조각마다 제한 시간을 둔다(큰 파일이 천천히 받아져도 실패하지 않음).
     /// - 연결이 끊기면 다시 접속해서 받은 위치부터 이어받는다(최대 3번).
     /// - 받는 동안 메모리에는 한 조각만 둔다.
-    func download(path: String, to dest: URL) async throws {
+    /// - resume: `dest` 에 이전에 받다 만 앞부분이 있으면 그 뒤부터 이어받는다(앱을 껐다 켜도).
+    /// - gate: 조각을 읽기 전마다 부른다. 안에서 기다리면 받기가 잠시 멈춘다(재생 우선 등).
+    /// - progress: 조각을 쓸 때마다 (받은 바이트, 전체 바이트).
+    func download(path: String, to dest: URL, resume: Bool = false,
+                  gate: (@Sendable () async throws -> Void)? = nil,
+                  progress: (@Sendable (Int64, Int64) -> Void)? = nil) async throws {
         let chunk: UInt64 = 4 * 1024 * 1024
-        guard FileManager.default.createFile(atPath: dest.path, contents: nil) else {
-            throw FileSourceError.smbFailure("임시 파일을 만들지 못했습니다.")
+        var offset: UInt64 = 0
+        if resume, let size = (try? FileManager.default.attributesOfItem(atPath: dest.path))?[.size] as? UInt64 {
+            offset = size
+        } else {
+            guard FileManager.default.createFile(atPath: dest.path, contents: nil) else {
+                throw FileSourceError.smbFailure("임시 파일을 만들지 못했습니다.")
+            }
         }
         let handle = try FileHandle(forWritingTo: dest)
         defer { try? handle.close() }
-        var offset: UInt64 = 0
+        try handle.seek(toOffset: offset)
         var total: UInt64?
         var retries = 0
         while true {
@@ -662,15 +687,23 @@ private actor SMBConnection {
                     total = try await withTimeout(listTimeout) { try await client.fileStat(path: path).size }
                 }
                 let size = total ?? 0
+                if offset > size {            // 서버의 파일이 바뀌어 더 짧아졌다: 처음부터 다시
+                    try handle.truncate(atOffset: 0)
+                    try handle.seek(toOffset: 0)
+                    offset = 0
+                }
+                progress?(Int64(offset), Int64(size))
                 let r = client.fileReader(path: path)
                 closeReader = { _ = try? await r.close() }
                 while offset < size {
                     try Task.checkCancellation()
+                    try await gate?()
                     let want = UInt32(min(chunk, size - offset))
                     let data = try await withTimeout(chunkTimeout) { try await r.read(offset: offset, length: want) }
                     if data.isEmpty { throw FileSourceError.timedOut }
                     try handle.write(contentsOf: data)
                     offset += UInt64(data.count)
+                    progress?(Int64(offset), Int64(size))
                 }
                 await closeReader?()
                 return

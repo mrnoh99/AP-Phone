@@ -634,8 +634,9 @@ final class FWPlayerClient: ObservableObject {
         case .predownloadProgress(let p):
             guard status == .connected else { return }
             let finished = predownload?.running == true && !p.running
-            predownload = p.running ? p : nil
-            if p.running || finished { requestCachedTracks() }
+            let doneChanged = p.running && p.done != predownload?.done
+            predownload = (p.running || (p.pending ?? 0) > 0) ? p : nil
+            if finished || doneChanged { requestCachedTracks() }
         case .cachedTracks(let c):
             guard status == .connected else { return }
             cachedTracks = c
@@ -824,6 +825,18 @@ final class FWPlayerClient: ObservableObject {
 
     /// 본체가 미리 받는 중이면 그 진행 상황. 아니면 nil
     @Published private(set) var predownload: FWRemotePredownloadProgress?
+
+    /// 중단돼 남은 미리 받기를 이어서 한다(프로토콜 20 이상).
+    func resumePredownload() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 20 else { return }
+        send(.resumePredownload)
+    }
+
+    /// 플레이리스트의 곡을 늘 본체에 받아 두도록 켜고 끈다(프로토콜 20 이상).
+    func setKeepPlaylist(id: String, on: Bool) {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 20 else { return }
+        send(.setKeepPlaylist(playlistID: id, on: on))
+    }
 
     func cancelPredownload() {
         guard isConnected, (state?.protocolVersion ?? 0) >= 19 else { return }

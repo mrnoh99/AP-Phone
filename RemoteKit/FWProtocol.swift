@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 19
+let fwRemoteProtocolVersion = 20
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -158,6 +158,8 @@ struct FWRemotePlaylist: Codable, Hashable, Identifiable {
     var deletedAt: Double? = nil
     /// 연결된 파일 서버 중 일부에만 있는 곡의 경로. 없을 수 있다.
     var partialPaths: [String]? = nil
+    /// 이 플레이리스트의 곡을 늘 본체에 받아 둔다(프로토콜 20 이상). 꺼져 있으면 nil
+    var keepCached: Bool? = nil
 }
 
 /// The player's library: the sources you can browse and the playlists you can
@@ -211,6 +213,14 @@ struct FWRemotePredownloadProgress: Codable, Hashable {
     /// 지금 받는 곡 이름
     var current: String?
     var running: Bool
+    /// 지금 받는 곡의 받은 바이트 / 전체 바이트, 초당 바이트(프로토콜 20 이상, 없을 수 있다)
+    var bytesDone: Int64? = nil
+    var bytesTotal: Int64? = nil
+    var bytesPerSecond: Double? = nil
+    /// 받기를 잠시 멈춘 이유(셀룰러·충전 아님·재생 중). 멈추지 않았으면 nil
+    var pausedReason: String? = nil
+    /// 중단돼 남아 있는 곡 수(`running` 이 false 일 때만). 있으면 `resumePredownload` 로 이어받을 수 있다.
+    var pending: Int? = nil
 }
 
 /// 저장된 폴더 목록 묶음의 한 조각(`requestListingBundle` 의 응답).
@@ -304,6 +314,10 @@ enum FWRemoteCommand: Codable, Hashable {
     case requestCachedTracks
     /// 진행 중인 미리 받기를 멈춘다(프로토콜 19 이상).
     case cancelPredownload
+    /// 앱이 꺼지거나 실패해서 남은 미리 받기를 이어서 한다(프로토콜 20 이상).
+    case resumePredownload
+    /// 플레이리스트의 곡을 늘 받아 두도록 켜고 끈다(프로토콜 20 이상). 곡이 바뀌면 본체가 알아서 받는다.
+    case setKeepPlaylist(playlistID: String, on: Bool)
     /// 받아 둔 곡을 id 로 지운다. 지운 뒤의 목록을 `cachedTracks` 로 다시 보낸다.
     case removeCachedTracks(ids: [String])
     /// 이 곡들(플레이리스트 등)을 본체에 미리 받아 고정해 둔다(프로토콜 17 이상).

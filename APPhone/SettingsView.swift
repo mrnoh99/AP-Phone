@@ -15,6 +15,9 @@ struct SettingsView: View {
     @State private var showingAddSMB = false
     @State private var confirmHandout = false
     @AppStorage(TrackCache.limitKey) private var cacheLimitMB = TrackCache.defaultLimitMB
+    @AppStorage(PredownloadPolicy.wifiOnlyKey) private var predownloadWifiOnly = true
+    @AppStorage(PredownloadPolicy.chargingOnlyKey) private var predownloadChargingOnly = false
+    @AppStorage(PredownloadPolicy.yieldKey) private var predownloadYield = true
     @State private var cacheInfo = ""
     @State private var handoutNote: String?
     @State private var showingAddMedia = false
@@ -141,6 +144,9 @@ struct SettingsView: View {
                         Text("10 GB").tag(10240)
                     }
                     Text(cacheInfo).font(.footnote).foregroundStyle(.secondary)
+                    Toggle("셀룰러·핫스팟에서는 미리 받지 않기", isOn: $predownloadWifiOnly)
+                    Toggle("충전 중일 때만 미리 받기", isOn: $predownloadChargingOnly)
+                    Toggle("재생 중에는 미리 받기 잠시 멈추기", isOn: $predownloadYield)
                     Button("보관한 곡 비우기") { TrackCache.shared.clear(includePinned: false); refreshCacheInfo() }
                     Button("미리 받아 둔 곡까지 모두 지우기", role: .destructive) { TrackCache.shared.clear(includePinned: true); refreshCacheInfo() }
                 } header: { Text("느린 와이파이 대비") } footer: {

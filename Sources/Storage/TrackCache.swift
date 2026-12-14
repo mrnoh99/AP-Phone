@@ -36,9 +36,57 @@ final class TrackCache: @unchecked Sendable {
         return root.appendingPathComponent(name, isDirectory: true)
     }
 
+    // MARK: 이어받기용 부분 파일
+
+    private var activePartials = Set<String>()
+
+    private func partialFile(sourceID: String, path: String) -> URL {
+        // 폴더가 아니라 파일로 둔다(목록·용량 계산은 폴더만 센다)
+        root.appendingPathComponent(folder(sourceID: sourceID, path: path).lastPathComponent + ".part")
+    }
+
+    /// 이 곡을 받던 부분 파일을 쓰겠다고 잡는다(같은 곡을 동시에 두 곳에서 받지 않게). 이미 쓰는 중이면 nil.
+    func claimPartial(sourceID: String, path: String) -> URL? {
+        lock.lock(); defer { lock.unlock() }
+        let url = partialFile(sourceID: sourceID, path: path)
+        guard activePartials.insert(url.lastPathComponent).inserted else { return nil }
+        return url
+    }
+
+    func releasePartial(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        activePartials.remove(url.lastPathComponent)
+    }
+
+    /// 7일 넘게 이어받지 않은 부분 파일을 지운다
+    func trimPartials(olderThan days: Double = 7) {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        let cutoff = Date().addingTimeInterval(-days * 86_400)
+        for f in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        where f.pathExtension == "part" && !activePartials.contains(f.lastPathComponent) {
+            let d = (try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            if d < cutoff { try? fm.removeItem(at: f) }
+        }
+    }
+
+    /// 받다 만 부분 파일이 차지하는 용량
+    func partialBytes() -> Int64 {
+        lock.lock(); defer { lock.unlock() }
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+            .filter { $0.pathExtension == "part" }
+            .reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
     private func fileName(_ path: String) -> String {
         let name = (path as NSString).lastPathComponent
         return name.isEmpty ? "track" : name
+    }
+
+    /// 이미 고정해 둔 곡인가(파일 시각을 건드리지 않음)
+    func isPinned(sourceID: String, path: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder(sourceID: sourceID, path: path).appendingPathComponent(Self.pinName).path)
     }
 
     /// 이미 받아 둔 곡이면 그 파일(쓴 시각을 갱신), 없으면 nil
@@ -166,5 +214,11 @@ final class TrackCache: @unchecked Sendable {
     func clear(includePinned: Bool) {
         lock.lock(); defer { lock.unlock() }
         for e in entries() where includePinned || !e.pinned { try? FileManager.default.removeItem(at: e.dir) }
+        if includePinned {
+            for f in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where f.pathExtension == "part" && !activePartials.contains(f.lastPathComponent) {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
     }
 }
