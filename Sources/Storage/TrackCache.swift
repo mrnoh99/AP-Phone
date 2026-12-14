@@ -130,16 +130,48 @@ final class TrackCache: @unchecked Sendable {
         return n
     }
 
-    /// 이미 고정해 둔 곡인가(파일 시각을 건드리지 않음)
+    /// 이미 고정해 둔 곡인가(파일 시각을 건드리지 않음). 다른 서버에 같은 곡(거울)으로 받아 둔 것도 센다.
     func isPinned(sourceID: String, path: String) -> Bool {
-        FileManager.default.fileExists(atPath: folder(sourceID: sourceID, path: path).appendingPathComponent(Self.pinName).path)
+        if FileManager.default.fileExists(atPath: folder(sourceID: sourceID, path: path).appendingPathComponent(Self.pinName).path) {
+            return true
+        }
+        lock.lock(); defer { lock.unlock() }
+        return mirrorEntry(sourceID: sourceID, path: path, expectedSize: nil)?.pinned == true
+    }
+
+    /// 두 서버가 같은 내용의 거울일 때, 최상위 폴더만 다른 같은 경로를 같은 곡으로 보는 열쇠.
+    /// 최상위 폴더를 뺀 나머지가 '폴더 + 파일' 이상이어야 한다(너무 짧은 경로는 우연히 겹칠 수 있어 제외).
+    static func mirrorKey(_ path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init).filter { !$0.isEmpty }
+        guard parts.count >= 3 else { return nil }
+        return parts.dropFirst().joined(separator: "/")
+    }
+
+    /// 다른 서버(`sourceID` 가 아닌)에 받아 둔 같은 곡. 크기를 알면 같은 크기만 인정한다. (잠금을 잡은 상태에서 부른다)
+    private func mirrorEntry(sourceID: String, path: String, expectedSize: Int64?) -> Entry? {
+        guard let key = Self.mirrorKey(path) else { return nil }
+        let name = fileName(path)
+        return entries().first { e in
+            guard let m = e.meta, m.sourceID != sourceID, e.name == name, Self.mirrorKey(m.path) == key else { return false }
+            if let s = expectedSize, e.size != s { return false }
+            return true
+        }
     }
 
     /// 이미 받아 둔 곡이면 그 파일(쓴 시각을 갱신), 없으면 nil
-    func lookup(sourceID: String, path: String) -> URL? {
+    func lookup(sourceID: String, path: String, expectedSize: Int64? = nil) -> URL? {
         let dir = folder(sourceID: sourceID, path: path)
         let url = dir.appendingPathComponent(fileName(path))
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            // 거울 서버에 받아 둔 같은 곡이면 그 파일을 쓴다(집↔학교 어느 쪽에서 받았든 재생된다)
+            lock.lock(); defer { lock.unlock() }
+            guard let e = mirrorEntry(sourceID: sourceID, path: path, expectedSize: expectedSize), let n = e.name else { return nil }
+            let hit = e.dir.appendingPathComponent(n)
+            guard FileManager.default.fileExists(atPath: hit.path) else { return nil }
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: e.dir.path)
+            if let i = entriesCache?.firstIndex(where: { $0.dir == e.dir }) { entriesCache?[i].date = Date() }
+            return hit
+        }
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dir.path)
         lock.lock()
         if writeMetaIfMissing(dir: dir, sourceID: sourceID, path: path) {

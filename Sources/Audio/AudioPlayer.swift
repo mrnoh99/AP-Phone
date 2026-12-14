@@ -900,7 +900,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             guard let self else { return }
             do {
                 // 받아 둔 곡이면 원래 곡의 서버 정보로 재생한다 — 서버가 안 닿아 다른 소스로 바뀌면 캐시를 못 찾기 때문
-                let cachedHere = TrackCache.shared.lookup(sourceID: track.sourceID, path: track.path) != nil
+                let cachedHere = TrackCache.shared.lookup(sourceID: track.sourceID, path: track.path, expectedSize: nil) != nil
                 let resolved = (cachedHere ? self.registry.source(for: track.sourceID) : nil)
                     ?? self.registry.source(for: track.sourceID, path: track.path)
                 guard let source = resolved else {
@@ -2078,7 +2078,7 @@ final class BackgroundAudioKeepAlive {
 /// 스트리밍 재생에서도 와이파이 없이 재생된다.
 private func openCachedOrStream(source: any FileSource, streaming: ByteStreamingSource, path: String) async throws -> ByteSource {
     if let smb = source as? SMBFileSource,
-       let hit = TrackCache.shared.lookup(sourceID: smb.id, path: path),
+       let hit = TrackCache.shared.lookup(sourceID: smb.id, path: path, expectedSize: await smb.knownSize(path: path)),
        let local = try? FileByteSource(url: hit) {
         return local
     }

@@ -255,7 +255,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
             return try await extractTrack(image: virtual.image, track: virtual.track)
         }
         // 한 번 받아 둔 곡은 다시 받지 않는다(느린 와이파이·오프라인에서도 바로 재생)
-        if let hit = TrackCache.shared.lookup(sourceID: id, path: path) {
+        if let hit = TrackCache.shared.lookup(sourceID: id, path: path, expectedSize: await knownSize(path: path)) {
             if pin { TrackCache.shared.pin(hit, sourceID: id, path: path, auto: auto) }
             return hit
         }

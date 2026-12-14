@@ -104,4 +104,19 @@ final class TrackCacheTests: XCTestCase {
         XCTAssertNotNil(cache.lookup(sourceID: "smb:X", path: "alb/x.flac"), "복구한 뒤에는 서버 정보로 캐시를 찾는다")
         XCTAssertEqual(cache.list().first?.path, "alb/x.flac")
     }
+
+    func testMirrorServerSharesCachedTrack() throws {
+        let f = try tempFile("x.flac", bytes: 2000)
+        let stored = cache.adopt(f, sourceID: "smb:A", path: "/Home/Art/Alb/x.flac", pin: true)
+        // 최상위 폴더만 다른 같은 곡은 다른 서버에서도 찾는다
+        XCTAssertEqual(cache.lookup(sourceID: "smb:B", path: "/School/Art/Alb/x.flac"), stored)
+        XCTAssertTrue(cache.isPinned(sourceID: "smb:B", path: "/School/Art/Alb/x.flac"))
+        // 크기가 다르거나 경로가 다르거나 너무 짧으면 같은 곡으로 보지 않는다
+        XCTAssertNil(cache.lookup(sourceID: "smb:B", path: "/School/Art/Alb/x.flac", expectedSize: 999))
+        XCTAssertNotNil(cache.lookup(sourceID: "smb:B", path: "/School/Art/Alb/x.flac", expectedSize: 2000))
+        XCTAssertNil(cache.lookup(sourceID: "smb:B", path: "/School/Art/Other/x.flac"))
+        let g = try tempFile("y.flac", bytes: 100)
+        cache.adopt(g, sourceID: "smb:A", path: "/Home/y.flac", pin: false)
+        XCTAssertNil(cache.lookup(sourceID: "smb:B", path: "/School/y.flac"))
+    }
 }
