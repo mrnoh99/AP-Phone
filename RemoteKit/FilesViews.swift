@@ -641,6 +641,10 @@ private struct FileTrackRow: View {
 
     private var track: FWRemoteQueueTrack { FWMapping.queueTrack(sourceID: sourceID, item: item) }
     private var index: Int { folderTracks.firstIndex { $0.path == item.path } ?? 0 }
+    /// 서버가 닿지 않는데 받아 둔 곡도 아니면 재생할 수 없다
+    private var offlineBlocked: Bool {
+        fw.library?.unreachableSources?.contains(sourceID) == true && !cached
+    }
     private var isCurrent: Bool {
         guard let c = fw.currentTrack else { return false }
         return c.sourceID == sourceID && c.path == item.path
@@ -652,7 +656,11 @@ private struct FileTrackRow: View {
                         .compactMap { $0 }.joined(separator: " · ").apEmptyToNil,
                     art: isCurrent ? fw.currentTrack.flatMap { fw.artworkByTrack[$0.id] } : nil,
                     isCurrent: isCurrent,
-                    onTap: { app.playFilesFrom(folderTracks, startAt: index) }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
+                    dim: offlineBlocked,
+                    onTap: {
+                        if offlineBlocked { app.showToast("서버에 닿지 않아 재생할 수 없습니다. 받아 둔 곡만 재생됩니다"); return }
+                        app.playFilesFrom(folderTracks, startAt: index)
+                    }) {   // 탭: 이 폴더에서 이 곡부터(듣던 대기열은 지우지 않고 뒤로 민다)
             SongPlaybackItems(
                 playNow: { app.playFilesNow([track]) },
                 playFromHere: { app.playFilesFrom(folderTracks, startAt: index) },
