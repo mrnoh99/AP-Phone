@@ -29,9 +29,9 @@ struct RemoteRootView: View {
                 Divider()
                 Group {
                     if app.activeEngine == .files {
-                        FilesQueueView(app: app, fw: app.fw)
+                        FilesQueueView(app: app, fw: app.fw, onClose: { app.showQueuePanel = false })
                     } else {
-                        QueueView(app: app, title: "재생 대기열", items: []) { _, _ in }
+                        QueueView(app: app, title: "재생 대기열", items: [], onPlay: { _, _ in }, onClose: { app.showQueuePanel = false })
                     }
                 }
                 .frame(width: 360)

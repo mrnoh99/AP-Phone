@@ -1140,6 +1140,8 @@ struct FilesQueueView: View {
     @ObservedObject var fw: FWPlayerClient
     /// true 면 재생 화면 옆 패널로 끼워 넣은 것 — 닫기 버튼을 숨긴다
     var embedded = false
+    /// 옆 패널로 떠 있을 때의 닫기(시트가 아니라 dismiss 가 듣지 않는다)
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var confirmClear = false
     @State private var showSave = false
@@ -1223,7 +1225,7 @@ struct FilesQueueView: View {
                     if !(queue.isEmpty && app.pendingChain.isEmpty) {
                         Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
                     }
-                    if !embedded { Button("닫기") { dismiss() } }
+                    if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
                 }
                 if !queue.isEmpty {
                     // Apple Music 대기열 화면과 같은 메뉴: 플레이리스트로 저장 · 모두 지우기
