@@ -1462,7 +1462,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                     try SACDTrackReader(source: SACDByteSectorSource(source: stream), trackNumber: virtual.track)
                 }
             } else {
-                let stream = try await streaming.openByteStream(forPath: track.path)
+                let stream = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
                 tags = (try? await Self.blocking {
                     DSDTags.read(from: stream, fileExtension: ext)
                 }) ?? [:]
@@ -1503,7 +1503,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         let openStart = ProcessInfo.processInfo.systemUptime
         DiagnosticsLog.log("stream", "opening \(ext) stream for \"\(track.title)\"")
         do {
-            let stream = try await streaming.openByteStream(forPath: track.path)
+            let stream = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
             decoder = try await Self.blocking {
                 try StreamedPCM.open(source: stream, fileExtension: ext)
             }
@@ -1804,7 +1804,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         let currentID = current.id
         gaplessTask = Task { [weak self] in
             let opened: ByteSource?
-            if let streaming { opened = try? await streaming.openByteStream(forPath: track.path) }
+            if let streaming { opened = try? await openCachedOrStream(source: source, streaming: streaming, path: track.path) }
             else if let localURL { opened = try? FileByteSource(url: localURL) }
             else { opened = nil }
             guard let stream = opened,
@@ -2069,3 +2069,14 @@ final class BackgroundAudioKeepAlive {
     }
 }
 #endif
+
+/// 받아 둔(캐시) 곡이 있으면 그 파일에서, 없으면 서버에서 읽는다. 미리 받아 둔 곡은 FLAC 같은
+/// 스트리밍 재생에서도 와이파이 없이 재생된다.
+private func openCachedOrStream(source: any FileSource, streaming: ByteStreamingSource, path: String) async throws -> ByteSource {
+    if let smb = source as? SMBFileSource,
+       let hit = TrackCache.shared.lookup(sourceID: smb.id, path: path),
+       let local = try? FileByteSource(url: hit) {
+        return local
+    }
+    return try await streaming.openByteStream(forPath: path)
+}
