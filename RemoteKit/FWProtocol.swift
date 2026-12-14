@@ -237,6 +237,9 @@ struct FWRemoteKeptFolder: Codable, Hashable, Identifiable {
     var lastNew: Int? = nil
     /// 확인에 실패한 이유(서버에 닿지 않음 등). 성공했으면 nil
     var lastError: String? = nil
+    /// 마지막으로 새 곡을 찾은 시각과 곡 수(새 곡이 없었던 확인에서는 바뀌지 않는다)
+    var lastNewAt: Double? = nil
+    var lastNewFound: Int? = nil
     var id: String { sourceID + "\n" + path }
 }
 

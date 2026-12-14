@@ -1615,6 +1615,8 @@ final class RemoteControlServer: ObservableObject {
                     list[i].lastNew = r.new.count
                     list[i].lastError = nil
                     if !r.new.isEmpty {
+                        list[i].lastNewAt = list[i].lastCheck
+                        list[i].lastNewFound = r.new.count
                         DiagnosticsLog.log("keep", "새 곡 \(r.new.count)곡: \(list[i].title)")
                     }
                 } else {
