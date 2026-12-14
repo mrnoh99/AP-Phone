@@ -1372,6 +1372,8 @@ struct FilesCachedScreen: View {
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
     @State private var confirmAll = false
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
 
     private var items: [FWRemoteCachedTrack] { fw.cachedTracks?.items ?? [] }
     private var pinned: [FWRemoteCachedTrack] {
@@ -1407,6 +1409,11 @@ struct FilesCachedScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { selected = []; selecting.toggle() } label: {
+                        Label(selecting ? "선택 끝내기" : "선택하여 지우기", systemImage: "checkmark.circle")
+                    }
+                    .disabled(items.isEmpty)
+                    Divider()
                     Button(role: .destructive) { fw.removeCachedTracks(ids: kept.map(\.id)) } label: {
                         Label("보관 중인 곡 모두 지우기", systemImage: "trash")
                     }
@@ -1425,20 +1432,48 @@ struct FilesCachedScreen: View {
         }
         .refreshable { fw.requestCachedTracks() }
         .onAppear { fw.requestCachedTracks() }
+        .safeAreaInset(edge: .bottom) {
+            if selecting {
+                Button(role: .destructive) {
+                    fw.removeCachedTracks(ids: Array(selected))
+                    selected = []
+                    selecting = false
+                } label: {
+                    Text(selected.isEmpty ? "지울 곡을 고르세요" : "선택한 \(selected.count)곡 지우기").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(selected.isEmpty)
+                .padding()
+                .background(.bar)
+            }
+        }
     }
 
     @ViewBuilder private func row(_ t: FWRemoteCachedTrack) -> some View {
         let folder = t.path.map { ($0 as NSString).deletingLastPathComponent } ?? ""
         let sub = [folder.isEmpty ? nil : folder, size(t.size)].compactMap { $0 }.joined(separator: " · ")
         Button {
+            if selecting {
+                if selected.contains(t.id) { selected.remove(t.id) } else { selected.insert(t.id) }
+                return
+            }
             guard let sid = t.sourceID, let path = t.path else { return }
             app.placeFiles([FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)], .now, label: t.name)
         } label: {
-            LibraryRow(title: t.name, subtitle: sub, leading: .icon(t.pinned ? "arrow.down.circle.fill" : "externaldrive"))
+            HStack {
+                if selecting {
+                    Image(systemName: selected.contains(t.id) ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected.contains(t.id) ? Color.accentColor : .secondary)
+                }
+                LibraryRow(title: t.name, subtitle: sub, leading: .icon(t.pinned ? "arrow.down.circle.fill" : "externaldrive"))
+            }
         }
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { fw.removeCachedTracks(ids: [t.id]) } label: { Label("지우기", systemImage: "trash") }
+        }
+        .contextMenu {
+            Button(role: .destructive) { fw.removeCachedTracks(ids: [t.id]) } label: { Label("이 곡 지우기", systemImage: "trash") }
         }
     }
 }
