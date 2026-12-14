@@ -86,13 +86,19 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - 검색 탭의 폴더 이동은 값 방식 링크(`FilesRoute`)로 통일(목적지 방식과 섞으면 화면이 겹쳐 쌓인다).
 - **음악 서버(빌드 100 이후)**: Jellyfin(주소+사용자+비밀번호, Keychain)과 DLNA/UPnP(장치 설명 주소 또는 SSDP 찾기)를 `FileSource` 로 추가(`JellyfinSource`, `DLNASource`, `MediaServerStore`, `AddMediaServerView`). 서버 주소·계정은 앱에서만 입력하며 문서·코드에 적지 않는다. 한계: Jellyfin 은 DSD/ISO 불가, 서버에는 `cover.jpg` 를 쓰지 않음, iOS 의 SSDP 는 멀티캐스트 권한이 없으면 실패할 수 있음(주소 직접 입력이 대안).
 
+- **리모트의 직접 읽기와 목록 공유**: 리모트 역할에도 엔진 없는 가벼운 소스 보관함(`APPhone/DirectBrowseAdapter.swift` 의 `RemoteLite`)을 둔다. iCloud 는 서버 정보만 맞춘다(`CloudSync` 의 `playlists` 가 nil 이면 플레이리스트를 건드리지 않음 — 엔진 없는 기기가 빈 플레이리스트를 올려 지우는 사고 방지). `FWPlayerClient.browse` 는 같은 서버가 이 기기에 있으면 저장된 목록을 먼저 보여 준 뒤 서버에서 새로 읽고, 못 읽으면 본체에 묻는다(`RemoteKitHooks.directBrowser`). 곡 표지도 직접 읽고 못 읽은 것만 본체에 요청한다.
+- **목록 받아 두기(프로토콜 15)**: 리모트가 연결되면 저장된 폴더가 30개 미만이거나 24시간이 지났을 때 `requestListingBundle` 로 본체의 스캔된 목록을 받아 합친다(`listingBundle` 조각, 이미 읽어 둔 폴더는 덮어쓰지 않음). 프로토콜 파일은 두 곳(`Sources/Protocol/RemoteProtocol.swift` ↔ `RemoteKit/FWProtocol.swift`)을 같이 고쳤고, 원본이라 적힌 FWPlayer 저장소는 **아직 맞추지 않았다**.
+- **SMB "다시 스캔" 버튼**(설정 ▸ 등록된 소스): iOS/iPadOS 는 사전 스캔이 자동으로 돌지 않아 수동으로 돌린다(Mac Catalyst 는 서버 추가·편집 때 자동).
+- **재생 넘기기(재시작 필요)**: 리모트 설정 ▸ "이 기기로 재생 넘겨받기"(본체 대기열·위치를 `AudioPlayer.storeHandoff` 로 저장하고 단독으로 전환), 단독/본체 설정 ▸ "다른 본체로 재생 넘기기"(`PendingHandout` 로 저장하고 리모트로 전환, 재시작 뒤 연결되면 `setQueue`). 사용 빈도가 낮을 것으로 보아 다듬지 않았다.
+
 ## 7. 검증 상태
 
 **기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.
 
-**기기에서 추가로 확인됨**: iPad/Mac 새 재생 화면 배치, 검색 → 폴더 → 하위 폴더 열기(빌드 99).
+**기기에서 추가로 확인됨**: iPad/Mac 새 재생 화면 배치, 검색 → 폴더 → 하위 폴더 열기(빌드 99). Jellyfin 로그인·연결, Mac 목록 충돌 수정, 리모트 PIN 재입력·AllPlayer 연결, 리모트에서 NAS 폴더가 즉시 열림(직접 읽기·목록 받아 두기 중 어느 쪽이 효과를 냈는지는 구분하지 못함).
 
 **CI 만 통과(기기 미확인)**: 아래 전부.
+- 재생 넘기기 두 방향(리모트 ↔ 이 기기), 리모트의 NAS 목록·표지 직접 읽기와 본체 목록 받아 두기 중 폴더 열림 외의 부분(표지, 서버 없는 경우의 본체 경유 대체)
 - 앨범아트 기능 전체(섬네일, 표지 일괄 찾기, `cover.jpg` 기록·삭제, 다시 찾기/선택/제거, 폴더 단위 작업, 그림·booklet·디스크 폴더 탐색, 토스트)
 - Jellyfin·DLNA 서버 읽기 전체(등록, 폴더 탐색, 재생, 표지)
 - USB DAC 표시/분리 안내, 학교/집 서버 대체 탐색, "일부 서버에만 있는 곡" 표시
@@ -117,9 +123,12 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 
 ## 9. 다음 후보 작업
 
+0. 스캔과 재생 넘기기는 자주 쓰지 않는다고 하셨으므로 더 다듬지 않는다(스캔 자동화·변경분만 갱신·리모트에서 본체 스캔은 하지 않기로 함). 이어 할 일은 기기 검증과, 아래 8번(프로토콜 원본 저장소 동기화).
+
 1. 기기 검증(위 목록) 후 `docs/검증-체크리스트.md` 갱신.
 2. 곡 메뉴 코드 통합: Apple Music 쪽(`TrackActions`/`TrackMenu`)과 파일 쪽(`FileSongRow.fullMenu`)이 둘이라 한쪽만 빠지는 일이 반복됐다.
 3. 화면마다 다른 상단 막대(폴더 `‹ 제목 ⋯` / 플레이리스트 `‹ ⋯ ＋ 목록` / 대기열 `⋯ 제목 선택·닫기`) 통일 여부 결정.
 4. Mac: 자동화(Music) 권한 거부 시 앱 화면에 안내 배너, 설치·권한 안내를 README 에 추가, Music 폴링 간격 조절.
 5. 연결·PIN·역할 전환의 상태 전이 단위 테스트 보강.
 6. PIN 거절 시 안내 문구를 구체화("본체 설정 ▸ 역할에 표시된 PIN 과 같은지 확인").
+7. 프로토콜 15(`requestListingBundle`·`listingBundle`)를 FWPlayer(원본)·FWPlayerRemote 저장소의 프로토콜 파일에도 반영.
