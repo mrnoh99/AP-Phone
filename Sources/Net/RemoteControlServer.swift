@@ -649,10 +649,10 @@ final class RemoteControlServer: ObservableObject {
                 pdTotal = 0; pdDone = 0; pdFailed = 0
                 sendPredownloadProgress(running: false, pending: nil)
             }
-        case .estimatePredownload(let key, let sourceID, let path, let tracks):
+        case .estimatePredownload(let key, let sourceID, let path, let tracks, let folders):
             Task { [weak self] in
                 guard let self else { return }
-                let est = await self.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks)
+                let est = await self.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks, folders: folders)
                 link.send(.predownloadEstimate(est))
             }
         case .requestDiagnostics:
@@ -698,6 +698,26 @@ final class RemoteControlServer: ObservableObject {
             Task {
                 TrackCache.shared.remove(ids: ids)
                 link.send(.cachedTracks(await self.cachedPayloadResolvingMeta()))
+            }
+
+        case .predownloadSelection(let sourceID, let folders, let tracks):
+            guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
+            resetAutoRetry()
+            guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
+                link.send(.notice("이 소스는 미리 받아 둘 수 없습니다(SMB 서버만 가능)"))
+                return
+            }
+            predownloadTask = Task { [weak self] in
+                var wanted: [(String, String)] = tracks.map { (sourceID, $0) }
+                for f in folders {
+                    guard let found = try? await smb.audioItems(in: f, recursive: true) else {
+                        link.send(.notice("폴더의 곡 목록을 읽지 못했습니다: \((f as NSString).lastPathComponent)"))
+                        continue
+                    }
+                    wanted += found.filter { $0.kind == .audio && ($0.size ?? 0) < 2 << 30 }.map { (sourceID, $0.path) }
+                }
+                guard !wanted.isEmpty else { self?.predownloadTask = nil; return }
+                await self?.runPredownload(wanted, link: link)
             }
 
         case .predownloadTracks(let tracks):
@@ -1412,10 +1432,24 @@ final class RemoteControlServer: ObservableObject {
     }
 
     /// 받기 전에 새로 받을 곡 수와 용량을 계산한다(이미 받아 둔 곡은 뺀다). 크기는 저장된 폴더 목록에서 읽는다.
-    private func estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [RemoteQueueTrack]?) async -> RemotePredownloadEstimate {
+    private func estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [RemoteQueueTrack]?,
+                                     folders: [String]? = nil) async -> RemotePredownloadEstimate {
         var wanted: [(sourceID: String, path: String)] = []
         var known: [String: Int64] = [:]
-        if let tracks {
+        if let folders, !folders.isEmpty, let sourceID {
+            // 파일 목록에서 고른 폴더 + 곡
+            guard let smb = registry.source(for: sourceID) as? SMBFileSource, await smb.hasCachedListings() else {
+                return RemotePredownloadEstimate(key: key, count: 0, bytes: 0, unknownCount: 0, alreadyCount: 0,
+                                                 freeBytes: TrackCache.freeBytes(), unavailable: true)
+            }
+            for t in tracks ?? [] { wanted.append((t.sourceID, t.path)) }
+            for f in folders {
+                for item in (try? await smb.audioItems(in: f, recursive: true)) ?? [] where item.kind == .audio {
+                    wanted.append((sourceID, item.path))
+                    if let s = item.size { known[sourceID + "\n" + item.path] = s }
+                }
+            }
+        } else if let tracks {
             wanted = tracks.map { ($0.sourceID, $0.path) }
         } else if let sourceID, let path, let smb = registry.source(for: sourceID) as? SMBFileSource {
             // 저장된 목록이 없으면 서버 전체를 훑어야 해서 한참 걸린다 — 계산하지 않고 바로 알린다

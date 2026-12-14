@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 23
+let fwRemoteProtocolVersion = 24
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -378,12 +378,14 @@ enum FWRemoteCommand: Codable, Hashable {
     case retryFailedPredownload
     /// 본체의 진단 로그를 `diagnostics` 로 보내 달라고 한다(프로토콜 22 이상).
     case requestDiagnostics
+    /// 파일 목록에서 고른 폴더(하위 포함)와 곡을 한꺼번에 본체에 미리 받아 둔다(프로토콜 24 이상). 모두 같은 서버(`sourceID`)의 경로.
+    case predownloadSelection(sourceID: String, folders: [String], tracks: [String])
     /// 폴더를 늘 받아 두기로 켜고 끈다(프로토콜 23 이상). 새 곡이 생기면 본체가 알아서 받는다.
     case setKeepFolder(sourceID: String, path: String, title: String, on: Bool)
     /// 늘 받아 두는 폴더에 새 곡이 있는지 지금 서버에서 확인한다(프로토콜 23 이상).
     case checkKeptFolders
     /// 미리 받기 전에 예상 용량을 `predownloadEstimate` 로 알려 달라고 한다. 폴더(`sourceID`+`path`) 또는 곡 목록 중 하나를 준다.
-    case estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?)
+    case estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?, folders: [String]? = nil)
     /// 플레이리스트의 곡을 늘 받아 두도록 켜고 끈다(프로토콜 20 이상). 곡이 바뀌면 본체가 알아서 받는다.
     case setKeepPlaylist(playlistID: String, on: Bool)
     /// 받아 둔 곡을 id 로 지운다. 지운 뒤의 목록을 `cachedTracks` 로 다시 보낸다.

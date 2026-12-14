@@ -342,6 +342,9 @@ private struct FilesFolderScreen: View {
     @State private var showFolderArtPicker = false
     @State private var pickedFolderArt: PhotosPickerItem?
     @State private var predownloadRequest: PredownloadRequest?
+    /// 선택해서 받기: 선택 모드와 고른 항목(경로)
+    @State private var selecting = false
+    @State private var selectedPaths: Set<String> = []
     /// 본체에 받아 둔 곡(서버 + 경로). 파일 홈에서 이미 받아 온 목록을 쓴다
     @State private var cachedKeys = CachedIndex()
     /// 폴더(하위 포함)별로 받아 둔 곡 수 — 키는 서버 + "\n" + 폴더 경로
@@ -372,9 +375,24 @@ private struct FilesFolderScreen: View {
         .navigationTitle(title.isEmpty ? "폴더" : title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if selecting {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    let all = fw.listing(sourceID: sourceID, path: path)?.items ?? []
+                    Button(selectedPaths.count == all.count ? "해제" : "전체") {
+                        selectedPaths = selectedPaths.count == all.count ? [] : Set(all.map(\.path))
+                    }
+                    Button("받기 \(selectedPaths.count)") { requestSelectedDownload() }
+                        .disabled(selectedPaths.isEmpty)
+                    Button("취소") { selecting = false; selectedPaths = [] }
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     let direct = fw.listing(sourceID: sourceID, path: path).map { FWMapping.audioTracks(in: $0) } ?? []
+                    Button { selecting = true; selectedPaths = [] } label: {
+                        Label("선택해서 미리 받기", systemImage: "checkmark.circle")
+                    }
+                    Divider()
                     let name = title.isEmpty ? "폴더" : title
                     Button { app.placeFolder(sourceID: sourceID, path: path, directTracks: direct, .now, label: name) } label: {
                         Label("이 폴더 전체 지금 재생", systemImage: "play.fill")
@@ -395,7 +413,7 @@ private struct FilesFolderScreen: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
-                .disabled(!fw.isConnected)
+                .disabled(!fw.isConnected || selecting)
             }
         }
         .photosPicker(isPresented: $showFolderArtPicker, selection: $pickedFolderArt, matching: .images)
@@ -483,6 +501,9 @@ private struct FilesFolderScreen: View {
                         ? cachedKeys.count(sourceID: sourceID, dir: item.path) > 0
                         : cachedKeys.contains(sourceID: sourceID, path: item.path)
                 }) { item in
+                    if selecting {
+                        selectableRow(item)
+                    } else {
                     switch item.kind {
                     case .directory:
                         NavigationLink(value: FilesRoute.folder(sourceID: sourceID, path: item.path, title: item.name)) {
@@ -505,6 +526,7 @@ private struct FilesFolderScreen: View {
                             .id(item.path)
                             .listRowBackground(isLocated(item) ? app.themeAccent.opacity(0.25) : nil)
                     }
+                    }
                 }
             }
             .listStyle(.plain)
@@ -513,6 +535,41 @@ private struct FilesFolderScreen: View {
             .onAppear { revealLocated(in: listing, proxy: proxy) }
             .onChange(of: app.locatedFile) { _, _ in revealLocated(in: listing, proxy: proxy) }
         }
+    }
+
+    /// 선택 모드의 한 줄: 탭하면 고르거나 뺀다
+    @ViewBuilder private func selectableRow(_ item: FWRemoteFileItem) -> some View {
+        let on = selectedPaths.contains(item.path)
+        Button {
+            if on { selectedPaths.remove(item.path) } else { selectedPaths.insert(item.path) }
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on ? app.themeAccent : Color.secondary)
+                LibraryRow(title: item.name,
+                           subtitle: item.kind == .directory ? cachedFolderSubtitle(path: item.path)
+                               : (cachedKeys.contains(sourceID: sourceID, path: item.path) ? "⬇︎ 받아 둠" : nil),
+                           leading: .icon(item.kind == .directory ? "folder.fill" : "music.note"))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(item.path)
+    }
+
+    /// 고른 폴더와 곡을 한꺼번에 미리 받아 둔다(예상 용량 확인 포함)
+    private func requestSelectedDownload() {
+        guard let listing = fw.listing(sourceID: sourceID, path: path) else { return }
+        let chosen = listing.items.filter { selectedPaths.contains($0.path) }
+        let folders = chosen.filter { $0.kind == .directory }.map(\.path)
+        let tracks = chosen.filter { $0.kind == .audio }.map { FWMapping.queueTrack(sourceID: sourceID, item: $0) }
+        guard !folders.isEmpty || !tracks.isEmpty else { return }
+        let first = chosen.first?.name ?? ""
+        let title = chosen.count == 1 ? first : "\(first) 외 \(chosen.count - 1)개"
+        predownloadRequest = .selection(sourceID: sourceID, folders: folders, tracks: tracks, title: title)
+        selecting = false
+        selectedPaths = []
     }
 
     private func isLocated(_ item: FWRemoteFileItem) -> Bool {
@@ -1542,9 +1599,11 @@ struct FilesTrashScreen: View {
 enum PredownloadRequest: Equatable {
     case folder(sourceID: String, path: String, title: String)
     case tracks([FWRemoteQueueTrack], title: String)
+    /// 파일 목록에서 고른 폴더(경로)와 곡
+    case selection(sourceID: String, folders: [String], tracks: [FWRemoteQueueTrack], title: String)
 
     var title: String {
-        switch self { case .folder(_, _, let t), .tracks(_, let t): return t }
+        switch self { case .folder(_, _, let t), .tracks(_, let t), .selection(_, _, _, let t): return t }
     }
 }
 
@@ -1596,6 +1655,14 @@ struct PredownloadConfirm: ViewModifier {
                 switch r {
                 case .folder(let sid, let p, _): fw.requestPredownloadEstimate(key: key, sourceID: sid, path: p, tracks: nil)
                 case .tracks(let t, _): fw.requestPredownloadEstimate(key: key, sourceID: nil, path: nil, tracks: t)
+                case .selection(let sid, let folders, let t, _):
+                    if folders.isEmpty {
+                        fw.requestPredownloadEstimate(key: key, sourceID: nil, path: nil, tracks: t)
+                    } else if (fw.state?.protocolVersion ?? 0) >= 24 {
+                        fw.requestPredownloadEstimate(key: key, sourceID: sid, path: nil, tracks: t, folders: folders)
+                    } else {
+                        ready = true; return
+                    }
                 }
                 // 확인창은 한 번 뜨면 내용이 갱신되지 않을 수 있어, 예상 용량이 올 때까지(최대 20초) 기다렸다가 띄운다
                 let mine = key
@@ -1630,6 +1697,7 @@ struct PredownloadConfirm: ViewModifier {
                     switch active {
                     case .folder(let sid, let p, _): fw.predownload(sourceID: sid, path: p)
                     case .tracks(let t, _): fw.predownload(tracks: t)
+                    case .selection(let sid, let folders, let t, _): fw.predownloadSelection(sourceID: sid, folders: folders, tracks: t)
                     case nil: break
                     }
                     ready = false

@@ -845,10 +845,11 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var diagnosticsText: String?
 
     /// 예상 용량을 요청한다. 폴더면 sourceID+path, 곡 목록이면 tracks. 프로토콜 20 미만 본체는 답하지 않는다.
-    func requestPredownloadEstimate(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?) {
+    func requestPredownloadEstimate(key: String, sourceID: String?, path: String?, tracks: [FWRemoteQueueTrack]?,
+                                    folders: [String]? = nil) {
         predownloadEstimate = nil
         guard isConnected, (state?.protocolVersion ?? 0) >= 20 else { return }
-        send(.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks))
+        send(.estimatePredownload(key: key, sourceID: sourceID, path: path, tracks: tracks, folders: folders))
     }
 
     /// 중단돼 남은 미리 받기를 이어서 한다(프로토콜 20 이상).
@@ -983,6 +984,19 @@ final class FWPlayerClient: ObservableObject {
         send(.predownloadFolder(sourceID: sourceID, path: path))
     }
 
+    /// 파일 목록에서 고른 폴더와 곡을 한꺼번에 미리 받아 둔다. 프로토콜 24 미만 본체는 곡만, 또는 폴더 하나만 된다.
+    func predownloadSelection(sourceID: String, folders: [String], tracks: [FWRemoteQueueTrack]) {
+        if (state?.protocolVersion ?? 0) >= 24 {
+            send(.predownloadSelection(sourceID: sourceID, folders: folders, tracks: tracks.map(\.path)))
+        } else if folders.isEmpty {
+            predownload(tracks: tracks)
+        } else if folders.count == 1 && tracks.isEmpty {
+            predownload(sourceID: sourceID, path: folders[0])
+        } else {
+            onNotice?("본체 앱을 새 버전으로 갱신해야 폴더와 곡을 함께 골라 받을 수 있습니다")
+        }
+    }
+
     /// 이 곡들(플레이리스트 등)을 본체에 미리 받아 둔다. 프로토콜 17 이상 본체만 된다.
     func predownload(tracks: [FWRemoteQueueTrack]) {
         guard (state?.protocolVersion ?? 0) >= 17 else {
@@ -1059,6 +1073,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 21 { m.append("실패한 곡 다시 받기·상태 화면의 본체 정보") }
         if v < 22 { m.append("진단 로그 공유·앨범별 받은 곡 수(N곡 중 M곡)") }
         if v < 23 { m.append("폴더 늘 받아 두기·새 곡 확인") }
+        if v < 24 { m.append("파일 목록에서 골라 한꺼번에 미리 받기(폴더 포함)") }
         return m
     }
 
