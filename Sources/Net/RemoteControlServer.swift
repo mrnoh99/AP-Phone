@@ -79,6 +79,7 @@ final class RemoteControlServer: ObservableObject {
     /// restart (after a failure) doesn't stack duplicate subscriptions.
     private var didInstallBroadcasts = false
     private var predownloadTask: Task<Void, Never>?
+    private var lastPredownloadProgress: RemotePredownloadProgress?
     private var isRestarting = false
 
     private struct Client {
@@ -569,7 +570,10 @@ final class RemoteControlServer: ObservableObject {
             }
 
         case .requestCachedTracks:
+            if let p = lastPredownloadProgress, p.running { link.send(.predownloadProgress(p)) }
             Task { link.send(.cachedTracks(await Self.cachedTracksPayload())) }
+        case .cancelPredownload:
+            predownloadTask?.cancel()
 
         case .removeCachedTracks(let ids):
             Task {
@@ -1208,11 +1212,23 @@ final class RemoteControlServer: ObservableObject {
         }
         link.send(.notice("미리 받기 시작: \(work.count)곡" + (skipped > 0 ? " (\(skipped)곡은 받을 수 없어 제외)" : "")))
         var done = 0, failed = 0
-        for (smb, path) in work {
-            if Task.isCancelled { break }
-            do { try await smb.pinTrack(path: path); done += 1 } catch { failed += 1; if failed >= 3 { break } }
+        func report(_ current: String?, running: Bool) {
+            let p = RemotePredownloadProgress(total: work.count, done: done, failed: failed, current: current, running: running)
+            lastPredownloadProgress = p
+            link.send(.predownloadProgress(p))
         }
-        link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패"))
+        var cancelled = false
+        for (smb, path) in work {
+            if Task.isCancelled { cancelled = true; break }
+            report((path as NSString).lastPathComponent, running: true)
+            do { try await smb.pinTrack(path: path); done += 1 } catch {
+                if Task.isCancelled { cancelled = true; break }
+                failed += 1; if failed >= 3 { break }
+            }
+        }
+        report(nil, running: false)
+        if cancelled { link.send(.notice("미리 받기를 취소했습니다: \(done)곡 완료")) }
+        else { link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패")) }
     }
 
     private static func cachedTracksPayload() async -> RemoteCachedTracks {

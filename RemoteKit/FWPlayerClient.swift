@@ -522,6 +522,7 @@ final class FWPlayerClient: ObservableObject {
         thumbPending = []
         listingBundleAsked = []
         cachedTracks = nil
+        predownload = nil
     }
 
     // MARK: - PIN
@@ -630,6 +631,11 @@ final class FWPlayerClient: ObservableObject {
         case .listing(let listing):
             guard status == .connected else { return }
             listings[Self.key(listing.sourceID, listing.path)] = listing
+        case .predownloadProgress(let p):
+            guard status == .connected else { return }
+            let finished = predownload?.running == true && !p.running
+            predownload = p.running ? p : nil
+            if p.running || finished { requestCachedTracks() }
         case .cachedTracks(let c):
             guard status == .connected else { return }
             cachedTracks = c
@@ -814,6 +820,14 @@ final class FWPlayerClient: ObservableObject {
     func requestCachedTracks() {
         guard isConnected, (state?.protocolVersion ?? 0) >= 18 else { return }
         send(.requestCachedTracks)
+    }
+
+    /// 본체가 미리 받는 중이면 그 진행 상황. 아니면 nil
+    @Published private(set) var predownload: FWRemotePredownloadProgress?
+
+    func cancelPredownload() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 19 else { return }
+        send(.cancelPredownload)
     }
 
     func removeCachedTracks(ids: [String]) {

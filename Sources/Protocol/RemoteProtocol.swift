@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 18
+let fwRemoteProtocolVersion = 19
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -199,6 +199,16 @@ struct RemoteCachedTracks: Codable, Hashable {
     var limitBytes: Int64
 }
 
+/// 미리 받기 진행 상황(프로토콜 19 이상). 곡 단위로 갱신한다.
+struct RemotePredownloadProgress: Codable, Hashable {
+    var total: Int
+    var done: Int
+    var failed: Int
+    /// 지금 받는 곡 이름
+    var current: String?
+    var running: Bool
+}
+
 /// 저장된 폴더 목록 묶음의 한 조각(`requestListingBundle` 의 응답).
 struct RemoteListingBundle: Codable, Hashable {
     var sourceID: String
@@ -291,6 +301,8 @@ enum RemoteCommand: Codable, Hashable {
     case predownloadFolder(sourceID: String, path: String)
     /// 본체에 받아 둔(캐시·미리 받은) 곡의 목록을 `cachedTracks` 로 보내 달라고 한다(프로토콜 18 이상).
     case requestCachedTracks
+    /// 진행 중인 미리 받기를 멈춘다(프로토콜 19 이상).
+    case cancelPredownload
     /// 받아 둔 곡을 id 로 지운다. 지운 뒤의 목록을 `cachedTracks` 로 다시 보낸다.
     case removeCachedTracks(ids: [String])
     /// 이 곡들(플레이리스트 등)을 본체에 미리 받아 고정해 둔다(프로토콜 17 이상).
@@ -461,6 +473,8 @@ enum RemoteMessage: Codable {
     case listingBundle(RemoteListingBundle)
     /// 본체에 받아 둔 곡의 목록(`requestCachedTracks` 의 응답).
     case cachedTracks(RemoteCachedTracks)
+    /// 미리 받기 진행 상황(프로토콜 19 이상).
+    case predownloadProgress(RemotePredownloadProgress)
     case artwork(RemoteArtwork)
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)

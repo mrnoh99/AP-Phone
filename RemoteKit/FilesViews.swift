@@ -74,6 +74,7 @@ private struct FilesRootScreen: View {
 
     var body: some View {
         List {
+            PredownloadBanner(fw: fw)
             Section {
                 HStack(spacing: 10) {
                     Circle().fill(statusColor).frame(width: 9, height: 9)
@@ -1368,6 +1369,32 @@ struct FilesTrashScreen: View {
 }
 
 /// 본체에 받아 둔 곡(미리 받아 둔 곡 + 재생하면서 보관된 곡)의 목록
+/// 본체가 곡을 미리 받는 중일 때 보이는 진행 줄
+struct PredownloadBanner: View {
+    @ObservedObject var fw: FWPlayerClient
+
+    var body: some View {
+        if let p = fw.predownload {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("미리 받는 중 \(min(p.done + 1, p.total))/\(p.total)").font(.subheadline.weight(.semibold))
+                        if p.failed > 0 { Text("· 실패 \(p.failed)").font(.caption).foregroundStyle(.red) }
+                        Spacer()
+                        Button("취소", role: .destructive) { fw.cancelPredownload() }
+                            .buttonStyle(.borderless)
+                    }
+                    ProgressView(value: Double(p.done), total: Double(max(p.total, 1)))
+                    if let c = p.current {
+                        Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+    }
+}
+
 struct FilesCachedScreen: View {
     @ObservedObject var app: AppModel
     @ObservedObject var fw: FWPlayerClient
@@ -1385,6 +1412,7 @@ struct FilesCachedScreen: View {
 
     var body: some View {
         List {
+            PredownloadBanner(fw: fw)
             if fw.cachedTracks == nil {
                 Text(fw.isConnected ? "불러오는 중… (본체를 새 버전으로 갱신해야 보입니다)" : "본체에 연결되어 있지 않습니다.")
                     .foregroundStyle(.secondary)
