@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 22
+let fwRemoteProtocolVersion = 23
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -218,6 +218,22 @@ struct RemoteCachedTracks: Codable, Hashable {
     var hostBuild: String? = nil
     /// 프로토콜 22 이상: 폴더별 전체 곡 수(저장된 폴더 목록 기준). 키 = sourceID + "\n" + 폴더 경로
     var folderTotals: [String: Int]? = nil
+    /// 프로토콜 23 이상: 늘 받아 두기로 지정한 폴더
+    var keptFolders: [RemoteKeptFolder]? = nil
+}
+
+/// 늘 받아 두기로 지정한 폴더(프로토콜 23 이상). 서버에 새 곡이 생기면 본체가 알아서 받는다.
+struct RemoteKeptFolder: Codable, Hashable, Identifiable {
+    var sourceID: String
+    var path: String
+    var title: String
+    /// 서버에서 마지막으로 새 곡을 확인한 시각(초, 1970 기준). 아직 없으면 nil
+    var lastCheck: Double? = nil
+    /// 마지막 확인에서 새로 생긴 곡 수
+    var lastNew: Int? = nil
+    /// 확인에 실패한 이유(서버에 닿지 않음 등). 성공했으면 nil
+    var lastError: String? = nil
+    var id: String { sourceID + "\n" + path }
 }
 
 /// 미리 받기 전에 보여 주는 예상 용량(프로토콜 20 이상). `key` 는 요청한 쪽이 보낸 값 그대로.
@@ -358,6 +374,10 @@ enum RemoteCommand: Codable, Hashable {
     case retryFailedPredownload
     /// 본체의 진단 로그를 `diagnostics` 로 보내 달라고 한다(프로토콜 22 이상).
     case requestDiagnostics
+    /// 폴더를 늘 받아 두기로 켜고 끈다(프로토콜 23 이상). 새 곡이 생기면 본체가 알아서 받는다.
+    case setKeepFolder(sourceID: String, path: String, title: String, on: Bool)
+    /// 늘 받아 두는 폴더에 새 곡이 있는지 지금 서버에서 확인한다(프로토콜 23 이상).
+    case checkKeptFolders
     /// 미리 받기 전에 예상 용량을 `predownloadEstimate` 로 알려 달라고 한다. 폴더(`sourceID`+`path`) 또는 곡 목록 중 하나를 준다.
     case estimatePredownload(key: String, sourceID: String?, path: String?, tracks: [RemoteQueueTrack]?)
     /// 플레이리스트의 곡을 늘 받아 두도록 켜고 끈다(프로토콜 20 이상). 곡이 바뀌면 본체가 알아서 받는다.

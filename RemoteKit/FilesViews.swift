@@ -262,6 +262,16 @@ private struct FilesFolderScreen: View {
         return counts
     }
 
+    /// 폴더 '늘 받아 두기' 켜기/끄기(새 곡이 생기면 본체가 알아서 받는다)
+    @ViewBuilder private func keepFolderButton(path: String, title: String) -> some View {
+        let on = fw.isKeptFolder(sourceID: sourceID, path: path)
+        Button { fw.setKeepFolder(sourceID: sourceID, path: path, title: title, on: !on) } label: {
+            Label(on ? "늘 받아 두기 끄기" : "늘 받아 두기 켜기(새 곡도 자동)",
+                  systemImage: on ? "arrow.down.circle.fill" : "arrow.down.circle.dotted")
+        }
+        .disabled((fw.state?.protocolVersion ?? 0) < 23)
+    }
+
     /// 폴더 줄 밑의 받아 둔 곡 현황("N곡 중 M곡 받아 둠" / "모두 받아 둠")
     private func cachedFolderSubtitle(_ key: String) -> String? {
         guard let n = cachedFolderCounts[key], n > 0 else { return nil }
@@ -336,6 +346,7 @@ private struct FilesFolderScreen: View {
                     Button { predownloadRequest = .folder(sourceID: sourceID, path: path, title: name) } label: {
                         Label("이 폴더 미리 받아 두기", systemImage: "arrow.down.circle")
                     }
+                    keepFolderButton(path: path, title: name)
                     Divider()
                     folderArtworkMenu(folder: path)
                 } label: {
@@ -440,6 +451,7 @@ private struct FilesFolderScreen: View {
                             Button { predownloadRequest = .folder(sourceID: sourceID, path: item.path, title: item.name) } label: {
                                 Label("미리 받아 두기", systemImage: "arrow.down.circle")
                             }
+                            keepFolderButton(path: item.path, title: item.name)
                             Divider()
                             folderArtworkMenu(folder: item.path)
                         }
@@ -1663,6 +1675,18 @@ struct FilesStatusScreen: View {
     private var items: [FWRemoteCachedTrack] { cached?.items ?? [] }
     private var appBuild: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
 
+    private func keptSubtitle(_ f: FWRemoteKeptFolder) -> String {
+        if let e = f.lastError { return e + (f.lastCheck.map { " · 마지막 확인 " + Self.timeText($0) } ?? "") }
+        guard let t = f.lastCheck else { return "아직 확인 전" }
+        let n = f.lastNew ?? 0
+        return "마지막 확인 " + Self.timeText(t) + (n > 0 ? " · 새 곡 \(n)곡 받는 중" : " · 새 곡 없음")
+    }
+    private static func timeText(_ t: Double) -> String {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .short
+        return f.localizedString(for: Date(timeIntervalSince1970: t), relativeTo: Date())
+    }
+
     /// 공유할 진단 문서: 본체 로그(서버가 가림) + 이 기기 로그(주소 가림)
     private var diagnosticsReport: String {
         var local = AppLog.shared.text
@@ -1712,6 +1736,25 @@ struct FilesStatusScreen: View {
                 ShareLink(item: diagnosticsReport) { Label("진단 로그 공유", systemImage: "square.and.arrow.up") }
             } footer: {
                 Text("본체와 이 기기의 최근 재생·받기 기록입니다. 서버 주소·IP·비밀번호는 가렸지만, 보내기 전에 내용을 한 번 확인하세요.")
+            }
+            if let kept = cached?.keptFolders, !kept.isEmpty {
+                Section {
+                    ForEach(kept) { f in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.title).lineLimit(1)
+                            Text(keptSubtitle(f)).font(.caption).foregroundStyle(f.lastError == nil ? Color.secondary : Color.red)
+                            Text((f.path as NSString).deletingLastPathComponent).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        .swipeActions {
+                            Button("끄기", role: .destructive) { fw.setKeepFolder(sourceID: f.sourceID, path: f.path, title: f.title, on: false) }
+                        }
+                    }
+                    Button("지금 새 곡 확인") { fw.checkKeptFolders() }
+                } header: {
+                    Text("늘 받아 두는 폴더 \(kept.count)곳")
+                } footer: {
+                    Text("서버에 새 곡이 생기면 본체가 30분마다(앱이 켜져 있을 때) 확인해 자동으로 받습니다. 밀어서 끌 수 있습니다.")
+                }
             }
             if let n = cached?.pendingCount, n > 0, fw.predownload == nil {
                 Section("남은 미리 받기") {

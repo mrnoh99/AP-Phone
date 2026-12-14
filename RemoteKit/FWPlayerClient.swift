@@ -863,6 +863,23 @@ final class FWPlayerClient: ObservableObject {
         send(.setKeepPlaylist(playlistID: id, on: on))
     }
 
+    /// 폴더를 늘 본체에 받아 두도록 켜고 끈다(프로토콜 23 이상).
+    func setKeepFolder(sourceID: String, path: String, title: String, on: Bool) {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 23 else { return }
+        send(.setKeepFolder(sourceID: sourceID, path: path, title: title, on: on))
+    }
+
+    /// 늘 받아 두는 폴더에 새 곡이 있는지 지금 확인한다(프로토콜 23 이상).
+    func checkKeptFolders() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 23 else { return }
+        send(.checkKeptFolders)
+    }
+
+    /// 이 폴더를 늘 받아 두는 중인가
+    func isKeptFolder(sourceID: String, path: String) -> Bool {
+        cachedTracks?.keptFolders?.contains { $0.sourceID == sourceID && $0.path == path } ?? false
+    }
+
     /// 실패한 곡만 다시 받는다(프로토콜 21 이상).
     func retryFailedPredownload() {
         guard isConnected, (state?.protocolVersion ?? 0) >= 21 else { return }
@@ -1041,6 +1058,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 20 { m.append("예상 용량·이어받기·늘 받아 두기") }
         if v < 21 { m.append("실패한 곡 다시 받기·상태 화면의 본체 정보") }
         if v < 22 { m.append("진단 로그 공유·앨범별 받은 곡 수(N곡 중 M곡)") }
+        if v < 23 { m.append("폴더 늘 받아 두기·새 곡 확인") }
         return m
     }
 

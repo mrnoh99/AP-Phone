@@ -105,6 +105,22 @@ final class RemoteControlServer: ObservableObject {
     }
     private var isRestarting = false
 
+    // MARK: 늘 받아 두는 폴더 (새 곡 감지)
+    private static let keepFoldersKey = "apphone.keepFolders"
+    private var keptFolders: [RemoteKeptFolder] {
+        get {
+            UserDefaults.standard.data(forKey: Self.keepFoldersKey)
+                .flatMap { try? JSONDecoder().decode([RemoteKeptFolder].self, from: $0) } ?? []
+        }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.keepFoldersKey) }
+    }
+    private var keepSyncRunning = false
+    private var keepSyncPending = false
+    private var folderCheckRunning = false
+    private var folderCheckTimer: Timer?
+    /// 새 곡 확인 간격(앱이 켜져 있는 동안)
+    private static let folderCheckInterval: TimeInterval = 30 * 60
+
     private struct Client {
         let link: RemoteLink
         var isAuthenticated = false
@@ -220,6 +236,11 @@ final class RemoteControlServer: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 15_000_000_000)
             self?.syncKeptPlaylists()
+            self?.checkKeptFolders(force: false)
+        }
+        folderCheckTimer?.invalidate()
+        folderCheckTimer = Timer.scheduledTimer(withTimeInterval: Self.folderCheckInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkKeptFolders(force: false) }
         }
         startListener()
         installBroadcasts()
@@ -651,6 +672,20 @@ final class RemoteControlServer: ObservableObject {
             predownloadTask = Task { [weak self] in
                 await self?.runPredownload(queue.map { ($0.sourceID, $0.path) }, link: link)
             }
+        case .setKeepFolder(let sourceID, let path, let title, let on):
+            var list = keptFolders
+            list.removeAll { $0.sourceID == sourceID && $0.path == path }
+            if on { list.append(RemoteKeptFolder(sourceID: sourceID, path: path, title: title)) }
+            keptFolders = list
+            if on { checkKeptFolders(force: true) } else { syncKeptPlaylists() }
+            Task { [weak self] in
+                guard let self else { return }
+                link.send(.cachedTracks(await self.cachedPayloadResolvingMeta()))
+            }
+        case .checkKeptFolders:
+            if keptFolders.isEmpty { link.send(.notice("늘 받아 두는 폴더가 없습니다")); return }
+            link.send(.notice("새 곡을 확인합니다"))
+            checkKeptFolders(force: true)
         case .setKeepPlaylist(let id, let on):
             var kept = keptPlaylistIDs
             if on { kept.insert(id) } else { kept.remove(id) }
@@ -1515,30 +1550,83 @@ final class RemoteControlServer: ObservableObject {
         PredownloadPolicy.shared.pauseReason(playbackActive: playbackUsesNetwork())
     }
 
-    /// '늘 받아 두기' 를 켠 플레이리스트의 곡 가운데 아직 고정하지 않은 곡을 받는다.
+    /// '늘 받아 두기' 를 켠 플레이리스트·폴더의 곡 가운데 아직 고정하지 않은 곡을 받는다.
     func syncKeptPlaylists() {
-        // 늘 받아 두기 목록에서 빠진 곡은 자동 고정을 풀어, 용량 한도 안에서 오래된 순으로 지워지게 한다
-        var keepIDs = Set<String>()
-        for p in playlists.playlists where keptPlaylistIDs.contains(p.id.uuidString) {
-            for e in p.entries { keepIDs.insert(TrackCache.shared.entryID(sourceID: e.sourceID, path: e.path)) }
+        guard !keepSyncRunning else { keepSyncPending = true; return }
+        keepSyncRunning = true
+        Task { [weak self] in
+            guard let self else { return }
+            await self.syncKept()
+            self.keepSyncRunning = false
+            if self.keepSyncPending { self.keepSyncPending = false; self.syncKeptPlaylists() }
         }
-        let signature = "\(keepIDs.count)|\(keepIDs.sorted().joined().hashValue)"
+    }
+
+    private func syncKept() async {
+        // 늘 받아 두기 목록에 있는 곡: 플레이리스트의 곡 + 지정한 폴더(저장된 목록 기준)의 곡
+        var keepIDs = Set<String>()
+        var tracks: [(sourceID: String, path: String)] = []
+        for p in playlists.playlists where keptPlaylistIDs.contains(p.id.uuidString) {
+            for e in p.entries { tracks.append((e.sourceID, e.path)) }
+        }
+        var incomplete = false          // 폴더 목록을 아직 못 읽었으면 '빠진 곡' 을 단정할 수 없어 고정을 풀지 않는다
+        for f in keptFolders {
+            guard let smb = registry.source(for: f.sourceID) as? SMBFileSource,
+                  let items = await smb.cachedAudioItems(in: f.path) else { incomplete = true; continue }
+            for it in items { tracks.append((f.sourceID, it.path)) }
+        }
+        for t in tracks { keepIDs.insert(TrackCache.shared.entryID(sourceID: t.sourceID, path: t.path)) }
+        let signature = "\(keepIDs.count)|\(keepIDs.sorted().joined().hashValue)|\(incomplete)"
         if signature == keepSignature && !needsKeepSync { return }
         keepSignature = signature
-        Task.detached { TrackCache.shared.releaseAutoPins(keeping: keepIDs) }
-        guard !keptPlaylistIDs.isEmpty else { return }
+        if !incomplete { Task.detached { TrackCache.shared.releaseAutoPins(keeping: keepIDs) } }
+        guard !keptPlaylistIDs.isEmpty || !keptFolders.isEmpty else { return }
         guard predownloadTask == nil else { needsKeepSync = true; return }
         var wanted: [(sourceID: String, path: String)] = []
-        for p in playlists.playlists where keptPlaylistIDs.contains(p.id.uuidString) {
-            for e in p.entries where SACDVirtualPath.split(e.path) == nil
-                && registry.source(for: e.sourceID) is SMBFileSource
-                && !TrackCache.shared.isPinned(sourceID: e.sourceID, path: e.path) {
-                wanted.append((e.sourceID, e.path))
-            }
+        for t in tracks where SACDVirtualPath.split(t.path) == nil
+            && registry.source(for: t.sourceID) is SMBFileSource
+            && !TrackCache.shared.isPinned(sourceID: t.sourceID, path: t.path) {
+            wanted.append(t)
         }
         guard !wanted.isEmpty else { return }
         predownloadTask = Task { [weak self] in
             await self?.runPredownload(wanted, link: nil, auto: true)
+        }
+    }
+
+    /// 늘 받아 두는 폴더를 서버에서 다시 읽어 새 곡을 찾고, 새 곡은 곧 받는다. `force` 가 아니면 간격이 안 지난 폴더는 건너뛴다.
+    func checkKeptFolders(force: Bool) {
+        guard !folderCheckRunning, !keptFolders.isEmpty else { return }
+        folderCheckRunning = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.folderCheckRunning = false }
+            var list = self.keptFolders
+            let now = Date().timeIntervalSince1970
+            for i in list.indices {
+                if !force, let last = list[i].lastCheck, list[i].lastError == nil,
+                   now - last < Self.folderCheckInterval - 60 { continue }
+                guard let smb = self.registry.source(for: list[i].sourceID) as? SMBFileSource else {
+                    list[i].lastError = "서버가 연결되어 있지 않음"
+                    continue
+                }
+                if let r = await smb.rescanSubtree(list[i].path) {
+                    list[i].lastCheck = Date().timeIntervalSince1970
+                    list[i].lastNew = r.new.count
+                    list[i].lastError = nil
+                    if !r.new.isEmpty {
+                        DiagnosticsLog.log("keep", "새 곡 \(r.new.count)곡: \(list[i].title)")
+                    }
+                } else {
+                    list[i].lastError = "서버에 닿지 않음"
+                }
+            }
+            // 확인하는 사이 지정이 바뀌었을 수 있어 같은 폴더만 결과를 옮긴다
+            var current = self.keptFolders
+            for r in list { if let j = current.firstIndex(where: { $0.id == r.id }) { current[j] = r } }
+            self.keptFolders = current
+            self.keepSignature = ""
+            self.syncKeptPlaylists()
         }
     }
 
@@ -1581,6 +1669,7 @@ final class RemoteControlServer: ObservableObject {
         payload.failures = pdFailures
         payload.hostBuild = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
         payload.folderTotals = await folderTotals(for: payload.items)
+        payload.keptFolders = keptFolders
         return payload
     }
 

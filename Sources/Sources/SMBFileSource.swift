@@ -72,6 +72,37 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         guard await listingCache.listing(path: dir) != nil else { return nil }
         return await listingCache.recursiveAudio(in: dir).count
     }
+    /// 저장된 목록에서 이 폴더(하위 포함)의 곡. 이 폴더의 목록을 저장해 두지 않았으면 nil
+    func cachedAudioItems(in dir: String) async -> [FileItem]? {
+        guard await listingCache.listing(path: dir) != nil else { return nil }
+        return await listingCache.recursiveAudio(in: dir)
+    }
+
+    /// 이 폴더 아래만 서버에서 다시 읽어 목록을 갱신하고, 새로 생긴 곡을 돌려 준다(서버에 추가만 있다는 전제).
+    /// 이전 목록이 없었으면 새 곡 수는 세지 않고 빈 배열(처음 읽는 것이므로). 읽다 실패하면 nil 이고 저장된 목록은 그대로 둔다.
+    func rescanSubtree(_ root: String) async -> (new: [FileItem], first: Bool)? {
+        #if canImport(SMBClient)
+        let hadListing = await listingCache.listing(path: root) != nil
+        let before = Set((await listingCache.recursiveAudio(in: root)).map(\.path))
+        var found: [String: [FileItem]] = [:]
+        var stack = [root]
+        while let p = stack.popLast() {
+            let items: [FileItem]
+            do { items = try await listFolder(path: p) }
+            catch { if smbErrorIsObjectNotFound(error) { items = [] } else { return nil } }
+            found[p] = items
+            for it in items where it.kind == .directory && !SACDVirtualPath.isImage(it.path) { stack.append(it.path) }
+        }
+        for (p, items) in found { await listingCache.store(path: p, items: items, persist: false) }
+        await listingCache.flush()
+        await listingCache.computePlayabilityIndex()
+        let now = await listingCache.recursiveAudio(in: root)
+        return (hadListing ? now.filter { !before.contains($0.path) } : [], !hadListing)
+        #else
+        return nil
+        #endif
+    }
+
     func hasCachedListings() async -> Bool { !(await listingCache.isEmpty) }
     func mergeCachedListings(_ incoming: [String: [FileItem]], persist: Bool) async {
         await listingCache.merge(incoming, persist: persist)
