@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 17
+let fwRemoteProtocolVersion = 18
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -186,6 +186,23 @@ struct FWRemoteFileItem: Codable, Hashable, Identifiable {
     var id: String { path }
 }
 
+/// 본체에 받아 둔 곡 하나. `sourceID`·`path` 는 예전에 받은 곡에서는 없을 수 있다.
+struct FWRemoteCachedTrack: Codable, Hashable, Identifiable {
+    var id: String
+    var sourceID: String?
+    var path: String?
+    var name: String
+    var size: Int64
+    var pinned: Bool
+    /// 마지막으로 쓴 시각(초, 1970 기준)
+    var date: Double
+}
+
+struct FWRemoteCachedTracks: Codable, Hashable {
+    var items: [FWRemoteCachedTrack]
+    var limitBytes: Int64
+}
+
 /// 저장된 폴더 목록 묶음의 한 조각(`requestListingBundle` 의 응답).
 struct FWRemoteListingBundle: Codable, Hashable {
     var sourceID: String
@@ -273,6 +290,10 @@ enum FWRemoteCommand: Codable, Hashable {
     case requestListingBundle(sourceID: String)
     /// 이 폴더(하위 포함)의 곡을 본체에 미리 받아 고정해 둔다(프로토콜 16 이상). 진행은 `notice` 로 알린다.
     case predownloadFolder(sourceID: String, path: String)
+    /// 본체에 받아 둔(캐시·미리 받은) 곡의 목록을 `cachedTracks` 로 보내 달라고 한다(프로토콜 18 이상).
+    case requestCachedTracks
+    /// 받아 둔 곡을 id 로 지운다. 지운 뒤의 목록을 `cachedTracks` 로 다시 보낸다.
+    case removeCachedTracks(ids: [String])
     /// 이 곡들(플레이리스트 등)을 본체에 미리 받아 고정해 둔다(프로토콜 17 이상).
     case predownloadTracks(tracks: [FWRemoteQueueTrack])
     /// Replace the queue with `tracks` and start playing at `startAt`.
@@ -432,6 +453,8 @@ enum FWRemoteMessage: Codable {
     case listing(FWRemoteListing)
     /// 저장된 폴더 목록 묶음의 한 조각. 조각이 0개(`total` 0)면 보낼 목록이 없다는 뜻.
     case listingBundle(FWRemoteListingBundle)
+    /// 본체에 받아 둔 곡의 목록(`requestCachedTracks` 의 응답).
+    case cachedTracks(FWRemoteCachedTracks)
     case artwork(FWRemoteArtwork)
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)

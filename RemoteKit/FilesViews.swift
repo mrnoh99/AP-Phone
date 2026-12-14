@@ -11,6 +11,7 @@ enum FilesRoute: Hashable {
     case folder(sourceID: String, path: String, title: String)
     case playlist(id: String, title: String)
     case trash
+    case cached
 }
 
 struct FilesRouteView: View {
@@ -28,6 +29,8 @@ struct FilesRouteView: View {
             FilesPlaylistScreen(app: app, fw: fw, playlistID: id, title: title)
         case .trash:
             FilesTrashScreen(fw: fw)
+        case .cached:
+            FilesCachedScreen(app: app, fw: fw)
         }
     }
 }
@@ -165,6 +168,13 @@ private struct FilesRootScreen: View {
                             }
                         }
                     }
+                    NavigationLink(value: FilesRoute.cached) {
+                        let items = fw.cachedTracks?.items ?? []
+                        LibraryRow(title: "받아 둔 곡",
+                                   subtitle: fw.cachedTracks == nil ? "미리 받아 둔 곡·보관 중인 곡 보기"
+                                       : "미리 받음 \(items.filter(\.pinned).count)곡 · 보관 중 \(items.filter { !$0.pinned }.count)곡",
+                                   leading: .icon("arrow.down.circle"))
+                    }
                     if let n = fw.library?.trashedPlaylists?.count, n > 0 {
                         NavigationLink(value: FilesRoute.trash) {
                             LibraryRow(title: "최근 삭제", subtitle: "\(n)개 · 30일 동안 복구할 수 있음", leading: .icon("trash"))
@@ -178,7 +188,7 @@ private struct FilesRootScreen: View {
         .navigationTitle("외장하드")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { if fw.isConnected { fw.requestLibrary() } else { fw.rescan() } }
-        .onAppear { if fw.isConnected { fw.requestLibrary() } }
+        .onAppear { if fw.isConnected { fw.requestLibrary(); fw.requestCachedTracks() } }
         .onChange(of: fw.needsPINEntry) { _, needs in if needs { pin = ""; showPIN = true } }
         .alert("새 플레이리스트", isPresented: $showNewPlaylist) {
             TextField("이름", text: $nameText)
@@ -1354,5 +1364,81 @@ struct FilesTrashScreen: View {
     private func act(_ c: FWRemoteCommand) {
         fw.send(c)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { fw.requestLibrary() }
+    }
+}
+
+/// 본체에 받아 둔 곡(미리 받아 둔 곡 + 재생하면서 보관된 곡)의 목록
+struct FilesCachedScreen: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var fw: FWPlayerClient
+    @State private var confirmAll = false
+
+    private var items: [FWRemoteCachedTrack] { fw.cachedTracks?.items ?? [] }
+    private var pinned: [FWRemoteCachedTrack] {
+        items.filter(\.pinned).sorted { ($0.path ?? $0.name) < ($1.path ?? $1.name) }
+    }
+    private var kept: [FWRemoteCachedTrack] { items.filter { !$0.pinned }.sorted { $0.date > $1.date } }
+
+    private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+
+    var body: some View {
+        List {
+            if fw.cachedTracks == nil {
+                Text(fw.isConnected ? "불러오는 중… (본체를 새 버전으로 갱신해야 보입니다)" : "본체에 연결되어 있지 않습니다.")
+                    .foregroundStyle(.secondary)
+            } else if items.isEmpty {
+                Text("받아 둔 곡이 없습니다. 폴더나 플레이리스트의 ⋯ 메뉴에서 '미리 받아 두기'를 쓰세요.").foregroundStyle(.secondary)
+            }
+            if !pinned.isEmpty {
+                Section("미리 받아 둔 곡 (\(pinned.count)곡 · \(size(pinned.reduce(0) { $0 + $1.size })))") {
+                    ForEach(pinned) { row($0) }
+                }
+            }
+            if !kept.isEmpty {
+                Section("보관 중 (\(kept.count)곡 · \(size(kept.reduce(0) { $0 + $1.size })) · 오래 안 들으면 자동으로 지워짐)") {
+                    ForEach(kept) { row($0) }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .bottomClearance()
+        .navigationTitle("받아 둔 곡")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button(role: .destructive) { fw.removeCachedTracks(ids: kept.map(\.id)) } label: {
+                        Label("보관 중인 곡 모두 지우기", systemImage: "trash")
+                    }
+                    .disabled(kept.isEmpty)
+                    Button(role: .destructive) { confirmAll = true } label: {
+                        Label("미리 받아 둔 곡까지 모두 지우기", systemImage: "trash.slash")
+                    }
+                    .disabled(items.isEmpty)
+                } label: { Image(systemName: "ellipsis.circle") }
+                .disabled(!fw.isConnected)
+            }
+        }
+        .confirmationDialog("미리 받아 둔 곡을 포함해 \(items.count)곡을 모두 지울까요?", isPresented: $confirmAll, titleVisibility: .visible) {
+            Button("모두 지우기", role: .destructive) { fw.removeCachedTracks(ids: items.map(\.id)) }
+            Button("취소", role: .cancel) {}
+        }
+        .refreshable { fw.requestCachedTracks() }
+        .onAppear { fw.requestCachedTracks() }
+    }
+
+    @ViewBuilder private func row(_ t: FWRemoteCachedTrack) -> some View {
+        let folder = t.path.map { ($0 as NSString).deletingLastPathComponent } ?? ""
+        let sub = [folder.isEmpty ? nil : folder, size(t.size)].compactMap { $0 }.joined(separator: " · ")
+        Button {
+            guard let sid = t.sourceID, let path = t.path else { return }
+            app.placeFiles([FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)], .now, label: t.name)
+        } label: {
+            LibraryRow(title: t.name, subtitle: sub, leading: .icon(t.pinned ? "arrow.down.circle.fill" : "externaldrive"))
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) { fw.removeCachedTracks(ids: [t.id]) } label: { Label("지우기", systemImage: "trash") }
+        }
     }
 }

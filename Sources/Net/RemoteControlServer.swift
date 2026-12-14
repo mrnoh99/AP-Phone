@@ -568,6 +568,15 @@ final class RemoteControlServer: ObservableObject {
                 await self?.runPredownload(items.map { (sourceID, $0.path) }, link: link)
             }
 
+        case .requestCachedTracks:
+            Task { link.send(.cachedTracks(await Self.cachedTracksPayload())) }
+
+        case .removeCachedTracks(let ids):
+            Task {
+                TrackCache.shared.remove(ids: ids)
+                link.send(.cachedTracks(await Self.cachedTracksPayload()))
+            }
+
         case .predownloadTracks(let tracks):
             guard predownloadTask == nil else { link.send(.notice("이미 미리 받는 중입니다")); return }
             predownloadTask = Task { [weak self] in
@@ -1204,6 +1213,16 @@ final class RemoteControlServer: ObservableObject {
             do { try await smb.pinTrack(path: path); done += 1 } catch { failed += 1; if failed >= 3 { break } }
         }
         link.send(.notice(failed == 0 ? "미리 받기 완료: \(done)곡" : "미리 받기 중단: \(done)곡 완료, \(failed)곡 실패"))
+    }
+
+    private static func cachedTracksPayload() async -> RemoteCachedTracks {
+        await Task.detached {
+            let items = TrackCache.shared.list().map {
+                RemoteCachedTrack(id: $0.id, sourceID: $0.sourceID, path: $0.path, name: $0.name,
+                                  size: $0.size, pinned: $0.pinned, date: $0.date.timeIntervalSince1970)
+            }
+            return RemoteCachedTracks(items: items, limitBytes: TrackCache.shared.limitBytes)
+        }.value
     }
 
     private func buildListing(sourceID: String, path: String, forceRefresh: Bool) async -> RemoteListing {

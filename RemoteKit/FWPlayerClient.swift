@@ -521,6 +521,7 @@ final class FWPlayerClient: ObservableObject {
         thumbRequested = []
         thumbPending = []
         listingBundleAsked = []
+        cachedTracks = nil
     }
 
     // MARK: - PIN
@@ -629,6 +630,9 @@ final class FWPlayerClient: ObservableObject {
         case .listing(let listing):
             guard status == .connected else { return }
             listings[Self.key(listing.sourceID, listing.path)] = listing
+        case .cachedTracks(let c):
+            guard status == .connected else { return }
+            cachedTracks = c
         case .listingBundle(let bundle):
             guard status == .connected, let direct = RemoteKitHooks.directBrowser, bundle.total > 0 else { return }
             var folders: [String: [DirectEntry]] = [:]
@@ -803,6 +807,19 @@ final class FWPlayerClient: ObservableObject {
 
     private var directTasks: [String: Task<Void, Never>] = [:]
     private var listingBundleAsked: Set<String> = []
+    /// 본체에 받아 둔(캐시·미리 받은) 곡의 목록. 불러오기 전에는 nil
+    @Published private(set) var cachedTracks: FWRemoteCachedTracks?
+
+    /// 받아 둔 곡 목록을 요청한다(프로토콜 18 이상 본체만 답한다).
+    func requestCachedTracks() {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 18 else { return }
+        send(.requestCachedTracks)
+    }
+
+    func removeCachedTracks(ids: [String]) {
+        guard isConnected, !ids.isEmpty else { return }
+        send(.removeCachedTracks(ids: ids))
+    }
 
     /// 이 기기가 직접 읽을 수 있는 서버의 저장된 목록이 적으면 본체가 스캔해 둔 목록을 한 번 받아 둔다(프로토콜 15 이상 본체만).
     @MainActor
