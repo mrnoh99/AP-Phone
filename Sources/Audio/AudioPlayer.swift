@@ -757,7 +757,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             // DSD from a share streams when it starts; don't download it ahead.
             let upcomingExt = (track.path as NSString).pathExtension.lowercased()
             // 와이파이가 느리면 스트리밍 곡도 미리 받아 둔다(재생 때 스트리밍하지 않고 받은 파일로 재생)
-            if !NetworkQuality.shared.preferDownloadFirst {
+            if !NetworkQuality.shared.preferDownloadFirst(need: Self.streamNeed(track)) {
                 if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: upcomingExt) { continue }
                 if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt) { continue }
             }
@@ -792,7 +792,7 @@ final class AudioPlayer: NSObject, ObservableObject {
               let source = registry.source(for: track.sourceID, path: track.path),
               source.kind != .audioCD, source.directURL(forPath: track.path) == nil else { return }
         let ext = (track.path as NSString).pathExtension.lowercased()
-        if !NetworkQuality.shared.preferDownloadFirst {
+        if !NetworkQuality.shared.preferDownloadFirst(need: Self.streamNeed(track)) {
             if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
             if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(ext) { return }
         }
@@ -923,7 +923,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                     try await Task.sleep(nanoseconds: 250_000_000)
                 }
                 // 와이파이가 느리면(또는 설정이 '항상 받은 뒤 재생') 스트리밍하지 않고 먼저 받는다
-                let slowNet = NetworkQuality.shared.preferDownloadFirst
+                let slowNet = NetworkQuality.shared.preferDownloadFirst(need: Self.streamNeed(track))
                 if slowNet, source is ByteStreamingSource,
                    (self.streamFLAC && StreamedPCM.extensions.contains(streamExt)) || (self.liveDSD && Self.isDSDPath(track.path, ext: streamExt)),
                    self.prefetched[track.id] == nil, self.recentlyPlayed[track.id] == nil,
@@ -1460,6 +1460,12 @@ final class AudioPlayer: NSObject, ObservableObject {
         return backend
     }
 
+    /// 이 곡을 스트리밍하려면 필요한 속도(바이트/초) 추정
+    private static func streamNeed(_ track: Track) -> Double {
+        let ext = (track.path as NSString).pathExtension.lowercased()
+        return NetworkQuality.streamNeed(isDSD: isDSDPath(track.path, ext: ext), sampleRate: track.sampleRate, bitDepth: track.bitDepth)
+    }
+
     /// DSF / DFF or an SACD image track.
     private static func isDSDPath(_ path: String, ext: String) -> Bool {
         DSDDoPDecoder.supportedExtensions.contains(ext) || ext == SACDVirtualPath.trackExtension
@@ -1473,6 +1479,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         let mode: DSDOutputMode = doPPlaybackProblem(assumingDoP: true) == nil ? .dop : .pcm
         let reader: DSDStreamReader
         var tags: [String: String] = [:]
+        var hybridStream: HybridByteSource?
         do {
             if let virtual = SACDVirtualPath.split(track.path) {
                 let stream = try await streaming.openByteStream(forPath: virtual.image)
@@ -1480,7 +1487,9 @@ final class AudioPlayer: NSObject, ObservableObject {
                     try SACDTrackReader(source: SACDByteSectorSource(source: stream), trackNumber: virtual.track)
                 }
             } else {
-                let stream = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
+                let raw = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
+                let stream = hybrid(raw, source: source, track: track)
+                hybridStream = stream as? HybridByteSource
                 tags = (try? await Self.blocking {
                     DSDTags.read(from: stream, fileExtension: ext)
                 }) ?? [:]
@@ -1494,11 +1503,25 @@ final class AudioPlayer: NSObject, ObservableObject {
         guard !Task.isCancelled, let backend = await makeLiveDSD(reader: reader, mode: mode) else { return false }
         // Preparing the engine waits on the DAC's rate change; the user may have moved on meanwhile.
         guard !Task.isCancelled else { backend.stop(); return false }
+        backend.onDry = { [weak hybridStream] _ in hybridStream?.requestLocalCopy() }
         beginLiveDSD(backend, sourceURL: nil, track: track, sourceID: source.id)
         if !tags.isEmpty { applyStreamedTags(tags, trackID: track.id) }
         loadStreamedMetadata(trackID: track.id, picture: nil, lyrics: nil, source: source, streaming: streaming,
                              folderPath: SACDVirtualPath.split(track.path)?.image ?? track.path)
         return true
+    }
+
+    /// 서버에서 읽는 스트림이면, 소리가 끊길 때 곡 전체를 받아 로컬 파일로 바꿀 수 있게 감싼다. 이미 로컬이면 그대로 둔다.
+    private func hybrid(_ stream: ByteSource, source: any FileSource, track: Track) -> ByteSource {
+        guard !(stream is FileByteSource), source is SMBFileSource else { return stream }
+        let h = HybridByteSource(remote: stream)
+        let id = source.id, path = track.path, title = track.title
+        h.fetch = {
+            DiagnosticsLog.log("stream", "dropout: downloading \"\(title)\" to finish from a local copy")
+            return try? await source.fileURL(forPath: path)
+        }
+        h.onSwitched = { DiagnosticsLog.log("stream", "\"\(title)\" now plays from the local copy (\(id))") }
+        return h
     }
 
     /// Runs blocking work (network reads that wait on a semaphore) on its own thread.
@@ -1517,11 +1540,14 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func startStreamedFLAC(source: any FileSource, streaming: ByteStreamingSource, track: Track) async -> Bool {
         configureAudioSession()   // 유지용 무음 재생이 남긴 mixWithOthers 세션을 배타 카테고리로 되돌린다
         let decoder: StreamedPCMDecoder
+        var hybridStream: HybridByteSource?
         let ext = (track.path as NSString).pathExtension.lowercased()
         let openStart = ProcessInfo.processInfo.systemUptime
         DiagnosticsLog.log("stream", "opening \(ext) stream for \"\(track.title)\"")
         do {
-            let stream = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
+            let raw = try await openCachedOrStream(source: source, streaming: streaming, path: track.path)
+            let stream = hybrid(raw, source: source, track: track)
+            hybridStream = stream as? HybridByteSource
             decoder = try await Self.blocking {
                 try StreamedPCM.open(source: stream, fileExtension: ext)
             }
@@ -1552,6 +1578,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             return false
         }
         DiagnosticsLog.log("stream", "\(StreamedPCM.label(forExtension: ext)) streaming, \(Int(rate)) Hz, \(Int(decoder.durationSeconds)) s")
+        backend.onDry = { [weak hybridStream] _ in hybridStream?.requestLocalCopy() }
         beginLiveDSD(backend, sourceURL: nil, track: track, sourceID: source.id)
         if !decoder.tags.isEmpty { applyStreamedTags(decoder.tags, trackID: track.id) }
         let picture = decoder.pictureBlock.flatMap { AlbumArtwork.parseFlacPicture($0) }

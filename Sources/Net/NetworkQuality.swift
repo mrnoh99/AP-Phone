@@ -33,13 +33,35 @@ final class NetworkQuality: @unchecked Sendable {
         return Date().timeIntervalSince(lastAt) < 600 ? ema : nil
     }
 
-    /// 지금 곡을 스트리밍하지 말고 먼저 받아서 재생해야 하는가
-    var preferDownloadFirst: Bool {
+    /// 스트리밍에는 곡이 필요로 하는 속도의 이 배수가 필요하다(읽기 속도는 들쭉날쭉하므로 여유를 둔다)
+    static let headroom: Double = 3
+
+    /// 지금 곡을 스트리밍하지 말고 먼저 받아서 재생해야 하는가. `need` 는 그 곡이 재생에 필요한 속도(바이트/초)로,
+    /// 모르면 고음질 FLAC 정도로 본다. CD 음질 FLAC 은 느려도 스트리밍되고 DSD128 처럼 큰 곡만 먼저 받게 된다.
+    func preferDownloadFirst(need: Double) -> Bool {
         switch UserDefaults.standard.integer(forKey: Self.modeKey) {
         case 1: return true
         case 2: return false
-        default: return bytesPerSecond.map { $0 < Self.slowThreshold } ?? false
+        default: return bytesPerSecond.map { $0 < need * Self.headroom } ?? false
         }
+    }
+
+    var preferDownloadFirst: Bool { preferDownloadFirst(need: 0.7e6) }
+
+    /// 스트리밍은 되지만 여유가 크지 않은 속도인가(이때는 앞읽기 버퍼를 늘린다)
+    var isMarginal: Bool {
+        bytesPerSecond.map { $0 < 8_000_000 } ?? false
+    }
+
+    /// 곡이 스트리밍 재생에 필요로 하는 속도(바이트/초) 추정. 파일을 열기 전이라 알려진 샘플레이트·비트 수로 어림한다.
+    static func streamNeed(isDSD: Bool, sampleRate: Double?, bitDepth: Int?) -> Double {
+        if isDSD {
+            // DSD 는 샘플레이트가 비트 속도(2.8224MHz 등)로 기록되어 있으면 그대로, 모르면 DSD128 정도로 본다
+            if let sr = sampleRate, sr >= 1_000_000 { return sr * 2 / 8 }
+            return 1.4e6
+        }
+        if let sr = sampleRate, sr > 0 { return sr * 2 * Double(bitDepth ?? 24) / 8 * 0.7 }   // FLAC 은 원본의 70% 정도
+        return 0.6e6
     }
 
     func reset() {

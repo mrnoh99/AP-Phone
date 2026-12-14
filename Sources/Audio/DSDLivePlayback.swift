@@ -312,6 +312,9 @@ final class DSDLivePlayback: PlaybackBackend {
     /// are cut short by `producerWake`, so this only bounds how often an idle thread wakes.
     static let idleWait: TimeInterval = 0.25
 
+    /// 소리가 끊겼을 때(버퍼가 비었을 때) 오디오 스레드 밖에서 부른다. 스트리밍 곡을 로컬 복사본으로 바꾸는 데 쓴다.
+    var onDry: ((Int) -> Void)?
+
     /// Called on the main queue when the track has played to the end.
     var onFinished: (() -> Void)?
 
@@ -329,9 +332,21 @@ final class DSDLivePlayback: PlaybackBackend {
         self.pcm = nil
         self.decimation = 1
         self.plan = plan
+        // 와이파이 여유가 크지 않으면 앞읽기를 늘려 잠깐의 속도 저하를 소리 끊김 없이 넘긴다(메모리 24MB 안쪽)
+        let seconds = Self.adaptiveBufferSeconds(base: 1, boosted: 6, bytesPerSecond: Double(plan.outputRate) * 8, memoryCap: 24e6)
+        bufferSeconds = seconds
         renderer = DSDLiveRenderer(isDoP: plan.useDoP, sampleRate: Double(plan.outputRate),
-                                   silenceSeconds: DSDDoPDecoder.silenceSeconds)
+                                   capacitySeconds: max(1.5, seconds + 0.5), silenceSeconds: DSDDoPDecoder.silenceSeconds)
     }
+
+    /// 앞으로 읽어 둘 분량(초). 네트워크 여유가 적으면 `boosted` 까지 늘리되 메모리를 `memoryCap` 바이트 안으로 묶는다.
+    static func adaptiveBufferSeconds(base: Double, boosted: Double, bytesPerSecond: Double, memoryCap: Double) -> Double {
+        guard NetworkQuality.shared.isMarginal else { return base }
+        return max(base, min(boosted, memoryCap / max(bytesPerSecond, 1)))
+    }
+
+    /// 이 재생이 앞으로 읽어 두는 분량(초)
+    let bufferSeconds: Double
 
     /// Seconds of audio read ahead for PCM from a share (rides out network hiccups).
     static let pcmBufferSeconds = 10.0
@@ -347,8 +362,10 @@ final class DSDLivePlayback: PlaybackBackend {
         self.pcm = pcm
         let rate = Int(pcm.sampleRate)
         self.plan = DSDDoPDecoder.Plan(dsdRate: 0, multiple: 0, useDoP: false, outputRate: rate, label: pcm.label)
+        let seconds = Self.adaptiveBufferSeconds(base: Self.pcmBufferSeconds, boosted: 40, bytesPerSecond: pcm.sampleRate * 8, memoryCap: 40e6)
+        bufferSeconds = seconds
         renderer = DSDLiveRenderer(isDoP: false, sampleRate: pcm.sampleRate,
-                                   capacitySeconds: Self.pcmBufferSeconds + 1, silenceSeconds: 0)
+                                   capacitySeconds: seconds + 1, silenceSeconds: 0)
         segmentDuration = pcm.durationSeconds
     }
 
@@ -465,8 +482,9 @@ final class DSDLivePlayback: PlaybackBackend {
         engine.mainMixerNode.outputVolume = 1
         sourceNode = node
 
-        renderer.onUnderrun = { count in
+        renderer.onUnderrun = { [weak self] count in
             DiagnosticsLog.log("audio", "buffer ran dry (\(count) render callbacks so far): the decoder didn't keep up")
+            self?.onDry?(count)
         }
         renderer.onFinished = { [weak self] in
             DispatchQueue.main.async {
@@ -532,8 +550,7 @@ final class DSDLivePlayback: PlaybackBackend {
     }
 
     private func produceLoop() {
-        let bufferTarget = pcm != nil ? Int(renderer.sampleRate * Self.pcmBufferSeconds)
-                                      : Int(renderer.sampleRate)   // DSD: keep ~1 s buffered
+        let bufferTarget = Int(renderer.sampleRate * bufferSeconds)    // PCM 10초, DSD 1초가 기본(느린 와이파이면 더 많이)
         var source = pcm
         var previous: PCMSource?                                  // kept until the playhead leaves it
         var converter = plan.useDoP || reader == nil ? nil : DSDToPCMConverter(dsdRate: plan.dsdRate, multiple: plan.multiple)
