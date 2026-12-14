@@ -1594,6 +1594,23 @@ struct FilesCachedScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { app.placeFiles(playable, .now, label: "받아 둔 곡") } label: {
+                        Label("전체 재생", systemImage: "play.fill")
+                    }
+                    .disabled(playable.isEmpty)
+                    Button { app.placeFiles(playable.shuffled(), .now, label: "받아 둔 곡") } label: {
+                        Label("셔플 재생", systemImage: "shuffle")
+                    }
+                    .disabled(playable.isEmpty)
+                    Button { app.placeFiles(playable, .next, label: "받아 둔 곡") } label: {
+                        Label("전체 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    .disabled(playable.isEmpty)
+                    Button { app.placeFiles(playable, .later, label: "받아 둔 곡") } label: {
+                        Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                    .disabled(playable.isEmpty)
+                    Divider()
                     Button { selected = []; selecting.toggle() } label: {
                         Label(selecting ? "선택 끝내기" : "선택하여 지우기", systemImage: "checkmark.circle")
                     }
@@ -1654,11 +1671,42 @@ struct FilesCachedScreen: View {
             }
         }
         .buttonStyle(.plain)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if let q = queueTrack(t) {
+                Button { app.queueFiles([q], next: true, label: q.title) } label: {
+                    Label("다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                }
+                .tint(.blue)
+            }
+        }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { fw.removeCachedTracks(ids: [t.id]) } label: { Label("지우기", systemImage: "trash") }
+            if let q = queueTrack(t) {
+                Button { app.queueFiles([q], next: false, label: q.title) } label: {
+                    Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                }
+                .tint(.orange)
+            }
         }
         .contextMenu {
+            if let q = queueTrack(t) {
+                let list = playable
+                let i = list.firstIndex { $0.sourceID == q.sourceID && $0.path == q.path } ?? 0
+                SongPlaybackItems(
+                    playNow: { app.playFilesNow([q]) },
+                    playFromHere: { app.playFilesFrom(list, startAt: i) },
+                    playNext: { app.queueFiles([q], next: true, label: q.title) },
+                    addToQueue: { app.queueFiles([q], next: false, label: q.title) },
+                    nextFromHere: { app.queueFiles(Array(list[i...]), next: true, label: "여기부터 \(list.count - i)곡") },
+                    queueFromHere: { app.queueFiles(Array(list[i...]), next: false, label: "여기부터 \(list.count - i)곡") })
+                Divider()
+            }
             Button(role: .destructive) { fw.removeCachedTracks(ids: [t.id]) } label: { Label("이 곡 지우기", systemImage: "trash") }
         }
+    }
+
+    private func queueTrack(_ t: FWRemoteCachedTrack) -> FWRemoteQueueTrack? {
+        guard let sid = t.sourceID, let path = t.path else { return nil }
+        return FWRemoteQueueTrack(sourceID: sid, path: path, title: (t.name as NSString).deletingPathExtension)
     }
 }
