@@ -131,30 +131,8 @@ struct QueueView: View {
                                         onDelete: deleteSelected,
                                         onCancel: { selecting = false; selected = [] })
                 } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
-                    ScrollViewReader { proxy in
+                    ScrollViewReader { _ in
                     List {
-                        // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 재생한 시각 순서로 한 구역에 보여 준다
-                        let played = app.mergedPlayed()
-                        if !played.isEmpty {
-                            Section {
-                                ForEach(played) { row in
-                                    switch row {
-                                    case .file(let t, _):
-                                        Button {
-                                            if let q = FWMapping.queueTrack(from: t) { app.playFilesNow([q]) }
-                                        } label: {
-                                            LibraryRow(title: t.title, subtitle: t.artistLine ?? t.album, leading: .icon("externaldrive"))
-                                                .opacity(0.55)
-                                        }
-                                        .buttonStyle(.plain)
-                                    case .apple(let e, let index, _):
-                                        historyRow(e, index: index).id("h-\(index)")
-                                    }
-                                }
-                            } header: {
-                                Text("재생한 곡 (\(played.count)곡)")
-                            }
-                        }
                         if !managedRows.isEmpty {
                         Section {
                             ForEach(Array(managedRows.enumerated()), id: \.offset) { index, e in
@@ -238,16 +216,32 @@ struct QueueView: View {
                         }
                         }   // if !managedRows.isEmpty
                         PendingChainSection(app: app)
+                        // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 재생한 시각 순서로 한 구역에 보여 준다
+                        let played = app.mergedPlayed()
+                        if !played.isEmpty {
+                            Section {
+                                ForEach(played) { row in
+                                    switch row {
+                                    case .file(let t, _):
+                                        Button {
+                                            if let q = FWMapping.queueTrack(from: t) { app.playFilesNow([q]) }
+                                        } label: {
+                                            LibraryRow(title: t.title, subtitle: t.artistLine ?? t.album, leading: .icon("externaldrive"))
+                                                .opacity(0.55)
+                                        }
+                                        .buttonStyle(.plain)
+                                    case .apple(let e, let index, _):
+                                        historyRow(e, index: index).id("h-\(index)")
+                                    }
+                                }
+                            } header: {
+                                Text("재생한 곡 (\(played.count)곡)")
+                            }
+                        }
                     }
                     .listStyle(.plain)
                     .scrollDisabled(drag != nil || app.queueDragActive)   // 끄는 동안 목록이 같이 스크롤되지 않게
                     .onPreferenceChange(QueueRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
-                    .onAppear {
-                        // 열 때는 다음에 재생할 곡이 맨 위에 오게 한다(다음 곡이 없으면 지금 곡)
-                        guard !managedRows.isEmpty else { return }
-                        let target = managedRows.count > 1 ? "q-1" : "q-0"
-                        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
-                    }
                     }   // ScrollViewReader
                 } else if items.isEmpty {
                     LibraryPlaceholder(icon: "music.note.list",

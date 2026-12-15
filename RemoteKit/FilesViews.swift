@@ -1171,8 +1171,19 @@ struct FilesQueueView: View {
                                         onDelete: deleteSelected,
                                         onCancel: { selecting = false; selected = [] })
                 } else {
-                    ScrollViewReader { proxy in
+                    ScrollViewReader { _ in
                         List {
+                            if !queue.isEmpty {
+                                Section {
+                                    ForEach(cur..<queue.count, id: \.self) { i in
+                                        upcomingRow(queue[i], index: i).id("fq-\(i)")
+                                    }
+                                } header: {
+                                    Text("재생 대기열 (\(queue.count - cur)곡)")
+                                }
+                            }
+                            PendingChainSection(app: app)
+                            // 재생한 곡은 아래로: 열면 앞으로 재생할 곡이 맨 위에서 시작한다
                             if !app.appQueueHistory.isEmpty {
                                 Section {
                                     ForEach(Array(app.appQueueHistory.enumerated()), id: \.offset) { _, e in
@@ -1195,26 +1206,10 @@ struct FilesQueueView: View {
                                     Text("재생한 곡 (\(cur)곡)")
                                 }
                             }
-                            if !queue.isEmpty {
-                                Section {
-                                    ForEach(cur..<queue.count, id: \.self) { i in
-                                        upcomingRow(queue[i], index: i).id("fq-\(i)")
-                                    }
-                                } header: {
-                                    Text("재생 대기열 (\(queue.count - cur)곡)")
-                                }
-                            }
-                            PendingChainSection(app: app)
                         }
                         .listStyle(.plain)
                         .scrollDisabled(drag != nil || app.queueDragActive)
                         .onPreferenceChange(FilesRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
-                        .onAppear {
-                            // 열 때는 다음에 재생할 곡이 맨 위에 오게 한다(다음 곡이 없으면 지금 곡)
-                            guard hasCurrent else { return }
-                            let target = cur + 1 < queue.count ? cur + 1 : cur
-                            DispatchQueue.main.async { proxy.scrollTo("fq-\(target)", anchor: .top) }
-                        }
                     }
                 }
             }
