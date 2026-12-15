@@ -67,7 +67,7 @@ final class PredownloadPolicy {
         return inWindow(hour: h, start: start, end: end) ? nil : "받는 시간대(\(start)시~\(end)시) 밖이라 멈춤"
     }
 
-    static func inWindow(hour h: Int, start: Int, end: Int) -> Bool {
+    nonisolated static func inWindow(hour h: Int, start: Int, end: Int) -> Bool {
         if start == end { return true }                    // 같으면 하루 종일
         return start < end ? (h >= start && h < end) : (h >= start || h < end)
     }
