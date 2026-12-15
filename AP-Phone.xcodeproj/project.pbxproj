@@ -116,6 +116,7 @@
 		95027A1EE1B9CB51CDFFDB3F /* LoopbackGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */; };
 		95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */; };
 		96890E7D5F6802EC798230BC /* LocalLoopback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */; };
+		98683B6CD0AFDDE18B6D14DB /* PredownloadWindowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D4D8276E727410AC7A28F78 /* PredownloadWindowTests.swift */; };
 		98B28601D390081FAC8AFF92 /* PublicAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91AF4181AC3CB47937783610 /* PublicAPI.swift */; };
 		9C53ACB22147CAB0017E7FC0 /* MacNowPlayingRunner.m in Sources */ = {isa = PBXBuildFile; fileRef = 6B8DB0014914D7F56513044E /* MacNowPlayingRunner.m */; };
 		9F1EA37A2EEA7C7413F19E51 /* LibraryBrowseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AAF8E19802291673E170BE0 /* LibraryBrowseViews.swift */; };
@@ -310,6 +311,7 @@
 		6912CF3AC69C60CAC64BD63E /* CatalogArtStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogArtStore.swift; sourceTree = "<group>"; };
 		6B1367870475037FA93FFB2A /* OrderLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderLogic.swift; sourceTree = "<group>"; };
 		6B8DB0014914D7F56513044E /* MacNowPlayingRunner.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MacNowPlayingRunner.m; sourceTree = "<group>"; };
+		6D4D8276E727410AC7A28F78 /* PredownloadWindowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PredownloadWindowTests.swift; sourceTree = "<group>"; };
 		6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
 		6F2692B40A61F02822A8AD5F /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
 		70E132FD18C3B7EEA68AE7BD /* LibrarySearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySearchView.swift; sourceTree = "<group>"; };
@@ -619,6 +621,7 @@
 				6588C9E74E75EF1E4BC7728F /* MediaServerTests.swift */,
 				C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */,
 				0D06E7AE0BD5246F59A046EE /* PlayedHistoryTests.swift */,
+				6D4D8276E727410AC7A28F78 /* PredownloadWindowTests.swift */,
 				EEA3B1551C1E93EC77993594 /* PureLogicTests.swift */,
 				AFA1770A7176BE2D365E2F30 /* SourceSubstitutionTests.swift */,
 				C43D668C8EAB3A1C5F435354 /* TrackCacheTests.swift */,
@@ -956,6 +959,7 @@
 				543346E6E942796314F4DD04 /* MediaServerTests.swift in Sources */,
 				B1033A3D981E722CCAB8C1B2 /* NetworkQualityTests.swift in Sources */,
 				1B0B164663349F3441732D8C /* PlayedHistoryTests.swift in Sources */,
+				98683B6CD0AFDDE18B6D14DB /* PredownloadWindowTests.swift in Sources */,
 				93B394517D3282AAE750884D /* PureLogicTests.swift in Sources */,
 				93A92C2BA6F6F03319E019C9 /* SourceSubstitutionTests.swift in Sources */,
 				D881C426DDDB96852EBB7C31 /* TrackCacheTests.swift in Sources */,
