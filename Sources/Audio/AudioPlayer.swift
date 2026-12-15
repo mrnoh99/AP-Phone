@@ -744,7 +744,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             prefetched[trackID] = nil
         }
 
-        for index in upcomingIndices() {
+        for (position, index) in upcomingIndices().enumerated() {
             let track = queue[index]
             guard prefetched[track.id] == nil, prefetchTasks[track.id] == nil,
                   recentlyPlayed[track.id] == nil else { continue }   // already cached
@@ -759,7 +759,10 @@ final class AudioPlayer: NSObject, ObservableObject {
             // 와이파이가 느리면 스트리밍 곡도 미리 받아 둔다(재생 때 스트리밍하지 않고 받은 파일로 재생)
             if !NetworkQuality.shared.preferDownloadFirst(need: Self.streamNeed(track)) {
                 if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: upcomingExt) { continue }
-                if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt) { continue }
+                // 스트리밍 가능한 FLAC 이라도 바로 다음 두 곡은 조용히 받아 둔다(와이파이가 흔들려도 끊기지 않게 하는 보험).
+                // 속도가 이미 아슬아슬하면 지금 듣는 곡의 대역폭을 뺏지 않도록 하지 않고, DSD 는 파일이 커서 받아 두지 않는다.
+                let aheadInsurance = position < 2 && !NetworkQuality.shared.isMarginal
+                if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(upcomingExt), !aheadInsurance { continue }
             }
 
             // 한 번에 한 곡만 미리 받는다: 약한 와이파이에서 여러 곡이 대역폭을 나눠 쓰면

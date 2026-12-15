@@ -125,6 +125,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **설정의 '미리 받아 둔 곡까지 모두 지우기'**: 확인창을 거친다.
 - **와이파이 대비 보강**: 리모트 끊김 안내 문구, PIN 입력창에 본체 이름, 본체 선택 목록에 "(마지막에 연결)", 미리 받기 줄에 이 곡 남은 시간, 본체 설정의 "정해진 시간대에만 미리 받기"(`PredownloadPolicy.windowReason`, 자정을 넘기는 시간대 지원, 일시정지 사유로 표시).
 - **대기열 곡 준비 비율(프로토콜 25)**: 본체가 2초마다 앞으로 올 곡(최대 15곡)의 상태를 계산해 바뀔 때만 `queueReady` 로 보낸다(받아 둠/내 기기 파일=100, 받다 만 `.part` 크기÷`knownSize`=1~99, 없음=-1; SMB 가 아닌 서버는 생략). 리모트는 `FWPlayerClient.queueReady`(곡 id→%)를 `FilesQueueView.readyText` 로 부제에 붙인다. `TrackCache.hasCopy/partialSize` 는 사용 시각을 건드리지 않는다.
+- **FLAC 스트리밍 중 다음 두 곡 미리 받기**: `prefetchUpcoming` 이 스트리밍 가능한 FLAC 도 바로 다음 2곡(`position < 2`)은 받아 둔다(속도가 `isMarginal` 이면 제외, DSD 제외). 한 번에 한 곡만 받는 규칙은 그대로.
 
 ## 7. 검증 상태
 
