@@ -1584,7 +1584,7 @@ private struct HostPINPrompt: View {
                 .padding(.top, 6)
             } else if !LocalLoopback.isOn, !fw.isConnected {
                 Button { fw.rescan() } label: {
-                    Label("AllPlayer 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
+                    Label(fw.playerName != nil ? "본체와 연결이 끊김 · 본체 재생은 계속됨 · 눌러서 다시 찾기" : "AllPlayer 연결 안 됨 · 눌러서 다시 찾기", systemImage: "arrow.clockwise")
                         .font(.footnote.weight(.semibold))
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -1596,7 +1596,7 @@ private struct HostPINPrompt: View {
         }
         .confirmationDialog("연결할 본체를 고르세요", isPresented: $showHostPicker, titleVisibility: .visible) {
             ForEach(fw.players) { p in
-                Button(p.name) { fw.connect(to: p) }
+                Button(p.name + (p.name == fw.lastPlayerName ? " (마지막에 연결)" : "")) { fw.connect(to: p) }
             }
             Button("취소", role: .cancel) {}
         }

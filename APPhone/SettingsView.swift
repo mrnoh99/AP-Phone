@@ -19,6 +19,9 @@ struct SettingsView: View {
     @AppStorage(PredownloadPolicy.wifiOnlyKey) private var predownloadWifiOnly = true
     @AppStorage(PredownloadPolicy.chargingOnlyKey) private var predownloadChargingOnly = false
     @AppStorage(PredownloadPolicy.playModeKey) private var predownloadPlayMode = "slow"
+    @AppStorage(PredownloadPolicy.windowOnKey) private var windowOn = false
+    @AppStorage(PredownloadPolicy.windowStartKey) private var windowStart = 23
+    @AppStorage(PredownloadPolicy.windowEndKey) private var windowEnd = 7
     @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
     @State private var cacheInfo = ""
     @State private var handoutNote: String?
@@ -158,6 +161,11 @@ struct SettingsView: View {
                     Text(cacheInfo).font(.footnote).foregroundStyle(.secondary)
                     Toggle("셀룰러·핫스팟에서는 미리 받지 않기", isOn: $predownloadWifiOnly)
                     Toggle("충전 중일 때만 미리 받기", isOn: $predownloadChargingOnly)
+                    Toggle("정해진 시간대에만 미리 받기", isOn: $windowOn)
+                    if windowOn {
+                        Picker("시작", selection: $windowStart) { ForEach(0..<24, id: \.self) { Text("\($0)시").tag($0) } }
+                        Picker("끝", selection: $windowEnd) { ForEach(0..<24, id: \.self) { Text("\($0)시").tag($0) } }
+                    }
                     Picker("느린 와이파이일 때", selection: $slowWifiMode) {
                         Text("자동").tag(0)
                         Text("항상 받은 뒤 재생").tag(1)

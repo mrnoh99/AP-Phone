@@ -295,6 +295,9 @@ final class FWPlayerClient: ObservableObject {
     }
 
     /// 지정한 플레이어에 연결한다(여럿이 보일 때 사용자가 고른 경우 포함).
+    /// 마지막으로 연결했던 본체 이름(여러 대가 보일 때 표시용)
+    var lastPlayerName: String? { UserDefaults.standard.string(forKey: Self.lastPlayerKey) }
+
     func connect(to player: FWDiscoveredPlayer) {
         UserDefaults.standard.set(player.name, forKey: Self.lastPlayerKey)
         playerName = player.name

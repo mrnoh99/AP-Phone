@@ -239,12 +239,12 @@ private struct FilesRootScreen: View {
             }
             Button("취소", role: .cancel) { deleting = nil }
         }
-        .alert("AllPlayer PIN", isPresented: $showPIN) {
+        .alert("\(fw.playerName ?? "AllPlayer") PIN", isPresented: $showPIN) {
             TextField("PIN", text: $pin).keyboardType(.numberPad)
             Button("연결") { fw.authenticate(with: pin.trimmingCharacters(in: .whitespaces)) }
             Button("취소", role: .cancel) {}
         } message: {
-            Text(fw.authError ?? "PIN 을 입력하세요.")
+            Text("\(fw.playerName ?? "본체")의 PIN 을 입력하세요. (본체 기기의 설정 ▸ 역할에 있습니다)" + (fw.authError.map { "\n" + $0 } ?? ""))
         }
     }
 }
@@ -1756,6 +1756,10 @@ struct PredownloadBanner: View {
     @ObservedObject var fw: FWPlayerClient
 
     private func size(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    private func eta(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded()))
+        return s < 60 ? "\(s)초" : "\(s / 60)분 \(s % 60)초"
+    }
 
     var body: some View {
         if let p = fw.predownload {
@@ -1779,7 +1783,7 @@ struct PredownloadBanner: View {
                             Text(c).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         if let d = p.bytesDone, let t = p.bytesTotal, t > 0 {
-                            Text(size(d) + " / " + size(t) + (p.pausedReason == nil ? (p.bytesPerSecond.map { " · " + size(Int64($0)) + "/초" } ?? "") : ""))
+                            Text(size(d) + " / " + size(t) + (p.pausedReason == nil ? (p.bytesPerSecond.map { " · " + size(Int64($0)) + "/초" + ($0 > 1 ? " · 이 곡 약 " + eta(Double(t - d) / $0) : "") } ?? "") : ""))
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
