@@ -3,6 +3,7 @@ import SwiftUI
 
 /// 설정: 음악 소스(외장하드·Files 앱의 폴더, SMB 공유) 추가·이름 변경·삭제, 출력 옵션, 앱 정보.
 struct SettingsView: View {
+    @State private var confirmClearAll = false
     let server: RemoteControlServer
     let peers: MultipeerService
     let onPINChanged: (String) -> Void
@@ -168,7 +169,11 @@ struct SettingsView: View {
                         Text("그대로").tag("full")
                     }
                     Button("보관한 곡 비우기") { TrackCache.shared.clear(includePinned: false); refreshCacheInfo() }
-                    Button("미리 받아 둔 곡까지 모두 지우기", role: .destructive) { TrackCache.shared.clear(includePinned: true); refreshCacheInfo() }
+                    Button("미리 받아 둔 곡까지 모두 지우기", role: .destructive) { confirmClearAll = true }
+                        .confirmationDialog("미리 받아 둔 곡까지 모두 지울까요?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+                            Button("모두 지우기", role: .destructive) { TrackCache.shared.clear(includePinned: true); refreshCacheInfo() }
+                            Button("취소", role: .cancel) {}
+                        } message: { Text("서버가 끊기면 들을 수 없게 되는 곡도 함께 지워집니다. 되돌릴 수 없습니다.") }
                 } header: { Text("느린 와이파이 대비") } footer: {
                     Text("보관 용량은 원하는 크기를 직접 적을 수 있고, 남은 저장 공간보다 크면 남은 공간의 80%까지만 씁니다. 미리 받아 둔 곡은 이 한도와 별개이며, 남은 공간이 1GB 아래면 미리 받기를 멈춥니다. 한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
                 }
