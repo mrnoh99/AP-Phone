@@ -94,6 +94,20 @@ final class TrackCache: @unchecked Sendable {
         }
     }
 
+    /// 이 곡의 받은 복사본이 있는가(거울 서버의 같은 곡 포함). 사용 시각을 건드리지 않는다.
+    func hasCopy(sourceID: String, path: String) -> Bool {
+        let url = folder(sourceID: sourceID, path: path).appendingPathComponent(fileName(path))
+        if FileManager.default.fileExists(atPath: url.path) { return true }
+        lock.lock(); defer { lock.unlock() }
+        return mirrorEntry(sourceID: sourceID, path: path, expectedSize: nil) != nil
+    }
+
+    /// 이 곡의 받다 만 부분 파일 크기(없으면 0)
+    func partialSize(sourceID: String, path: String) -> Int64 {
+        let url = partialFile(sourceID: sourceID, path: path)
+        return Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+    }
+
     /// 받다 만 부분 파일이 차지하는 용량
     func partialBytes() -> Int64 {
         lock.lock(); defer { lock.unlock() }

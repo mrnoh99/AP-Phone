@@ -52,6 +52,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var state: FWPlaybackState?
     /// 이 폰가 소유한 '이어서 재생 예정' 목록(이 폰가 보낸 것을 그대로 보여 준다)
     @Published private(set) var chain: [FWRemoteChainItem] = []
+    /// 재생 대기열 곡 id → 준비 비율(100 받아 둠, 0~99 받는 중, -1 아직 안 받음). 본체 프로토콜 25 이상
+    @Published private(set) var queueReady: [String: Int] = [:]
     /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
     var onPlayerError: ((String) -> Void)?
     @Published private(set) var library: FWRemoteLibrary?
@@ -675,6 +677,9 @@ final class FWPlayerClient: ObservableObject {
         case .chain(let items):
             guard status == .connected else { return }
             chain = items
+        case .queueReady(let list):
+            guard status == .connected else { return }
+            queueReady = Dictionary(list.map { ($0.id, $0.percent) }, uniquingKeysWith: { _, b in b })
         case .thumbnails(let list):
             guard status == .connected else { return }
             if thumbByTrack.count > 600 { thumbByTrack.removeAll(); thumbRequested.removeAll() }
@@ -1083,6 +1088,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 22 { m.append("진단 로그 공유·앨범별 받은 곡 수(N곡 중 M곡)") }
         if v < 23 { m.append("폴더 늘 받아 두기·새 곡 확인") }
         if v < 24 { m.append("파일 목록에서 골라 한꺼번에 미리 받기(폴더 포함)") }
+        if v < 25 { m.append("재생 대기열 곡의 준비 비율 표시") }
         return m
     }
 

@@ -435,7 +435,7 @@ final class RemoteControlServer: ObservableObject {
         // dead connection from a quiet one.
         Timer.publish(every: 2, on: .main, in: .common)
             .autoconnect()
-            .sink { [weak self] _ in self?.broadcastState() }
+            .sink { [weak self] _ in self?.broadcastState(); self?.broadcastQueueReady() }
             .store(in: &cancellables)
     }
 
@@ -1073,6 +1073,49 @@ final class RemoteControlServer: ObservableObject {
 
     private func pushState(to link: RemoteLink) {
         link.send(.state(makePlaybackState()))
+        if !lastReadySent.isEmpty { link.send(.queueReady(lastReadySent)) }
+    }
+
+    // MARK: 대기열 곡 준비 상태
+
+    private var lastReadySent: [RemoteQueueReady] = []
+    private var readyComputing = false
+
+    /// 앞으로 재생할 곡(최대 15곡)이 얼마나 준비됐는지 2초마다 확인해 바뀔 때만 리모트에 보낸다.
+    private func broadcastQueueReady() {
+        guard !readyComputing, clients.values.contains(where: { $0.isAuthenticated }) else { return }
+        readyComputing = true
+        Task { [weak self] in
+            guard let self else { return }
+            let list = await self.queueReadiness()
+            self.readyComputing = false
+            guard list != self.lastReadySent else { return }
+            self.lastReadySent = list
+            for client in self.clients.values where client.isAuthenticated {
+                client.link.send(.queueReady(list))
+            }
+        }
+    }
+
+    private func queueReadiness() async -> [RemoteQueueReady] {
+        let q = player.queue
+        guard let cur = player.currentIndex, cur + 1 < q.count else { return [] }
+        var out: [RemoteQueueReady] = []
+        for t in q[(cur + 1)..<min(q.count, cur + 16)] {
+            guard let src = registry.source(for: t.sourceID, path: t.path) else { continue }
+            if src.directURL(forPath: t.path) != nil { out.append(RemoteQueueReady(id: t.id, percent: 100)); continue }
+            guard let smb = src as? SMBFileSource else { continue }   // 다른 서버 종류는 비율을 알 수 없어 표시하지 않는다
+            if TrackCache.shared.hasCopy(sourceID: t.sourceID, path: t.path) {
+                out.append(RemoteQueueReady(id: t.id, percent: 100)); continue
+            }
+            let part = TrackCache.shared.partialSize(sourceID: t.sourceID, path: t.path)
+            if part > 0, let total = await smb.knownSize(path: t.path), total > 0 {
+                out.append(RemoteQueueReady(id: t.id, percent: min(99, Int(Double(part) / Double(total) * 100))))
+            } else {
+                out.append(RemoteQueueReady(id: t.id, percent: part > 0 ? 1 : -1))
+            }
+        }
+        return out
     }
 
     // MARK: 한쪽 서버에만 있는 곡 미리 확인

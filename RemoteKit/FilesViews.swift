@@ -1369,12 +1369,20 @@ struct FilesQueueView: View {
     }
 
     /// 현재 곡 + 남은 곡. 현재 곡은 앨범아트 위에 스피커 배지, ≡ 자리는 비워 ⋯ 위치를 맞춘다.
+    /// 대기열 곡의 준비 상태(작은 글씨 부제). 본체가 알려 준 곡만 보인다.
+    private func readyText(_ t: FWRemoteTrack) -> String? {
+        guard let p = fw.queueReady[t.id] else { return nil }
+        if p >= 100 { return "준비 100%" }
+        if p < 0 { return "스트리밍(아직 안 받음)" }
+        return "받는 중 \(p)%"
+    }
+
     private func upcomingRow(_ t: FWRemoteTrack, index: Int) -> some View {
         let isCurrent = hasCurrent && index == cur
         let qt = FWMapping.queueTrack(from: t)
         let isLast = index == queue.count - 1
         return HStack(spacing: 0) {
-            FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album,
+            FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: [t.artistLine ?? t.album, isCurrent ? nil : readyText(t)].compactMap { $0 }.joined(separator: " · "),
                         duration: t.duration, art: artwork(for: t, isCurrent: isCurrent), isCurrent: isCurrent,
                         edit: FileRowEdit(
                             moveUp: { fw.moveQueue(from: [index], to: index - 1) },

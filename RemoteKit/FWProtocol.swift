@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 24
+let fwRemoteProtocolVersion = 25
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -579,6 +579,8 @@ enum FWRemoteMessage: Codable {
     case predownloadEstimate(FWRemotePredownloadEstimate)
     /// 서버 주소를 가린 진단 로그(`requestDiagnostics` 의 응답).
     case diagnostics(String)
+    /// 프로토콜 25: 재생 대기열 곡의 준비 상태(받아 둔 비율). 바뀔 때만 보낸다.
+    case queueReady([FWRemoteQueueReady])
     case artwork(FWRemoteArtwork)
     case catalogInfo(FWRemoteCatalogInfo)
     case searchResults(FWRemoteSearchResults)
@@ -588,4 +590,11 @@ enum FWRemoteMessage: Codable {
     case notice(String)
     /// 이 폰가 가진 '이어서 재생 예정' 목록(바뀔 때마다, 연결 직후에도)
     case chain([FWRemoteChainItem])
+}
+
+/// 재생 대기열의 한 곡이 얼마나 준비됐는지(프로토콜 25). `percent`: 100 = 받아 뒀거나 이 기기에 있음,
+/// 0~99 = 받는 중/일부만 받음, -1 = 아직 받지 않음(재생할 때 스트리밍하거나 받는다).
+struct FWRemoteQueueReady: Codable, Hashable {
+    var id: String
+    var percent: Int
 }
