@@ -56,3 +56,12 @@ Muse 쪽 조건(Muse 가 알려 준 것): 보안 저장소의 토큰은 **호스
 
 필요한 조건: ① 중계기 호스트가 항상 켜져 있을 것(NAS 권장) ② 본체(아이폰)가 깨어 있고 같은 집 와이파이에 있을 것.
 중계기 호스트와 본체는 같은 와이파이여야 합니다(Bonjour 검색·직접 연결). Tailscale 은 Muse ↔ 중계기 구간만 잇습니다.
+
+## Windows PC 에서 돌릴 때
+- 파이썬 3.9 이상을 설치하고 `py -3 --version` 이 나오는지 확인합니다.
+- **같은 폴더의 `service/run-bridge.ps1`**: PIN·토큰은 `%USERPROFILE%\.apphone-bridge.env` 에서 읽습니다(권한을 본인만 읽게 제한하는 명령이 파일 맨 위 주석에 있습니다). 스크립트의 `본체IP`·`본체포트` 자리를 채웁니다.
+- **자동 시작**: 관리자 PowerShell 에서 `service/register-task.ps1` 을 한 번 실행하면 로그온 때 자동 실행·실패 시 재시작하는 작업이 등록됩니다. 서비스로 만들고 싶으면 NSSM 같은 도구를 쓸 수 있습니다(로그인 없이 부팅만으로 시작).
+- **절전 끄기**: 설정 ▸ 시스템 ▸ 전원에서 절전(잠자기)을 "안 함"으로, 네트워크 어댑터의 "전원을 끄도록 허용"도 끕니다. PC 가 잠들면 Muse 요청이 모두 실패합니다.
+- 시험(PowerShell): `Invoke-RestMethod -Headers @{Authorization="Bearer $env:APPHONE_BRIDGE_TOKEN"} http://127.0.0.1:8787/state`
+- Windows 방화벽은 127.0.0.1 만 쓰므로 새 규칙이 필요 없습니다. `tailscale serve` 도 Windows 에서 같은 명령으로 됩니다.
+- PC 는 본체(아이폰)와 **같은 와이파이**여야 합니다(유선 LAN 이어도 같은 공유기·같은 망이면 됩니다).
