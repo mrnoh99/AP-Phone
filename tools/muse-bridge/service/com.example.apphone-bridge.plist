@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS(launchd)용 예시. 값(PIN·토큰)은 아래 EnvironmentVariables 에 직접 적지 말고,
+     파일 권한을 600 으로 한 별도 plist 나 키체인을 쓰세요. 이 파일에는 자리표시만 있습니다. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.example.apphone-bridge</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string><string>/opt/apphone-bridge/apphone_bridge.py</string>
+    <string>--host</string><string>본체IP</string><string>--port</string><string>본체포트</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>APPHONE_PIN</key><string>(여기에 적지 말 것)</string>
+    <key>APPHONE_BRIDGE_TOKEN</key><string>(여기에 적지 말 것)</string>
+  </dict>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+</dict></plist>

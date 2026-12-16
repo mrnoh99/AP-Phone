@@ -1,0 +1,16 @@
+# Linux/NAS(systemd)용 예시. 값은 /etc/apphone-bridge.env 에 따로 둡니다(권한 600, 저장소에 올리지 않음):
+#   APPHONE_PIN=...
+#   APPHONE_BRIDGE_TOKEN=...
+[Unit]
+Description=AP-Phone bridge
+After=network-online.target tailscaled.service
+
+[Service]
+EnvironmentFile=/etc/apphone-bridge.env
+# --listen 은 이 기기의 tailnet 주소(100.x.x.x) 또는 127.0.0.1 (tailscale serve 사용 시)
+ExecStart=/usr/bin/python3 /opt/apphone-bridge/apphone_bridge.py --host 본체IP --port 본체포트 --listen 127.0.0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
