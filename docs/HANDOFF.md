@@ -127,6 +127,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **대기열 곡 준비 비율(프로토콜 25)**: 본체가 2초마다 앞으로 올 곡(최대 15곡)의 상태를 계산해 바뀔 때만 `queueReady` 로 보낸다(받아 둠/내 기기 파일=100, 받다 만 `.part` 크기÷`knownSize`=1~99, 없음=-1; SMB 가 아닌 서버는 생략). 리모트는 `FWPlayerClient.queueReady`(곡 id→%)를 `FilesQueueView.readyText` 로 부제에 붙인다. `TrackCache.hasCopy/partialSize` 는 사용 시각을 건드리지 않는다.
 - **FLAC 스트리밍 중 다음 두 곡 미리 받기**: `prefetchUpcoming` 이 스트리밍 가능한 FLAC 도 바로 다음 2곡(`position < 2`)은 받아 둔다(속도가 `isMarginal` 이면 제외, DSD 제외). 한 번에 한 곡만 받는 규칙은 그대로.
 - **대기열 화면 순서**: 앞으로 재생할 곡(지금 곡 포함) → 재생 예약 → 재생한 곡 순으로 바꿨다. 예전에는 재생한 곡이 위에 있고 열 때 스크롤로 맞춰서, 곡이 많거나 늦게 로드되면 목록이 아래에 걸렸다.
+- **Muse 중계기(`tools/muse-bridge/`)**: 파이썬(표준 라이브러리) 중계기. 본체에 PIN 으로 붙어 허용한 명령만 HTTP 로 열고(삭제 계열 차단), 곡 목록 텍스트를 NAS 파일과 맞춰 찾은 곡만 플레이리스트로 만든다. 가짜 본체로 단위 테스트만 했고 **실제 본체 미확인**. 앱 코드는 바꾸지 않았다.
 
 ## 7. 검증 상태
 
