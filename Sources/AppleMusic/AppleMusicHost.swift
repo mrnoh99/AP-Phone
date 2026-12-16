@@ -56,6 +56,7 @@ final class AppleMusicHost: ObservableObject {
 
     /// 파일 재생(AudioPlayer)이 소리를 내는 중이면 true 를 돌려주도록 AllPlayerApp 이 채운다.
     var fileEngineIsActive: (() -> Bool)?
+    private var lastIgnoredTitle: String?
     /// Apple Music 재생을 시작하기 직전에 불린다 — 파일 재생을 멈추는 데 쓴다.
     var appleMusicWillStart: (() -> Void)?
 
@@ -390,7 +391,15 @@ final class AppleMusicHost: ObservableObject {
             // 파일 재생 중에는 Apple Music 곡 정보를 받지 않는다. Mac 에서는 시스템 '지금 재생 중'
             // (osascript·MediaRemote·NowPlayingCenter)에 이 앱의 파일 재생이 잡혀 Apple Music 곡으로 오인된다.
             // Apple Music 이 시작되면 appleMusicWillStart 가 먼저 파일을 멈추므로 정상 재생은 막히지 않는다.
-            if self.fileEngineIsActive?() == true { return }
+            if self.fileEngineIsActive?() == true {
+                // 곡 정보가 안 바뀌는 증상을 나중에 읽을 수 있게, 무시한 사실을 곡이 바뀔 때마다 한 번만 남긴다
+                if self.lastIgnoredTitle != np.title {
+                    self.lastIgnoredTitle = np.title
+                    AppLog.shared.add("Apple Music", "곡 정보 무시: 파일 엔진이 재생/로딩 중으로 표시돼 있음 — \(np.title)")
+                }
+                return
+            }
+            self.lastIgnoredTitle = nil
             if Platform.isMacLike { self.noteMacPlaybackFlip(np) }
             let enriched = self.enrichNowPlaying(np)
             self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)

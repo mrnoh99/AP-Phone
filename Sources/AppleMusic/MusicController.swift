@@ -244,6 +244,7 @@ final class MusicController: ObservableObject {
             }
         }
         let candidates = order.compactMap { $0 }
+        noteSourceDisagreement(system: fromSystem, remote: fromRemote)
         // 텍스트는 제목이 유효한 첫 소스 기준
         guard var best = candidates.first(where: { isValidTrack($0) })
                 ?? (Platform.isMacLike ? fallbackNowPlaying?() : nil) else {
@@ -259,6 +260,17 @@ final class MusicController: ObservableObject {
             }
         }
         return best
+    }
+
+    private var lastDisagreement = ""
+
+    /// 시스템 플레이어와 시스템 Now Playing 이 서로 다른 곡을 말하면(곡 정보가 안 바뀌는 증상의 원인 후보) 한 번만 기록한다.
+    private func noteSourceDisagreement(system: NowPlayingMessage?, remote: NowPlayingMessage?) {
+        guard let s = system, let r = remote, isValidTrack(s), isValidTrack(r), s.title != r.title else { return }
+        let key = s.title + "|" + r.title
+        guard key != lastDisagreement else { return }
+        lastDisagreement = key
+        AppLog.shared.add("Apple Music", "곡 정보 소스 불일치 — 시스템 플레이어: \(s.title) / 시스템 Now Playing: \(r.title) (화면에는 시스템 플레이어 값을 씀)")
     }
 
     private func isValidTrack(_ msg: NowPlayingMessage) -> Bool {
