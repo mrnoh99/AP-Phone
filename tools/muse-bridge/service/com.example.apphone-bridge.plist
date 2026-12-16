@@ -6,7 +6,7 @@
   <key>Label</key><string>com.example.apphone-bridge</string>
   <key>ProgramArguments</key><array>
     <string>/usr/bin/python3</string><string>/opt/apphone-bridge/apphone_bridge.py</string>
-    <string>--host</string><string>본체IP</string><string>--port</string><string>본체포트</string>
+    <string>--site</string><string>office</string>
   </array>
   <key>EnvironmentVariables</key><dict>
     <key>APPHONE_PIN</key><string>(여기에 적지 말 것)</string>

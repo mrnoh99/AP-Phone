@@ -6,5 +6,5 @@ Get-Content $envFile | ForEach-Object {
     if ($_ -match '^\s*([A-Z_]+)\s*=\s*(.+?)\s*$') { Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2] }
 }
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
-# 본체 IP·포트를 모르면 `pip install zeroconf` 후 --host/--port 를 빼고 Bonjour 검색을 쓴다
-py -3 (Join-Path $dir "..\apphone_bridge.py") --host 본체IP --port 본체포트 --listen 127.0.0.1
+# Bonjour 검색(권장): 먼저 `py -3 -m pip install zeroconf`. 본체 주소를 직접 주려면 --host 본체IP --port 본체포트 를 추가한다
+py -3 (Join-Path $dir "..\apphone_bridge.py") --site home --listen 127.0.0.1

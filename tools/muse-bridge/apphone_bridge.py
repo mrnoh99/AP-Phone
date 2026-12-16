@@ -68,8 +68,10 @@ def inner(msg):
 
 
 class Bridge:
-    def __init__(self, host, port, pin):
+    def __init__(self, host, port, pin, locator=None, site=""):
         self.host, self.port, self.pin = host, port, pin
+        self.locator = locator      # 있으면 연결할 때마다 본체를 다시 찾는다(장소가 바뀌면 주소가 달라진다)
+        self.site = site
         self.sock = None
         self.lock = threading.Lock()
         self.state = None
@@ -79,6 +81,8 @@ class Bridge:
 
     # --- 연결 ---
     def connect(self):
+        if self.locator:
+            self.host, self.port = self.locator()
         s = socket.create_connection((self.host, self.port), timeout=10)
         s.settimeout(None)
         first = read_frame(s)
@@ -205,6 +209,19 @@ def discover(timeout=5):
     return found
 
 
+def make_locator(host, port):
+    """--host/--port 를 줬으면 그 주소를 쓰고, 아니면 Bonjour 로 매번 새로 찾는다(집·사무실처럼 장소가 바뀌는 경우)."""
+    if host:
+        return lambda: (host, port)
+
+    def find():
+        found = discover()
+        if not found:
+            raise BridgeError("이 와이파이에서 본체를 찾지 못했습니다")
+        return found[0][1], found[0][2]
+    return find
+
+
 def make_handler(bridge, token):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):  # 요청 내용(주소·토큰)을 로그에 남기지 않는다
@@ -231,6 +248,13 @@ def make_handler(bridge, token):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             try:
+                if u.path == "/health":     # 중계기는 살아 있는지, 지금 이 장소에서 본체에 붙어 있는지
+                    ok, why = True, None
+                    try:
+                        bridge.ensure()
+                    except Exception as e:  # noqa
+                        ok, why = False, str(e)
+                    return self._send(200, {"bridge": "up", "site": bridge.site, "hostConnected": ok, "reason": why})
                 if u.path == "/state":
                     return self._send(200, bridge.get_state() or {})
                 if u.path == "/search":
@@ -280,21 +304,20 @@ def main():
     ap = argparse.ArgumentParser(description="AP-Phone 중계기")
     ap.add_argument("--host")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--site", default="", help="이 중계기가 있는 장소 이름(예: home, office). /health 에 표시된다")
     ap.add_argument("--listen", default="127.0.0.1")
     ap.add_argument("--listen-port", type=int, default=8787)
     a = ap.parse_args()
     pin, token = os.environ.get("APPHONE_PIN"), os.environ.get("APPHONE_BRIDGE_TOKEN")
     if not pin or not token:
         raise SystemExit("환경변수 APPHONE_PIN 과 APPHONE_BRIDGE_TOKEN 을 먼저 지정하세요.")
-    host, port = a.host, a.port
-    if not host:
-        found = discover()
-        if not found:
-            raise SystemExit("본체를 찾지 못했습니다.")
-        _, host, port = found[0]
-    bridge = Bridge(host, port, pin)
-    bridge.connect()
-    print("본체에 연결했습니다. 중계기 시작:", a.listen, a.listen_port)
+    bridge = Bridge(a.host, a.port, pin, locator=make_locator(a.host, a.port), site=a.site)
+    try:
+        bridge.connect()
+        print("본체에 연결했습니다.")
+    except Exception as e:  # noqa
+        print("지금은 본체에 붙지 못했습니다(요청이 오면 다시 시도합니다):", e)
+    print("중계기 시작:", a.listen, a.listen_port)
     ThreadingHTTPServer((a.listen, a.listen_port), make_handler(bridge, token)).serve_forever()
 
 

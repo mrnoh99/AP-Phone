@@ -88,6 +88,21 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(post("/command", {"name": "play"}, tok="bad"), 401)
         self.assertEqual(post("/command", {"name": "deletePlaylist"}), 400)
         self.assertEqual(post("/command", {"name": "next"}), 200)
+        req = urllib.request.Request(base + "/health", headers={"Authorization": "Bearer tok"})
+        info = json.loads(urllib.request.urlopen(req).read())
+        self.assertTrue(info["hostConnected"])
+        h.shutdown()
+
+    def test_health_when_host_absent(self):
+        def nothing():
+            raise ab.BridgeError("이 와이파이에서 본체를 찾지 못했습니다")
+        b = ab.Bridge(None, None, "1234", locator=nothing, site="office")
+        from http.server import ThreadingHTTPServer
+        h = ThreadingHTTPServer(("127.0.0.1", 0), ab.make_handler(b, "tok"))
+        threading.Thread(target=h.serve_forever, daemon=True).start()
+        req = urllib.request.Request("http://127.0.0.1:%d/health" % h.server_port, headers={"Authorization": "Bearer tok"})
+        info = json.loads(urllib.request.urlopen(req).read())
+        self.assertEqual((info["site"], info["hostConnected"]), ("office", False))
         h.shutdown()
 
 

@@ -65,3 +65,14 @@ Muse 쪽 조건(Muse 가 알려 준 것): 보안 저장소의 토큰은 **호스
 - 시험(PowerShell): `Invoke-RestMethod -Headers @{Authorization="Bearer $env:APPHONE_BRIDGE_TOKEN"} http://127.0.0.1:8787/state`
 - Windows 방화벽은 127.0.0.1 만 쓰므로 새 규칙이 필요 없습니다. `tailscale serve` 도 Windows 에서 같은 명령으로 됩니다.
 - PC 는 본체(아이폰)와 **같은 와이파이**여야 합니다(유선 LAN 이어도 같은 공유기·같은 망이면 됩니다).
+
+## 집(Windows PC)과 사무실(Mac)처럼 장소마다 다른 호스트를 쓸 때
+- **장소마다 중계기를 하나씩** 돌립니다. 각각 자기 장소의 와이파이에서 본체를 찾아 붙습니다.
+  - 집(Windows): `service/run-bridge.ps1` 의 실행 줄에서 `--host/--port` 를 빼고 `--site home` 을 붙입니다.
+  - 사무실(Mac): `python3 apphone_bridge.py --site office` (Mac 에서도 `pip3 install zeroconf` 후 Bonjour 검색). 자동 시작은 `service/com.example.apphone-bridge.plist`.
+- `--host/--port` 를 주지 않으면 **연결할 때마다 Bonjour 로 본체를 다시 찾습니다.** 그래서 본체(아이폰)를 들고 장소를 옮겨도 그 장소의 중계기가 알아서 붙습니다.
+- 중계기는 본체를 못 찾아도 꺼지지 않습니다. 요청이 오면 다시 찾아봅니다.
+- 두 중계기는 각자 tailnet 이름(예: `home-pc.<tailnet>.ts.net`, `office-mac.<tailnet>.ts.net`)을 갖습니다. **Muse 는 두 주소를 다 알고, 먼저 `GET /health` 를 불러** `"hostConnected": true` 인 쪽에 명령을 보내면 됩니다.
+  예: `{"bridge":"up","site":"office","hostConnected":true,"reason":null}`
+- 각 중계기의 토큰은 서로 다르게 두는 것을 권합니다. 본체 PIN 은 본체가 같으면 둘 다 같은 값입니다.
+- 집 PC 가 꺼져 있거나 본체가 사무실에 있으면 집 중계기는 `hostConnected:false` 로 답합니다(오류가 아니라 정상 응답).
