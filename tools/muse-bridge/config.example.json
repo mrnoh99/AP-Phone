@@ -1,0 +1,6 @@
+{
+  "hosts": [
+    { "alias": "bedroom", "match": "본체 기기 이름의 일부(침실)", "pin": "그 본체의 PIN" },
+    { "alias": "living",  "match": "본체 기기 이름의 일부(거실)", "pin": "그 본체의 PIN" }
+  ]
+}

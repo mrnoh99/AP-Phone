@@ -108,3 +108,39 @@ class BridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MultiHostTests(unittest.TestCase):
+    def _serve(self, bridges):
+        from http.server import ThreadingHTTPServer
+        h = ThreadingHTTPServer(("127.0.0.1", 0), ab.make_handler(bridges, "tok"))
+        threading.Thread(target=h.serve_forever, daemon=True).start()
+        return h, "http://127.0.0.1:%d" % h.server_port
+
+    def _call(self, base, method, path, body=None):
+        req = urllib.request.Request(base + path, json.dumps(body).encode() if body is not None else None,
+                                     {"Authorization": "Bearer tok", "Content-Type": "application/json"}, method=method)
+        try:
+            r = urllib.request.urlopen(req)
+            return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_routes_to_named_host_and_requires_choice(self):
+        got_a, got_b = [], []
+        a = ab.Bridge("127.0.0.1", fake_host("1", got_a), "1"); a.connect()
+        b = ab.Bridge("127.0.0.1", fake_host("2", got_b), "2"); b.connect()
+        h, base = self._serve({"bedroom": a, "living": b})
+        code, _ = self._call(base, "POST", "/command", {"name": "next"})
+        self.assertEqual(code, 502)                                    # 어느 본체인지 지정해야 한다
+        self.assertEqual(self._call(base, "POST", "/command", {"name": "next", "host": "living"})[0], 200)
+        for _ in range(50):
+            if got_b: break
+            threading.Event().wait(0.05)
+        self.assertEqual(got_b, [{"next": {}}])
+        self.assertEqual(got_a, [])
+        code, info = self._call(base, "GET", "/health")
+        self.assertTrue(info["hostConnected"])
+        self.assertEqual(set(info["hosts"]), {"bedroom", "living"})
+        self.assertEqual(self._call(base, "POST", "/command", {"name": "next", "host": "kitchen"})[0], 502)
+        h.shutdown()

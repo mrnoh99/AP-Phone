@@ -189,7 +189,8 @@ class Bridge:
         return files
 
 
-def discover(timeout=5):
+def discover(match=None, timeout=4):
+    """Bonjour 로 본체를 찾는다. match(대소문자 무시 부분 문자열)가 있으면 이름이 맞는 것만, 찾는 즉시 돌려준다."""
     try:
         from zeroconf import ServiceBrowser, Zeroconf
     except ImportError:
@@ -199,31 +200,61 @@ def discover(timeout=5):
     class L:
         def add_service(self, zc, t, n):
             info = zc.get_service_info(t, n)
-            if info and info.addresses:
-                found.append((n, socket.inet_ntoa(info.addresses[0]), info.port))
+            name = n.split("." + SERVICE.rstrip("."))[0]
+            if info and info.addresses and (not match or match.lower() in name.lower()):
+                found.append((name, socket.inet_ntoa(info.addresses[0]), info.port))
         update_service = remove_service = lambda *a: None
     zc = Zeroconf()
     ServiceBrowser(zc, SERVICE, L())
-    time.sleep(timeout)
+    end = time.time() + timeout
+    while time.time() < end and not found:
+        time.sleep(0.2)
     zc.close()
     return found
 
 
-def make_locator(host, port):
-    """--host/--port 를 줬으면 그 주소를 쓰고, 아니면 Bonjour 로 매번 새로 찾는다(집·사무실처럼 장소가 바뀌는 경우)."""
+def load_config(path=None):
+    """여러 본체를 쓸 때의 설정 파일(PIN 이 들어 있으니 저장소에 올리지 말고 본인만 읽게 한다).
+    {"hosts": [{"alias": "bedroom", "match": "iPhone", "pin": "…"}, {"alias": "living", "match": "iPad", "pin": "…"}]}"""
+    path = path or os.environ.get("APPHONE_BRIDGE_CONFIG") or os.path.join(os.path.expanduser("~"), ".apphone-bridge.json")
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    hosts = cfg.get("hosts") or []
+    for h in hosts:
+        if not (h.get("alias") and h.get("match") and h.get("pin")):
+            raise SystemExit("설정 파일의 각 본체에는 alias, match, pin 이 모두 필요합니다.")
+    return hosts
+
+
+def make_locator(host, port, match=None):
+    """--host/--port 를 줬으면 그 주소를 쓰고, 아니면 Bonjour 로 매번 새로 찾는다(장소가 바뀌거나 본체가 여럿인 경우)."""
     if host:
         return lambda: (host, port)
 
     def find():
-        found = discover()
+        found = discover(match)
         if not found:
-            raise BridgeError("이 와이파이에서 본체를 찾지 못했습니다")
+            raise BridgeError("이 와이파이에서 본체를 찾지 못했습니다" + (" (찾는 이름: %s)" % match if match else ""))
         return found[0][1], found[0][2]
     return find
 
 
-def make_handler(bridge, token):
+def make_handler(bridges, token):
+    if isinstance(bridges, Bridge):
+        bridges = {"default": bridges}
+
     class H(BaseHTTPRequestHandler):
+        def _pick(self, name=None):
+            if name:
+                if name not in bridges:
+                    raise BridgeError("알 수 없는 본체 별칭: %s (가능: %s)" % (name, ", ".join(bridges)))
+                return bridges[name]
+            if len(bridges) == 1:
+                return next(iter(bridges.values()))
+            raise BridgeError("본체가 여럿입니다. host 를 지정하세요 (가능: %s)" % ", ".join(bridges))
+
         def log_message(self, *a):  # 요청 내용(주소·토큰)을 로그에 남기지 않는다
             pass
 
@@ -248,13 +279,19 @@ def make_handler(bridge, token):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             try:
-                if u.path == "/health":     # 중계기는 살아 있는지, 지금 이 장소에서 본체에 붙어 있는지
-                    ok, why = True, None
-                    try:
-                        bridge.ensure()
-                    except Exception as e:  # noqa
-                        ok, why = False, str(e)
-                    return self._send(200, {"bridge": "up", "site": bridge.site, "hostConnected": ok, "reason": why})
+                if u.path == "/health":     # 중계기는 살아 있는지, 지금 이 장소에서 어느 본체에 붙어 있는지
+                    hosts = {}
+                    for alias, br in bridges.items():
+                        try:
+                            br.ensure()
+                            hosts[alias] = {"hostConnected": True, "reason": None}
+                        except Exception as e:  # noqa
+                            hosts[alias] = {"hostConnected": False, "reason": str(e)}
+                    one = next(iter(hosts.values())) if len(hosts) == 1 else None
+                    return self._send(200, {"bridge": "up", "site": next(iter(bridges.values())).site,
+                                            "hostConnected": any(h["hostConnected"] for h in hosts.values()),
+                                            "reason": one["reason"] if one else None, "hosts": hosts})
+                bridge = self._pick(q.get("host", [None])[0])
                 if u.path == "/state":
                     return self._send(200, bridge.get_state() or {})
                 if u.path == "/search":
@@ -270,7 +307,9 @@ def make_handler(bridge, token):
                 return self._send(401, {"error": "인증 필요"})
             try:
                 b = self._body()
-                if self.path == "/command":
+                bridge = self._pick(b.get("host") or parse_qs(urlparse(self.path).query).get("host", [None])[0])
+                path = urlparse(self.path).path
+                if path == "/command":
                     name = b.get("name")
                     if name in SIMPLE:
                         bridge.send(command(name))
@@ -279,10 +318,10 @@ def make_handler(bridge, token):
                     else:
                         return self._send(400, {"error": "허용하지 않는 명령"})
                     return self._send(200, {"ok": True})
-                if self.path == "/playlist":      # 곡을 직접 지정해 만들기
+                if path == "/playlist":      # 곡을 직접 지정해 만들기
                     bridge.create_playlist(b.get("name", ""), b.get("tracks", []))
                     return self._send(200, {"ok": True})
-                if self.path == "/playlist/from-list":   # 텍스트 목록을 NAS 와 맞춰 보고(확인 후) 만들기
+                if path == "/playlist/from-list":   # 텍스트 목록을 NAS 와 맞춰 보고(확인 후) 만들기
                     results = match_list(b.get("list", ""), bridge.all_files())
                     found = [r for r in results if r["status"] == "found"]
                     summary = {"found": len(found), "missing": [r["raw"] for r in results if r["status"] == "missing"],
@@ -308,17 +347,27 @@ def main():
     ap.add_argument("--listen", default="127.0.0.1")
     ap.add_argument("--listen-port", type=int, default=8787)
     a = ap.parse_args()
-    pin, token = os.environ.get("APPHONE_PIN"), os.environ.get("APPHONE_BRIDGE_TOKEN")
-    if not pin or not token:
-        raise SystemExit("환경변수 APPHONE_PIN 과 APPHONE_BRIDGE_TOKEN 을 먼저 지정하세요.")
-    bridge = Bridge(a.host, a.port, pin, locator=make_locator(a.host, a.port), site=a.site)
-    try:
-        bridge.connect()
-        print("본체에 연결했습니다.")
-    except Exception as e:  # noqa
-        print("지금은 본체에 붙지 못했습니다(요청이 오면 다시 시도합니다):", e)
+    token = os.environ.get("APPHONE_BRIDGE_TOKEN")
+    if not token:
+        raise SystemExit("환경변수 APPHONE_BRIDGE_TOKEN 을 먼저 지정하세요.")
+    hosts = None if a.host else load_config()
+    bridges = {}
+    if hosts:      # 본체가 여럿: 설정 파일의 별칭마다 중계 연결을 하나씩
+        for h in hosts:
+            bridges[h["alias"]] = Bridge(None, None, h["pin"], locator=make_locator(None, None, h["match"]), site=a.site)
+    else:
+        pin = os.environ.get("APPHONE_PIN")
+        if not pin:
+            raise SystemExit("환경변수 APPHONE_PIN 을 지정하거나 설정 파일(APPHONE_BRIDGE_CONFIG)을 만드세요.")
+        bridges["default"] = Bridge(a.host, a.port, pin, locator=make_locator(a.host, a.port), site=a.site)
+    for alias, br in bridges.items():
+        try:
+            br.connect()
+            print("본체에 연결했습니다:", alias)
+        except Exception as e:  # noqa
+            print("지금은 붙지 못했습니다(%s, 요청이 오면 다시 시도합니다): %s" % (alias, e))
     print("중계기 시작:", a.listen, a.listen_port)
-    ThreadingHTTPServer((a.listen, a.listen_port), make_handler(bridge, token)).serve_forever()
+    ThreadingHTTPServer((a.listen, a.listen_port), make_handler(bridges, token)).serve_forever()
 
 
 if __name__ == "__main__":

@@ -78,3 +78,15 @@ Muse 쪽 조건(Muse 가 알려 준 것): 보안 저장소의 토큰은 **호스
 - **PIN 은 각 호스트에만** 둡니다(각자의 `.apphone-bridge.env` 등). Muse 에는 주지 않습니다. 본체가 같은 아이폰이면 두 곳의 PIN 은 같은 값입니다.
 - 아이폰이 있는 장소의 중계기만 본체에 붙습니다. 다른 쪽에서 `/state` 나 명령이 실패(502)하는 것은 **정상**입니다. 어느 쪽으로 보낼지는 `/health` 로 정하는 것이 가장 깔끔합니다.
 - 집 PC 가 꺼져 있거나 본체가 사무실에 있으면 집 중계기는 `hostConnected:false` 로 답합니다(오류가 아니라 정상 응답).
+
+## 같은 집에 본체가 둘 이상일 때 (예: 침실 아이폰 + 거실 아이패드)
+같은 와이파이에 본체가 둘이면 Bonjour 검색이 둘을 다 찾습니다. 중계기 하나가 **별칭**으로 둘을 모두 맡습니다.
+1. `config.example.json` 을 복사해 `%USERPROFILE%\\.apphone-bridge.json`(Mac 은 `~/.apphone-bridge.json`)으로 저장하고 채웁니다.
+   - `alias`: Muse 가 부를 짧은 이름(영문 권장: `bedroom`, `living`)
+   - `match`: 본체 기기 이름의 일부(대소문자 무시). AP-Phone 이 알리는 이름은 그 기기의 이름입니다(리모트의 "본체 N대 발견" 목록에 보이는 이름).
+   - `pin`: 그 본체의 PIN. **이 파일은 저장소에 올리지 않고 본인만 읽게 합니다**(`icacls`/`chmod 600`).
+2. 이 설정 파일이 있으면 `APPHONE_PIN` 은 필요 없고, `APPHONE_BRIDGE_TOKEN` 만 지정합니다. `--host` 를 주면 설정 파일은 무시하고 한 대만 씁니다.
+3. 요청에 어느 본체인지 `host` 를 붙입니다: `GET /state?host=living`, `POST /command {"name":"next","host":"bedroom"}`. 본체가 둘 이상인데 `host` 가 없으면 502(어느 본체인지 지정하라는 안내)로 답합니다.
+4. `GET /health` 는 모든 본체의 연결 상태를 `hosts` 에 돌려줍니다: `{"hosts":{"bedroom":{"hostConnected":true},"living":{"hostConnected":false,"reason":"…"}}, "hostConnected": true}`.
+- 두 본체는 각자 대기열·플레이리스트를 갖습니다. 플레이리스트를 만들 때도 `host` 로 어느 쪽에 만들지 정합니다.
+- 본체가 다른 장소(사무실 Mac 쪽 중계기)에 있으면 그쪽은 `hostConnected:false` 가 정상입니다.
