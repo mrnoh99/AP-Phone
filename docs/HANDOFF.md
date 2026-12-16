@@ -130,6 +130,11 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **Muse 중계기(`tools/muse-bridge/`)**: 파이썬(표준 라이브러리) 중계기. 본체에 PIN 으로 붙어 허용한 명령만 HTTP 로 열고(삭제 계열 차단), 곡 목록 텍스트를 NAS 파일과 맞춰 찾은 곡만 플레이리스트로 만든다. 가짜 본체로 단위 테스트만 했고 **실제 본체 미확인**. 앱 코드는 바꾸지 않았다.
 - **Apple Music 곡 정보가 안 바뀌는 증상(아이패드, 재시작하면 정상)**: 원인 미확정. 후보는 ① 시스템 플레이어의 현재 곡 값이 갱신되지 않거나 이전 곡을 돌려줌(`MusicController.bestMessage` 가 시스템 플레이어 값을 1순위로 씀) ② 파일 엔진 `isLoading/isPlaying` 이 걸려 `onNowPlayingChanged` 가 곡 정보를 버림(`AppleMusicHost`). 다음에 재현되면 진단 로그의 "곡 정보 무시"/"곡 정보 소스 불일치" 줄로 가른다.
 
+### 파일 우선 재생 (Apple Music 플레이리스트 ↔ NAS 파일)
+- 플레이리스트/앨범 화면 우상단 `대기열에 넣기` 메뉴 → "파일 우선으로 재생…". 본체에 저장된 폴더 목록(`fw.listings`)의 파일 이름·경로로 곡을 찾는다(`RemoteKit/FileFirstMatcher.swift`, 규칙은 `tools/muse-bridge/matcher.py` 와 같음: 제목 토큰 전부 + 경로에 아티스트, 괄호 무시, 집·학교 거울 서버의 같은 상대 경로는 한 곡, 같은 서버 FLAC/DSD 는 후보 여럿).
+- 결과 시트(`FileFirstView.swift`): 곡마다 파일 사용 스위치, 후보 여럿은 직접 고르기, 없으면 Apple Music. "재생" 은 `chainPlayNow` 로 파일/Apple Music 이 섞인 목록을 보낸다. 엔진이 바뀌는 곳에서는 잠깐 끊긴다(갭리스 아님).
+- 폴더 목록이 저장돼 있지 않으면 찾지 못한다(파일 탭에서 폴더를 한 번 열면 저장됨). 기기 미확인.
+
 ## 7. 검증 상태
 
 **기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.

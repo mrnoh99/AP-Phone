@@ -707,6 +707,7 @@ struct LibraryCollectionView: View {
 
     @State private var searchText = ""
     @State private var showQueue = false
+    @State private var showFileFirst = false
     @State private var editMode: EditMode = .inactive
     /// 이 목록에서 고른 정렬 (nil = 원래 순서). 목록마다 기억한다.
     @State private var sort: LibrarySort?
@@ -824,6 +825,12 @@ struct LibraryCollectionView: View {
                         Button { app.placeEntries(entries, .later, label: ref.title) } label: {
                             Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                         }
+                        if app.fw.isConnected {
+                            Divider()
+                            Button { showFileFirst = true } label: {
+                                Label("파일 우선으로 재생…", systemImage: "externaldrive.badge.checkmark")
+                            }
+                        }
                     } label: { Image(systemName: "text.badge.plus") }
                         .accessibilityLabel("전체를 대기열에 넣기")
                         .disabled(!net.isConnected || loadedEntries() == nil)
@@ -832,6 +839,9 @@ struct LibraryCollectionView: View {
                         .disabled(!net.isConnected || !hasItems)
                 }
             }
+        }
+        .sheet(isPresented: $showFileFirst) {
+            FileFirstSheet(app: app, fw: app.fw, title: ref.title, entries: loadedEntries() ?? [])
         }
         .sheet(isPresented: $showQueue) {
             QueueView(app: app, title: ref.title,
