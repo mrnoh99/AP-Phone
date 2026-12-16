@@ -7,7 +7,7 @@ After=network-online.target tailscaled.service
 
 [Service]
 EnvironmentFile=/etc/apphone-bridge.env
-# --listen 은 이 기기의 tailnet 주소(100.x.x.x) 또는 127.0.0.1 (tailscale serve 사용 시)
+# --listen 은 항상 127.0.0.1 (HTTPS 노출은 tailscale serve 가 맡는다)
 ExecStart=/usr/bin/python3 /opt/apphone-bridge/apphone_bridge.py --host 본체IP --port 본체포트 --listen 127.0.0.1
 Restart=always
 RestartSec=5

@@ -38,10 +38,21 @@ python3 apphone_bridge.py --host <본체 IP> --port <본체 포트>
 - 서버의 폴더 목록이 본체에 저장돼 있지 않으면(폴더를 한 번도 안 열었으면) 그 폴더의 곡은 후보에 없습니다.
 
 ## Tailscale 로 Muse 와 잇기 (권장)
-1. 중계기를 돌리는 Mac/NAS 와 Muse 를 같은 tailnet 에 넣습니다(Muse 쪽 연결은 Muse 설정에서).
-2. 중계기는 인터넷에 포트를 열지 않고, `--listen 127.0.0.1` 로 두고 `tailscale serve` 로 tailnet 안에만 노출하거나, `--listen <이 기기의 tailnet 주소>` 로 듣게 합니다.
-3. 토큰은 Muse 의 보안 저장소에 넣고, 본체 PIN 은 중계기 호스트에만 둡니다(Muse 에는 주지 않습니다).
-4. 계속 쓰려면 `service/` 의 예시로 부팅 때 자동 시작하게 합니다.
+Muse 쪽 조건(Muse 가 알려 준 것): 보안 저장소의 토큰은 **호스트의 MagicDNS 이름(예: `nas.tail1234.ts.net`)으로 공개 인증서 HTTPS 접속을 할 때만** 요청에 붙습니다.
+평문 HTTP 나 tailnet IP 주소로 부르면 토큰이 붙지 않아 401 이 납니다. 그래서 중계기를 `tailscale serve` 로 HTTPS 로 내보내야 합니다.
+
+순서:
+1. **먼저 같은 와이파이에서 시험합니다**(Tailscale 없이). 중계기를 켜고 `curl -H "Authorization: Bearer $APPHONE_BRIDGE_TOKEN" http://127.0.0.1:8787/state` 가 지금 곡을 돌려주는지, `POST /command {"name":"next"}` 로 다음 곡이 넘어가는지 봅니다.
+2. 되면 중계기 호스트(NAS 권장)에 Tailscale 을 설치하고, tailnet 관리 화면에서 **MagicDNS 와 HTTPS 인증서**를 켭니다.
+3. 중계기는 **`--listen 127.0.0.1` 그대로** 두고, 호스트에서 `tailscale serve` 로 HTTPS 로 노출합니다. 예: `tailscale serve --bg 8787`
+   (Tailscale 버전에 따라 문법이 다릅니다. `tailscale serve --help` 로 확인하세요.) 그러면 `https://<호스트>.<tailnet>.ts.net/` 이 중계기(127.0.0.1:8787)로 이어집니다. 인터넷(funnel)은 켜지 않습니다.
+4. Muse 를 tailnet 에 조인합니다(Muse 가 주는 승인 링크를 사용자가 승인).
+5. Muse 의 보안 저장소에 토큰을 등록하고, **MagicDNS 이름의 https 주소**로만 호출하게 합니다. IP·http 는 쓰지 않습니다.
+6. 계속 쓰려면 `service/` 의 예시로 부팅 때 자동 시작하게 합니다(`tailscale serve --bg` 설정은 유지됩니다).
+
+보안:
+- 토큰은 Muse 의 보안 저장소에, 본체 PIN 은 중계기 호스트에만 둡니다(Muse 에는 주지 않습니다).
+- `--listen` 을 tailnet 주소나 `0.0.0.0` 으로 바꾸지 마세요. 평문 HTTP 가 열립니다. 중계기는 항상 127.0.0.1 에서만 듣고 HTTPS 는 `tailscale serve` 가 맡습니다.
 
 필요한 조건: ① 중계기 호스트가 항상 켜져 있을 것(NAS 권장) ② 본체(아이폰)가 깨어 있고 같은 집 와이파이에 있을 것.
 중계기 호스트와 본체는 같은 와이파이여야 합니다(Bonjour 검색·직접 연결). Tailscale 은 Muse ↔ 중계기 구간만 잇습니다.
