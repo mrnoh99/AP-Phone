@@ -371,7 +371,16 @@ final class AppModel: ObservableObject {
                 var artPending = false
                 if np.artworkJPEG == nil, let id = np.artworkID {
                     if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
-                    else { artPending = true; self.requestArtwork(id) }
+                    else {
+                        artPending = true; self.requestArtwork(id)
+                        // 2.5초가 지나도 아트가 안 오면(요청·응답 유실) 한 번 더 요청한다
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                            guard let self, let cur = self.nowPlaying, cur.artworkID == id, cur.artworkJPEG == nil else { return }
+                            if let d = self.remoteArtwork.value(for: id) {
+                                var np = cur; np.artworkJPEG = d; self.nowPlaying = np; self.updateAccent(from: d)
+                            } else { self.pendingArtwork.remove(id); self.requestArtwork(id) }
+                        }
+                    }
                 } else if let d = np.artworkJPEG, let id = np.artworkID {
                     self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
                 }
@@ -499,6 +508,22 @@ final class AppModel: ObservableObject {
         }
         multipeer.send(Packet(command: CommandMessage(command: c, volume: nil),
                               nowPlaying: nil))
+        if c == .next || c == .prev { verifyTrackChangeArrives() }
+    }
+
+    private var skipVerifyToken = UUID()
+    /// 곡 넘기기 뒤 1.5초 안에 새 곡 정보가 하나도 안 왔으면(빠르게 넘길 때 중간 갱신을 놓친 경우) 본체에 곡 정보를 다시 요청한다.
+    private func verifyTrackChangeArrives() {
+        let skipAt = Date()
+        let token = UUID()
+        skipVerifyToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.skipVerifyToken == token, self.activeEngine == .appleMusic else { return }
+            if self.lastNowPlayingAt < skipAt {
+                AppLog.shared.add("곡 정보", "곡을 넘겼는데 1.5초 동안 새 곡 정보가 없어 본체에 다시 요청")
+                self.multipeer.send(Packet(command: CommandMessage(command: .syncNowPlaying, volume: nil), nowPlaying: nil))
+            }
+        }
     }
 
     /// final == false: 드래그 중간값(unreliable, 에코 없음). true: 손을 뗀 최종값(reliable, 정확한 상태 에코).

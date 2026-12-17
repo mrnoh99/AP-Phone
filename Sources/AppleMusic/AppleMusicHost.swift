@@ -920,9 +920,18 @@ final class AppleMusicHost: ObservableObject {
             wireArtwork.set(art, for: id)
             wire.artworkID = id
             wire.artworkJPEG = nil
+            multipeer.send(Packet(nowPlaying: wire))
+            // 새 아트는 리모컨이 요청하기를 기다리지 않고 곡 정보 바로 뒤에 먼저 보낸다(왕복 한 번이 줄어 아트가 빨리 뜬다).
+            // 리모컨 캐시에 없으면 그쪽이 기존처럼 요청하므로 놓쳐도 복구된다.
+            if id != lastPushedArtworkID {
+                lastPushedArtworkID = id
+                multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: art)))
+            }
+            return
         }
         multipeer.send(Packet(nowPlaying: wire))
     }
+    private var lastPushedArtworkID: String?
 
     private static func artworkHash(_ data: Data) -> String {
         SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
