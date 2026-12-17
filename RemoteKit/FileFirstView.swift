@@ -135,7 +135,7 @@ struct FileFirstSheet: View {
             if row.result.status == "ambiguous" {
                 Menu {
                     Button("Apple Music 으로") { chosen[row.id] = nil }
-                    ForEach(row.result.candidates) { c in
+                    ForEach(row.result.candidates, id: \.path) { c in
                         Button(c.path) { chosen[row.id] = c }
                     }
                 } label: {
