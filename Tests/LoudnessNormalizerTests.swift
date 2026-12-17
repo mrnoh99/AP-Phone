@@ -33,11 +33,11 @@ final class LoudnessMeterTests: XCTestCase {
         (0..<Int(fs * seconds)).map { amp * Float(sin(2 * Double.pi * 997 * Double($0) / fs)) }
     }
 
-    func testFullScaleMonoSineIsAboutMinus3_7LUFS() throws {
+    func testFullScaleMonoSineIsAboutMinus3_0LUFS() throws {
         let m = LoudnessMeter(sampleRate: 48000, channels: 1)
         m.process([sine(1, seconds: 5)])
         let l = try XCTUnwrap(m.integratedLoudness())
-        XCTAssertEqual(l, -3.7, accuracy: 0.3)
+        XCTAssertEqual(l, -3.01, accuracy: 0.1)   // 10·log10(0.5): K 가중치의 1 kHz 이득과 -0.691 이 서로 상쇄
     }
 
     func testHalfAmplitudeIsSixDbQuieter() throws {
