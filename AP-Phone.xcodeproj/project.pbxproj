@@ -146,13 +146,13 @@
 		B33041D79F2E24F47D85E301 /* AppModel+Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8249726B18C57C7817D0348 /* AppModel+Remote.swift */; };
 		B3DC824F52587A04C4ADC374 /* SACD30nKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8CC1E72DCBA1C4531904007E /* SACD30nKit */; };
 		B4C7E3DB1BA59B957A737287 /* HostDeviceName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */; };
+		B5437D2D72FD944632441FBA /* FileFirstMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2032BF675CE0C586BAEE8128 /* FileFirstMatcher.swift */; };
 		B712CE986F67E4B08430514D /* SystemMediaRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F54C3E411A06736AEA575F /* SystemMediaRemote.swift */; };
 		B8A37C2A47356AAF3E0FC296 /* DirectBrowsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ED557BB4FD943AE3F722B9E /* DirectBrowsing.swift */; };
 		B9A938934D7FBFD8097C8DBD /* dst_fram.c in Sources */ = {isa = PBXBuildFile; fileRef = 9B3FF8E26102FFEADABBA55B /* dst_fram.c */; };
 		B9D8ABF72563E4920C067307 /* RemoteProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B66AB574F91B994238E979 /* RemoteProtocol.swift */; };
 		BA142D5B2BBF7F0F4DAB63F5 /* QueueLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 807A93337AB61FF20E2A18D0 /* QueueLogic.swift */; };
 		BA36C6507CE427D77EC9E517 /* Haptics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B64FEBBB4C2AD3C3561FA8B /* Haptics.swift */; };
-		BA6AB2456F61A7D0BFFA3000 /* FileFirstMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC1F7EAC49C67936746CA9B1 /* FileFirstMatcher.swift */; };
 		BB8B4130D5F8DB9755402148 /* BoundedCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83D108F97B148CB0308083A4 /* BoundedCache.swift */; };
 		BBDA8E8D620A2A719EFC5E69 /* AudioPlayer+Metadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86AD885EE3008D36DD7D5B53 /* AudioPlayer+Metadata.swift */; };
 		BC8885DE6C23749779388012 /* TrackCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F06D404D5BEB581F8524D56 /* TrackCache.swift */; };
@@ -249,6 +249,7 @@
 		1B64FEBBB4C2AD3C3561FA8B /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		1D0492F1D1628D0C20B5D692 /* FWProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWProtocol.swift; sourceTree = "<group>"; };
 		1F06D404D5BEB581F8524D56 /* TrackCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackCache.swift; sourceTree = "<group>"; };
+		2032BF675CE0C586BAEE8128 /* FileFirstMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileFirstMatcher.swift; sourceTree = "<group>"; };
 		2061C608D16943A24D35CA31 /* fwdst.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = fwdst.h; sourceTree = "<group>"; };
 		2116081F2B3A067641D05C1A /* DeviceName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceName.swift; sourceTree = "<group>"; };
 		21459AE8DD44E7CBF1954086 /* FileFirstMatcherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileFirstMatcherTests.swift; sourceTree = "<group>"; };
@@ -375,7 +376,6 @@
 		B4CA36A0674C2EE388CB7D5D /* AudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayer.swift; sourceTree = "<group>"; };
 		B9FCEDFBCDF58064BA770BEA /* ArtworkStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkStore.swift; sourceTree = "<group>"; };
 		BACC3B4A9E7EC6E280CEF16D /* LocalFileSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalFileSource.swift; sourceTree = "<group>"; };
-		BC1F7EAC49C67936746CA9B1 /* FileFirstMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileFirstMatcher.swift; sourceTree = "<group>"; };
 		BC55D6DF6D8CFB6F81618131 /* AppleMusicLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleMusicLibraryView.swift; sourceTree = "<group>"; };
 		BC9F2D344AB04D3397A871C7 /* AppModel+Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Files.swift"; sourceTree = "<group>"; };
 		BE9E3B60B525B0A2E312948A /* QueueSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueSelection.swift; sourceTree = "<group>"; };
@@ -603,6 +603,7 @@
 			isa = PBXGroup;
 			children = (
 				C0D52F50BB1D90071821BCAF /* CoverScanner.swift */,
+				2032BF675CE0C586BAEE8128 /* FileFirstMatcher.swift */,
 				8604C1F49C20ECE8C6C5981B /* HostDeviceName.swift */,
 				217BAAC03ECF1ADD8373D0C8 /* LoopbackGuard.swift */,
 				EC72BEE86025FF7BC309B6D9 /* NetworkQuality.swift */,
@@ -737,7 +738,6 @@
 				6F11233B54030BA5EB01FE82 /* DiagnosticsView.swift */,
 				0ED557BB4FD943AE3F722B9E /* DirectBrowsing.swift */,
 				18737C01A40CA4179DE77DCF /* FavoriteLogic.swift */,
-				BC1F7EAC49C67936746CA9B1 /* FileFirstMatcher.swift */,
 				2C392350CF8E26DEC5748C0B /* FileFirstView.swift */,
 				05C3D7798E4094D768060839 /* FileLocationLogic.swift */,
 				673A9BE52A9740840ED825F9 /* FilesViews.swift */,
@@ -1017,6 +1017,7 @@
 				2FF38A01A9AA31B2B93265FE /* FLACDecoder.swift in Sources */,
 				F0ACC8D0DFC42360A4628DD6 /* FavoriteLogic.swift in Sources */,
 				720120B46B5A42F0939C339E /* FavoriteService.swift in Sources */,
+				B5437D2D72FD944632441FBA /* FileFirstMatcher.swift in Sources */,
 				656C1C716DB891DD43FAA494 /* FileItem.swift in Sources */,
 				FD61F02B48EC148E1E51CAFF /* FileSource.swift in Sources */,
 				37F2A468A2A5612C6A8E3AF4 /* FolderBrowserView.swift in Sources */,
@@ -1127,7 +1128,6 @@
 				9FF73C3B86EFC3CD6AAD723D /* FWPlayerClient.swift in Sources */,
 				87342791D976810089A20D88 /* FWProtocol.swift in Sources */,
 				322A7335657FA7A5A287952D /* FavoriteLogic.swift in Sources */,
-				BA6AB2456F61A7D0BFFA3000 /* FileFirstMatcher.swift in Sources */,
 				C006643B28ADCC1AA9CF7631 /* FileFirstView.swift in Sources */,
 				1C5F479D8E536B59194C5F4C /* FileLocationLogic.swift in Sources */,
 				3C1412FBCDEABDAC1587CF70 /* FilesViews.swift in Sources */,
