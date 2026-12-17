@@ -73,7 +73,7 @@ struct SettingsView: View {
                 }
                 Section("앱 정보") {
                     HStack {
-                        Text("AP-Phone")
+                        Text("AllPlayer")
                         Spacer()
                         Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                             .foregroundStyle(.secondary)

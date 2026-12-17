@@ -17,7 +17,7 @@ packages:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "191"
+    CURRENT_PROJECT_VERSION: "192"
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 9AWEB9NYHH     # Jaisung Noh 개인 팀 (자동 서명)
@@ -60,7 +60,8 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: AP-Phone
+        CFBundleDisplayName: AllPlayer
+        CFBundleName: AllPlayer
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         LSApplicationCategoryType: public.app-category.music
@@ -70,10 +71,10 @@ targets:
           - audio
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSLocalNetworkUsageDescription: "AP-Phone connects to SMB shares and Jellyfin/DLNA music servers, and uses the local network to link its player and remote screens."
+        NSLocalNetworkUsageDescription: "AllPlayer connects to SMB shares and Jellyfin/DLNA music servers, and uses the local network to link its player and remote screens."
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSAppleMusicUsageDescription: "AP-Phone plays and controls your Apple Music library and looks up album artwork, release year, and genre in the Apple Music catalog."
+        NSAppleMusicUsageDescription: "AllPlayer plays and controls your Apple Music library and looks up album artwork, release year, and genre in the Apple Music catalog."
         NSBonjourServices:
           - _allplayer._tcp
           - _phonetopad._tcp
@@ -89,7 +90,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.mrnoh99.apphone.track
-            UTTypeDescription: AP-Phone Track
+            UTTypeDescription: AllPlayer Track
             UTTypeConformsTo:
               - public.data
             UTTypeTagSpecification: {}

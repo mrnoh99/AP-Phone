@@ -49,7 +49,7 @@ struct RolePickerView: View {
                 }
                 .padding(20)
             }
-            .navigationTitle("AP-Phone")
+            .navigationTitle("AllPlayer")
             .navigationBarTitleDisplayMode(.inline)
         }
         .preferredColorScheme(.dark)
