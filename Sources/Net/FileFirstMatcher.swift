@@ -24,7 +24,8 @@ enum FileFirstMatcher {
         var candidates: [Candidate]
     }
 
-    private static let audioExt: Set<String> = ["flac", "wav", "aif", "aiff", "alac", "m4a", "mp3", "aac", "ogg", "opus", "wv", "ape", "dsf", "dff"]
+    /// MP3 는 음질 우선의 대상이 아니라서 뺐다
+    private static let audioExt: Set<String> = ["flac", "wav", "aif", "aiff", "alac", "m4a", "aac", "ogg", "opus", "wv", "ape", "dsf", "dff"]
     private static let brackets = try! NSRegularExpression(pattern: "[\\[\\(].*?[\\]\\)]")
     private static let junk = try! NSRegularExpression(pattern: "[^0-9a-z가-힣ぁ-ヿ一-鿿 ]+")
     private static let trackNo = try! NSRegularExpression(pattern: "^\\s*\\d{1,3}\\s*[.\\-_)]*\\s*")

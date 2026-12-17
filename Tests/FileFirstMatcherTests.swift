@@ -34,4 +34,10 @@ final class FileFirstMatcherTests: XCTestCase {
         let r = FileFirstMatcher.match(title: "Hello", artist: "Adele", in: idx) { _ in false }
         XCTAssertEqual(r.status, .missing)
     }
+
+    func testMp3IsNotIndexed() {
+        let idx = index("A", ["home/Adele/21/03 Hello.mp3"])
+        XCTAssertTrue(idx.isEmpty)
+        XCTAssertEqual(FileFirstMatcher.match(title: "Hello", artist: "Adele", in: idx).status, .missing)
+    }
 }
