@@ -1056,7 +1056,8 @@ final class RemoteControlServer: ObservableObject {
     private func fileMatchIndex() async -> ([FileFirstMatcher.File], Int) {
         let smb = registry.sources.compactMap { $0 as? SMBFileSource }
         var key = ""
-        for s in smb { key += "\(s.id):\(await s.cachedFolderCount());" }
+        // 폴더 수가 같아도 새 곡이 늘 수 있으니 마지막 갱신 시각도 열쇠에 넣는다
+        for s in smb { key += "\(s.id):\(await s.cachedFolderCount()):\(registry.lastScanDate(s.id)?.timeIntervalSince1970 ?? 0);" }
         if key == matchIndexKey { return (matchIndex, matchIndexFolders) }
         var all: [(String, [String: [FileItem]])] = []
         var folders = 0

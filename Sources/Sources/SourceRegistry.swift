@@ -304,6 +304,7 @@ final class SourceRegistry: ObservableObject {
 
     static let autoScanKey = "apphone.autoScan"
     static let autoScanInterval: TimeInterval = 24 * 3600
+    private var lastAutoScanAttempt: [String: Date] = [:]
     private static func scanDateKey(_ id: String) -> String { "apphone.scanDate." + id }
 
     func lastScanDate(_ id: String) -> Date? {
@@ -328,6 +329,9 @@ final class SourceRegistry: ObservableObject {
         for s in sources.compactMap({ $0 as? SMBFileSource }) {
             guard !unreachableSMB.contains(s.id), libraryScans[s.id]?.isScanning != true else { continue }
             let id = s.id
+            // 실패해도 서버를 계속 두드리지 않도록 같은 서버는 10분에 한 번만 시도한다
+            if let t = lastAutoScanAttempt[id], Date().timeIntervalSince(t) < 600 { continue }
+            lastAutoScanAttempt[id] = Date()
             Task { [weak self] in
                 guard let self else { return }
                 let has = await s.hasCachedListings()

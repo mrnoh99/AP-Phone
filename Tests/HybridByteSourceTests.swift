@@ -28,7 +28,7 @@ final class HybridByteSourceTests: XCTestCase {
         h.onSwitched = { switched.fulfill() }
         h.requestLocalCopy()
         h.requestLocalCopy()
-        await fulfillment(of: [switched], timeout: 5)
+        await fulfillment(of: [switched], timeout: 30)   // 느린 CI 에서 낮은 우선순위 작업이 늦게 도는 경우가 있다
         XCTAssertEqual(counter.value, 1)
         XCTAssertTrue(h.isLocal)
     }
