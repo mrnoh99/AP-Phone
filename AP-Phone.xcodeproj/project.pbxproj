@@ -50,6 +50,7 @@
 		2FF38A01A9AA31B2B93265FE /* FLACDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AD478034CE1589A49CDEAA6 /* FLACDecoder.swift */; };
 		31055C94E71142B4190D6066 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6D274576DBB715B46D698BD /* ContentView.swift */; };
 		322A7335657FA7A5A287952D /* FavoriteLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18737C01A40CA4179DE77DCF /* FavoriteLogic.swift */; };
+		32EAB943F80790064CC7938B /* LoudnessAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF05F443772F35051C6206C1 /* LoudnessAnalyzer.swift */; };
 		37F2A468A2A5612C6A8E3AF4 /* FolderBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 770EFF6D0323267A01C09678 /* FolderBrowserView.swift */; };
 		38583359DE0E2C6C10C6A692 /* AppModel+Placement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F85DC8D0DCB73EC08AD18FC /* AppModel+Placement.swift */; };
 		38DD26640696402E870C3324 /* RemotePairingBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C020F4FEB31DDCC62E0F7998 /* RemotePairingBanner.swift */; };
@@ -437,6 +438,7 @@
 		F27EF35A6DA297E2E61F953B /* conststr.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = conststr.h; sourceTree = "<group>"; };
 		FCC2EFE4D9B79F882717549E /* EmbeddedLyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedLyrics.swift; sourceTree = "<group>"; };
 		FCF60476F6FFCF137F563F0E /* RemoteLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteLink.swift; sourceTree = "<group>"; };
+		FF05F443772F35051C6206C1 /* LoudnessAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoudnessAnalyzer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -804,6 +806,7 @@
 				9EA3420F626AEF79435E6AAC /* HybridByteSource.swift */,
 				67AB879BB5B570E0BE94FB98 /* ITunesSearch.swift */,
 				3024397495C5740BD0B23550 /* LibrarySearch.swift */,
+				FF05F443772F35051C6206C1 /* LoudnessAnalyzer.swift */,
 				996C07CAB41B390E9554EAE9 /* LoudnessNormalizer.swift */,
 				AF4381982AA300645CDC9D79 /* LRUCache.swift */,
 				17F97CF5AB526416E46F721A /* LyricsLookup.swift */,
@@ -1054,6 +1057,7 @@
 				71EF78E854E0F1E49193980F /* ListFocusBehavior.swift in Sources */,
 				8A9F335A1B4CC8E5A51C256C /* LocalFileSource.swift in Sources */,
 				95027A1EE1B9CB51CDFFDB3F /* LoopbackGuard.swift in Sources */,
+				32EAB943F80790064CC7938B /* LoudnessAnalyzer.swift in Sources */,
 				A8DCAFC972B75D77F852FEED /* LoudnessNormalizer.swift in Sources */,
 				1FCFB3E1AA35AED4FD02B155 /* LyricsLookup.swift in Sources */,
 				13C62F2B9592EB416195450A /* MacNowPlayingFetcher.swift in Sources */,
