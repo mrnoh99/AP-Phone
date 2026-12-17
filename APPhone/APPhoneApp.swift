@@ -104,6 +104,9 @@ struct APPhoneApp: App {
                     appleMusic.healExtra = { [weak remoteServer] in remoteServer?.refreshListenerAfterBackground(force: false) }
                     appleMusic.start()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .apphoneRestartLocalListener)) { _ in
+                    remoteServer.refreshListenerAfterBackground(force: true)
+                }
                 .onReceive(player.$isPlaying.removeDuplicates()) { playing in
                     if playing { appleMusic.fileEngineDidStart() }
                 }

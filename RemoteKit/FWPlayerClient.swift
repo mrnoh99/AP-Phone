@@ -239,6 +239,7 @@ final class FWPlayerClient: ObservableObject {
         guard started else { start(); return }
         if LocalLoopback.isOn {
             AppLog.shared.add("AllPlayer", "이 기기의 엔진에 다시 연결")
+            NotificationCenter.default.post(name: .apphoneRestartLocalListener, object: nil)
             reconnectTask?.cancel(); reconnectTask = nil
             endpoint = nil
             teardown(); resetCachedData()
@@ -502,6 +503,11 @@ final class FWPlayerClient: ObservableObject {
     /// 포그라운드로 돌아와야 붙던 문제를 줄이기 위한 것이다. 연결 중·PIN 입력 중에는 건드리지 않는다.
     func healIfDisconnected() {
         guard started, !isBackgrounded else { return }
+        // AP-Phone: 20초 넘게 이 기기의 엔진에 못 붙고 있으면 엔진의 접속 창구가 죽은 것일 수 있어 새로 올리게 한다
+        if LocalLoopback.isOn, status != .connected, status != .awaitingPIN {
+            AppLog.shared.add("AllPlayer", "이 기기의 엔진에 못 붙어 접속 창구를 다시 올림")
+            NotificationCenter.default.post(name: .apphoneRestartLocalListener, object: nil)
+        }
         switch status {
         case .searching, .failed:
             AppLog.shared.add("AllPlayer", "연결이 안 되어 있어 다시 시도")
