@@ -46,6 +46,20 @@ struct SettingsView: View {
             List {
                 RoleSettingsSection(server: server, peers: peers, onPINChanged: onPINChanged, onLiveSwitch: onLiveSwitch)
                 Section {
+                    NavigationLink { settingsPage("재생·음질") { outputSections } } label: {
+                        SettingsRow(icon: "waveform", tint: .blue, title: "재생·음질", subtitle: outputSummary)
+                    }
+                    NavigationLink { settingsPage("음악 소스") { sourceSections } } label: {
+                        SettingsRow(icon: "server.rack", tint: .green, title: "음악 소스", subtitle: sourceSummary)
+                    }
+                    NavigationLink { settingsPage("받아 두기·느린 와이파이") { cacheSections } } label: {
+                        SettingsRow(icon: "arrow.down.circle.fill", tint: .orange, title: "받아 두기·느린 와이파이", subtitle: cacheSummary)
+                    }
+                    NavigationLink { settingsPage("iCloud") { cloudSections } } label: {
+                        SettingsRow(icon: "icloud.fill", tint: .cyan, title: "iCloud 동기화", subtitle: cloud.isAvailable ? "켜짐" : "꺼짐")
+                    }
+                }
+                Section {
                     Button { confirmHandout = true } label: {
                         Label("다른 본체로 재생 넘기기", systemImage: "arrow.up.forward.app")
                     }
@@ -57,12 +71,88 @@ struct SettingsView: View {
                     Button("넘기기", role: .destructive) { handOut() }
                     Button("취소", role: .cancel) {}
                 }
-                Section("출력") {
+                Section("앱 정보") {
+                    HStack {
+                        Text("AP-Phone")
+                        Spacer()
+                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(RemoteKit.AppInfo.credit).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("설정")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
+        }
+        .alert("이름 바꾸기", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("예: 사무실 드라이브", text: $renameText)
+            Button("취소", role: .cancel) { renaming = nil }
+            Button("저장") {
+                if let r = renaming { registry.renameLocalFolder(id: r.id, to: renameText) }
+                renaming = nil
+            }
+        } message: { Text("사무실/집 드라이브처럼 알아보기 쉬운 이름을 붙이세요.") }
+        .confirmationDialog(deleting.map { "'\($0.name)' 등록을 지울까요?" } ?? "",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("삭제", role: .destructive) {
+                if let d = deleting {
+                    if d.missing { registry.forgetMissingFolder(id: d.id) }
+                    else if let s = registry.sources.first(where: { $0.id == d.id }) { registry.remove(s) }
+                }
+                deleting = nil
+            }
+            Button("취소", role: .cancel) { deleting = nil }
+        } message: { Text("드라이브의 파일은 지워지지 않고, 이 앱의 등록만 해제됩니다.") }
+        .sheet(isPresented: $showingFolderPicker) {
+            FolderPicker { url in
+                do { try registry.addLocalFolder(url: url); errorText = nil }
+                catch { errorText = "폴더를 추가하지 못했습니다: \(error.localizedDescription)" }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingAddSMB) {
+            AddSMBServerView().environmentObject(registry)
+        }
+        .sheet(isPresented: $showingAddMedia) {
+            AddMediaServerView().environmentObject(registry)
+        }
+        .sheet(item: $editingSMB) { config in
+            AddSMBServerView(editing: config).environmentObject(registry)
+        }
+        .sheet(item: $editingMedia) { config in
+            AddMediaServerView(editing: config).environmentObject(registry)
+        }
+    }
+
+    private func settingsPage<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        List { content() }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var outputSummary: String {
+        var parts: [String] = []
+        if qualityFirst { parts.append("음질 우선") }
+        if normMode != "off" { parts.append(normMode == "album" ? "음량 앨범 기준" : "음량 곡 기준") }
+        if player.bitPerfectMode { parts.append("비트퍼펙트") }
+        return parts.isEmpty ? "기본" : parts.joined(separator: " · ")
+    }
+    private var sourceSummary: String {
+        registry.sources.isEmpty ? "서버·폴더를 추가하세요" : "\(registry.sources.count)개 연결"
+    }
+    private var cacheSummary: String {
+        cacheLimitMB == 0 ? "보관 끔" : "보관 \(cacheLimitMB / 1024)GB" + (predownloadChargingOnly ? " · 충전 중만" : "")
+    }
+
+    @ViewBuilder private var outputSections: some View {
+        Section("출력") {
                     Toggle(isOn: $qualityFirst) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("음질 우선 (파일 있으면 파일로)")
-                            Text("Apple Music 플레이리스트·앨범을 재생할 때 같은 곡이 NAS 파일로 있으면 파일로 재생합니다. 서버에 닿지 않거나 파일이 없으면 Apple Music 으로 재생합니다. 본체와 연결돼 있고, 본체에서 폴더 읽기(다시 스캔)를 해 둔 경우에 동작합니다.")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text("음질 우선")
+                            HelpText(short: "같은 곡이 NAS 파일로 있으면 파일로 재생",
+                                     long: "Apple Music 플레이리스트·앨범을 재생할 때 같은 곡이 NAS 파일로 있으면 파일로 재생합니다. 서버에 닿지 않거나 파일이 없으면 Apple Music 으로 재생합니다. 본체와 연결돼 있고, 본체에서 폴더 읽기(다시 스캔)를 해 둔 경우에 동작합니다.")
                         }
                     }
                     if qualityFirst {
@@ -90,20 +180,21 @@ struct SettingsView: View {
                             Text("12 dB").tag(12.0)
                         }
                         Toggle("태그가 없으면 직접 재기", isOn: $normMeasure)
-                        Text("파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일은 받아 둔(또는 이 기기에 있는) 곡만 재생 중에 직접 재서 저장해 두고, 곧바로 적용하며 다음부터는 처음부터 적용됩니다. 직접 잰 값은 곡 기준입니다. DSD 는 그대로입니다.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        HelpText(short: "곡·앨범마다 다른 음량을 맞춥니다", long: "파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일은 받아 둔(또는 이 기기에 있는) 곡만 재생 중에 직접 재서 저장해 두고, 곧바로 적용하며 다음부터는 처음부터 적용됩니다. 직접 잰 값은 곡 기준입니다. DSD 는 그대로입니다.")
                     }
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
                     }
-                    Text("볼륨을 100%로 고정해 DAC 로 신호를 그대로 보냅니다. 리모컨 볼륨 변경은 무시되므로 듣는 크기는 DAC·앰프에서 맞추고, 아이폰 볼륨은 최대로 두세요.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    HelpText(short: "DAC 로 신호를 그대로 보냄(앱 볼륨 무시)", long: "볼륨을 100%로 고정해 DAC 로 신호를 그대로 보냅니다. 리모컨 볼륨 변경은 무시되므로 듣는 크기는 DAC·앰프에서 맞추고, 아이폰 볼륨은 최대로 두세요.")
                     Toggle(isOn: $player.liveDSD) {
                         Label("DSD 바로 재생", systemImage: "bolt.fill")
                     }
-                    Text("DSD 를 전부 변환할 때까지 기다리지 않고 변환하면서 바로 재생합니다. 시작하지 못하면 예전 방식으로 재생합니다.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    HelpText(short: "변환하면서 바로 재생", long: "DSD 를 전부 변환할 때까지 기다리지 않고 변환하면서 바로 재생합니다. 시작하지 못하면 예전 방식으로 재생합니다.")
                 }
+
+    }
+
+    @ViewBuilder private var sourceSections: some View {
                 Section {
                     Button { showingFolderPicker = true } label: {
                         Label("폴더 추가 (외장하드·파일 앱)", systemImage: "externaldrive.badge.plus")
@@ -180,18 +271,34 @@ struct SettingsView: View {
                         for i in offsets { registry.remove(list[i]) }
                     }
                 }
-                Section {
-                    HStack {
-                        Label("iCloud 동기화", systemImage: "icloud")
-                        Spacer()
-                        Text(cloud.isAvailable ? "켜짐" : "꺼짐").foregroundStyle(.secondary)
+                if !registry.missingFolders.isEmpty {
+                    Section {
+                        ForEach(registry.missingFolders, id: \.id) { m in
+                            HStack {
+                                Label(m.name, systemImage: "externaldrive.badge.xmark").foregroundStyle(.secondary)
+                                Spacer()
+                                Button { renaming = (m.id, m.name); renameText = m.name } label: {
+                                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                Button { deleting = (m.id, m.name, true) } label: {
+                                    Image(systemName: "trash").foregroundStyle(.red)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        .onDelete { offsets in
+                            let list = registry.missingFolders
+                            for i in offsets { registry.forgetMissingFolder(id: list[i].id) }
+                        }
+                    } header: { Text("연결 안 된 드라이브") } footer: {
+                        Text("드라이브를 다시 연결하면 자동으로 돌아옵니다. 밀어서 지우면 등록이 해제됩니다.")
                     }
-                    Text(cloud.lastMessage + (cloud.lastSync.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("지금 동기화") { cloud.sync(reason: "수동") }.disabled(!cloud.isAvailable)
-                } header: { Text("iCloud") } footer: {
-                    Text("같은 Apple 계정의 다른 기기와 SMB 서버 정보·파일 플레이리스트를 맞춥니다. SMB 비밀번호는 iCloud 키체인으로 옮겨지므로 설정 ▸ Apple 계정 ▸ iCloud ▸ 암호 및 키체인이 켜져 있어야 합니다. 외장하드 폴더는 기기마다 따로입니다.")
                 }
+
+    }
+
+    @ViewBuilder private var cacheSections: some View {
                 Section {
                     HStack {
                         Text("받아 둔 곡 보관 용량")
@@ -235,86 +342,25 @@ struct SettingsView: View {
                             Button("취소", role: .cancel) {}
                         } message: { Text("서버가 끊기면 들을 수 없게 되는 곡도 함께 지워집니다. 되돌릴 수 없습니다.") }
                 } header: { Text("느린 와이파이 대비") } footer: {
-                    Text("보관 용량은 원하는 크기를 직접 적을 수 있고, 남은 저장 공간보다 크면 남은 공간의 80%까지만 씁니다. 미리 받아 둔 곡은 이 한도와 별개이며, 남은 공간이 1GB 아래면 미리 받기를 멈춥니다. 한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
+                    HelpText(short: "보관 용량과 미리 받기 조건을 정합니다.", long: "보관 용량은 원하는 크기를 직접 적을 수 있고, 남은 저장 공간보다 크면 남은 공간의 80%까지만 씁니다. 미리 받아 둔 곡은 이 한도와 별개이며, 남은 공간이 1GB 아래면 미리 받기를 멈춥니다. 한 번 받은 곡은 보관했다가 다시 들을 때 바로 재생합니다(오래 안 들은 곡부터 지움). 폴더 메뉴의 '미리 받아 두기'로 받은 곡은 용량과 상관없이 남습니다. 서버에서 파일을 바꿔도 보관한 곡이 먼저 쓰이므로, 바꾼 곡이 안 바뀌면 비워 주세요.")
                 }
                 .task { refreshCacheInfo() }
-                Section("앱 정보") {
+
+    }
+
+    @ViewBuilder private var cloudSections: some View {
+                Section {
                     HStack {
-                        Text("AP-Phone")
+                        Label("iCloud 동기화", systemImage: "icloud")
                         Spacer()
-                        Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
-                            .foregroundStyle(.secondary)
+                        Text(cloud.isAvailable ? "켜짐" : "꺼짐").foregroundStyle(.secondary)
                     }
-                    Text(RemoteKit.AppInfo.credit).font(.caption2).foregroundStyle(.secondary)
+                    Text(cloud.lastMessage + (cloud.lastSync.map { " · " + $0.formatted(date: .omitted, time: .shortened) } ?? ""))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button("지금 동기화") { cloud.sync(reason: "수동") }.disabled(!cloud.isAvailable)
+                } header: { Text("iCloud") } footer: {
+                    Text("같은 Apple 계정의 다른 기기와 SMB 서버 정보·파일 플레이리스트를 맞춥니다. SMB 비밀번호는 iCloud 키체인으로 옮겨지므로 설정 ▸ Apple 계정 ▸ iCloud ▸ 암호 및 키체인이 켜져 있어야 합니다. 외장하드 폴더는 기기마다 따로입니다.")
                 }
-                if !registry.missingFolders.isEmpty {
-                    Section {
-                        ForEach(registry.missingFolders, id: \.id) { m in
-                            HStack {
-                                Label(m.name, systemImage: "externaldrive.badge.xmark").foregroundStyle(.secondary)
-                                Spacer()
-                                Button { renaming = (m.id, m.name); renameText = m.name } label: {
-                                    Image(systemName: "pencil").foregroundStyle(.secondary)
-                                }
-                                .buttonStyle(.borderless)
-                                Button { deleting = (m.id, m.name, true) } label: {
-                                    Image(systemName: "trash").foregroundStyle(.red)
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                        }
-                        .onDelete { offsets in
-                            let list = registry.missingFolders
-                            for i in offsets { registry.forgetMissingFolder(id: list[i].id) }
-                        }
-                    } header: { Text("연결 안 된 드라이브") } footer: {
-                        Text("드라이브를 다시 연결하면 자동으로 돌아옵니다. 밀어서 지우면 등록이 해제됩니다.")
-                    }
-                }
-            }
-            .alert("이름 바꾸기", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("예: 사무실 드라이브", text: $renameText)
-                Button("취소", role: .cancel) { renaming = nil }
-                Button("저장") {
-                    if let r = renaming { registry.renameLocalFolder(id: r.id, to: renameText) }
-                    renaming = nil
-                }
-            } message: { Text("사무실/집 드라이브처럼 알아보기 쉬운 이름을 붙이세요.") }
-            .confirmationDialog(deleting.map { "'\($0.name)' 등록을 지울까요?" } ?? "",
-                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                titleVisibility: .visible) {
-                Button("삭제", role: .destructive) {
-                    if let d = deleting {
-                        if d.missing { registry.forgetMissingFolder(id: d.id) }
-                        else if let s = registry.sources.first(where: { $0.id == d.id }) { registry.remove(s) }
-                    }
-                    deleting = nil
-                }
-                Button("취소", role: .cancel) { deleting = nil }
-            } message: { Text("드라이브의 파일은 지워지지 않고, 이 앱의 등록만 해제됩니다.") }
-            .navigationTitle("설정")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
-            .sheet(isPresented: $showingFolderPicker) {
-                FolderPicker { url in
-                    do { try registry.addLocalFolder(url: url); errorText = nil }
-                    catch { errorText = "폴더를 추가하지 못했습니다: \(error.localizedDescription)" }
-                }
-                .ignoresSafeArea()
-            }
-            .sheet(isPresented: $showingAddSMB) {
-                AddSMBServerView().environmentObject(registry)
-            }
-            .sheet(isPresented: $showingAddMedia) {
-                AddMediaServerView().environmentObject(registry)
-            }
-            .sheet(item: $editingSMB) { config in
-                AddSMBServerView(editing: config).environmentObject(registry)
-            }
-            .sheet(item: $editingMedia) { config in
-                AddMediaServerView(editing: config).environmentObject(registry)
-            }
-        }
     }
 }
 
@@ -379,5 +425,51 @@ private struct ScanStatusRow: View {
             return "폴더 \(folders)개 저장 · 마지막 갱신 " + d.formatted(.relative(presentation: .named))
         }
         return "폴더 \(folders)개 저장"
+    }
+}
+
+
+/// 설정 첫 화면의 한 줄: 색 아이콘 + 제목 + 현재 상태 한 줄.
+private struct SettingsRow: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+/// 짧은 한 줄 설명과 눌러서 펼치는 자세한 설명.
+private struct HelpText: View {
+    let short: String
+    let long: String
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(short).font(.caption).foregroundStyle(.secondary)
+                Button(open ? "접기" : "자세히") { withAnimation(.easeInOut(duration: 0.2)) { open.toggle() } }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+            if open {
+                Text(long).font(.caption).foregroundStyle(.secondary)
+                    .transition(.opacity)
+            }
+        }
     }
 }

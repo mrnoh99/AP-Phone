@@ -134,7 +134,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - 플레이리스트/앨범 화면 우상단 `대기열에 넣기` 메뉴 → "파일 우선으로 재생…". 본체에 저장된 폴더 목록(`fw.listings`)의 파일 이름·경로로 곡을 찾는다(`RemoteKit/FileFirstMatcher.swift`, 규칙은 `tools/muse-bridge/matcher.py` 와 같음: 제목 토큰 전부 + 경로에 아티스트, 괄호 무시, 집·학교 거울 서버의 같은 상대 경로는 한 곡, 같은 서버 FLAC/DSD 는 후보 여럿).
 - 결과 시트(`FileFirstView.swift`): 곡마다 파일 사용 스위치, 후보 여럿은 직접 고르기, 없으면 Apple Music. "재생" 은 `chainPlayNow` 로 파일/Apple Music 이 섞인 목록을 보낸다. 엔진이 바뀌는 곳에서는 잠깐 끊긴다(갭리스 아님).
 - **찾기는 본체에서 한다(프로토콜 26 `matchFiles`/`fileMatches`)**: 본체가 저장해 둔 폴더 목록(SMB 스캔 결과, `Sources/Net/FileFirstMatcher.swift`)으로 맞춘다. 리모트/단독 모두 같은 경로. 처음 버전은 기기 쪽 `fw.listings` 를 썼는데 거의 비어 있어 못 찾았다 — 고침. 서버에 닿지 않는(`unreachableSMB`) 곡은 받아 둔 복사본이 있을 때만 후보가 된다.
-- **음질 우선 자동 모드**(설정 > 출력 > '음질 우선', 키 `apphone.qualityFirst`): 플레이리스트/앨범의 재생·셔플·곡 탭에서 자동으로 위 찾기를 하고, 찾은 곡은 파일로·나머지는 Apple Music 으로 섞어 재생한다(`AppModel.playQualityFirst`). 후보 여럿은 Apple Music 그대로. 본체 응답 없음(6초)·폴더 목록 없음·파일 0곡이면 원래 방식으로 재생. 아직 이 화면 밖(홈의 카탈로그 플레이리스트 등)에는 적용 안 됨.
+- **음질 우선 자동 모드**(설정 > 재생·음질 > '음질 우선', 키 `apphone.qualityFirst`): 플레이리스트/앨범의 재생·셔플·곡 탭에서 자동으로 위 찾기를 하고, 찾은 곡은 파일로·나머지는 Apple Music 으로 섞어 재생한다(`AppModel.playQualityFirst`). 후보 여럿은 Apple Music 그대로. 본체 응답 없음(6초)·폴더 목록 없음·파일 0곡이면 원래 방식으로 재생. 아직 이 화면 밖(홈의 카탈로그 플레이리스트 등)에는 적용 안 됨.
 - **끊김 대비**: 음질 우선/파일 우선 재생은 파일 곡마다 대신할 Apple Music 곡(`RemoteChainItem.fallback`)을 함께 보낸다. 본체는 파일을 열지 못하면(`AudioPlayer.onTrackUnplayable` → `RemoteControlServer.handleUnplayableFile`) 그 곡을 Apple Music 으로 재생하고 남은 파일 곡은 예약 목록으로 옮긴다.
 - **적용 범위**: `playEntriesNow`/`playEntries` 가 음질 우선을 거치므로 카탈로그 플레이리스트·검색·곡 탭에도 적용(앨범 전체를 id 로 재생하는 경로 `playLibrary(collectionID:)` 는 아직 아님).
 - **곡별 선택 기억·우선순위**(`FileFirstChoices`): 시트에서 바꾼 곡은 기억(제목+아티스트 열쇠), 후보 여럿은 설정(PCM 우선/DSD 우선/고르지 않음)으로 정한다.
@@ -142,10 +142,13 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - 폴더 목록 저장은 설정의 '다시 스캔'(iOS 는 자동 스캔 안 함, Catalyst 는 SMB 자동). 기기 미확인.
 
 ### 음량 자동 조절 (ReplayGain)
-- 설정 > 출력 > '음량 자동 조절'(끔 기본 / 앨범 기준 / 곡 기준, `LoudnessNormalizer`). FLAC 의 `REPLAYGAIN_*_GAIN`(또는 R128, -18 기준으로 환산) 태그를 재생 시작 때 읽어(`AudioPlayer.loadLoudness`) 소프트웨어 볼륨에 곱한다.
+- 설정 > 재생·음질 > '음량 자동 조절'(끔 기본 / 앨범 기준 / 곡 기준, `LoudnessNormalizer`). FLAC 의 `REPLAYGAIN_*_GAIN`(또는 R128, -18 기준으로 환산) 태그를 재생 시작 때 읽어(`AudioPlayer.loadLoudness`) 소프트웨어 볼륨에 곱한다.
 - AVAudioPlayer 볼륨은 1.0 을 못 넘으므로 '여유'(기본 6 dB)만큼 기준을 낮춰 큰 곡은 더 줄이고 작은 곡도 올린다(`min(1, 10^((보정-여유)/20))`). 전체가 작아지므로 앰프 음량을 한 번 올려 둔다.
 - **태그가 없는 파일 직접 측정**(`LoudnessAnalyzer`/`LoudnessMeter`, BS.1770 K-가중 + 이중 문턱, `LoudnessStore` 에 `Loudness-v1.json` 저장, 서버 맨 위 폴더를 뺀 경로가 열쇠라 집·학교 공통): 받아 둔(TrackCache) 또는 로컬 폴더 곡을 재생할 때 백그라운드로 재서 바로 적용하고 다음부터는 시작부터 적용. 직접 잰 값은 곡 기준(앨범 기준 아님). 스트리밍으로만 듣는(받지 않은) 곡은 재지 않는다. 설정 '태그가 없으면 직접 재기'(기본 켬).
 - 비트 퍼펙트·DSD(DoP)는 신호를 바꾸지 않고, 곡 정보의 출력 안내에 '기준보다 N dB 작음/큼 — 앰프를 올리세요/내리세요' 만 표시. 태그가 없으면 '태그가 없음' 표시. 태그가 없는 파일을 직접 분석(LUFS)하는 기능은 아직 없다. 기기 미확인.
+
+### 설정 화면 구조(빌드 이후)
+첫 화면 = 역할·재생 넘기기·앱 정보 + 네 줄(재생·음질 / 음악 소스 / 받아 두기·느린 와이파이 / iCloud, 색 아이콘 + 현재 상태 한 줄). 각 줄은 하위 화면으로 이동. 긴 설명은 `HelpText`(한 줄 + '자세히' 펼침). 알림·확인창·시트는 `NavigationStack` 에 붙여 하위 화면에서도 뜬다. 기기 미확인.
 
 ## 7. 검증 상태
 
