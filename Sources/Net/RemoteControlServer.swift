@@ -718,6 +718,20 @@ final class RemoteControlServer: ObservableObject {
         case .predownloadTracks(let tracks):
             startOrAppendPredownload(link: link) { tracks.map { ($0.sourceID, $0.path) } }
 
+        case .matchFiles(let tag, let queries):
+            Task {
+                let (index, folders) = await fileMatchIndex()
+                let down = registry.unreachableSMB
+                let results: [RemoteMatchResult] = queries.map { q in
+                    let r = FileFirstMatcher.match(title: q.title, artist: q.artist, in: index) { f in
+                        !down.contains(f.sourceID) || TrackCache.shared.hasCopy(sourceID: f.sourceID, path: f.path)
+                    }
+                    return RemoteMatchResult(status: r.status.rawValue,
+                                             candidates: r.candidates.map { RemoteMatchCandidate(sourceID: $0.sourceID, path: $0.path, name: $0.name) })
+                }
+                link.send(.fileMatches(RemoteFileMatches(tag: tag, indexedFolders: folders, results: results)))
+            }
+
         case .requestListingBundle(let sourceID):
             Task {
                 guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
@@ -1027,6 +1041,32 @@ final class RemoteControlServer: ObservableObject {
         case .authenticate:
             break
         }
+    }
+
+    private var matchIndex: [FileFirstMatcher.File] = []
+    private var matchIndexFolders = 0
+    private var matchIndexKey = ""
+
+    /// 저장해 둔 폴더 목록 전체의 비교용 색인. 저장된 폴더 수가 바뀔 때만 다시 만든다.
+    private func fileMatchIndex() async -> ([FileFirstMatcher.File], Int) {
+        let smb = registry.sources.compactMap { $0 as? SMBFileSource }
+        var key = ""
+        for s in smb { key += "\(s.id):\(await s.cachedFolderCount());" }
+        if key == matchIndexKey { return (matchIndex, matchIndexFolders) }
+        var all: [(String, [String: [FileItem]])] = []
+        var folders = 0
+        for s in smb {
+            let e = await s.allCachedListings()
+            folders += e.count
+            all.append((s.id, e))
+        }
+        let built = await Task.detached(priority: .userInitiated) { () -> [FileFirstMatcher.File] in
+            var out: [FileFirstMatcher.File] = []
+            for (id, e) in all { FileFirstMatcher.buildIndex(sourceID: id, entries: e, into: &out) }
+            return out
+        }.value
+        matchIndex = built; matchIndexFolders = folders; matchIndexKey = key
+        return (built, folders)
     }
 
     private func playFolder(sourceID: String, path: String, recursive: Bool, placement: String?) async {

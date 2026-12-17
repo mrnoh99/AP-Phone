@@ -54,6 +54,8 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var chain: [FWRemoteChainItem] = []
     /// 재생 대기열 곡 id → 준비 비율(100 받아 둠, 0~99 받는 중, -1 아직 안 받음). 본체 프로토콜 25 이상
     @Published private(set) var queueReady: [String: Int] = [:]
+    /// 파일 찾기(`matchFiles`) 답을 기다리는 곳(요청 tag → 이어받기)
+    private var matchWaiters: [String: CheckedContinuation<FWRemoteFileMatches?, Never>] = [:]
     /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
     var onPlayerError: ((String) -> Void)?
     @Published private(set) var library: FWRemoteLibrary?
@@ -677,6 +679,9 @@ final class FWPlayerClient: ObservableObject {
         case .chain(let items):
             guard status == .connected else { return }
             chain = items
+        case .fileMatches(let m):
+            guard status == .connected else { return }
+            matchWaiters.removeValue(forKey: m.tag)?.resume(returning: m)
         case .queueReady(let list):
             guard status == .connected else { return }
             queueReady = Dictionary(list.map { ($0.id, $0.percent) }, uniquingKeysWith: { _, b in b })
@@ -971,6 +976,21 @@ final class FWPlayerClient: ObservableObject {
     }
     func enqueue(_ tracks: [FWRemoteQueueTrack]) { send(.enqueue(tracks: tracks)) }
     func playNext(_ tracks: [FWRemoteQueueTrack]) { send(.playNext(tracks: tracks)) }
+    /// 본체가 저장해 둔 폴더 목록에서 같은 곡 파일을 찾는다. 연결이 없거나 본체가 오래됐거나 시간이 넘으면 nil.
+    @MainActor
+    func matchFiles(_ queries: [FWRemoteMatchQuery], timeout: Double = 8) async -> FWRemoteFileMatches? {
+        guard isConnected, (state?.protocolVersion ?? 0) >= 26, !queries.isEmpty else { return nil }
+        let tag = UUID().uuidString
+        return await withCheckedContinuation { (cont: CheckedContinuation<FWRemoteFileMatches?, Never>) in
+            matchWaiters[tag] = cont
+            send(.matchFiles(tag: tag, queries: queries))
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                self?.matchWaiters.removeValue(forKey: tag)?.resume(returning: nil)
+            }
+        }
+    }
+
     func setChain(_ runs: [FWRemoteChainRun]) { send(.setChain(runs: runs)) }
     func chainAdd(_ items: [FWRemoteChainItem], placement: String) { send(.chainAdd(items: items, placement: placement)) }
     func chainPlayNow(_ items: [FWRemoteChainItem]) { send(.chainPlayNow(items: items)) }
@@ -1089,6 +1109,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 23 { m.append("폴더 늘 받아 두기·새 곡 확인") }
         if v < 24 { m.append("파일 목록에서 골라 한꺼번에 미리 받기(폴더 포함)") }
         if v < 25 { m.append("재생 대기열 곡의 준비 비율 표시") }
+        if v < 26 { m.append("파일 우선 재생(같은 곡 파일 찾기)") }
         return m
     }
 

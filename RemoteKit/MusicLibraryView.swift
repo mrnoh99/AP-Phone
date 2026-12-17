@@ -744,6 +744,24 @@ struct LibraryCollectionView: View {
     }
 
     private func play(itemID: String? = nil, shuffle: Bool? = nil) {
+        // 음질 우선 자동 모드: 같은 곡 파일이 있으면 파일로 섞어 재생(없거나 실패하면 아래 원래 방식)
+        if app.qualityFirstOn, app.fw.isConnected, var entries = loadedEntries() {
+            if let itemID, let start = entries.firstIndex(where: { $0.id == itemID }) {
+                entries = Array(entries[start...])
+            } else if shuffle == true {
+                entries.shuffle()
+            }
+            let chosenEntries = entries
+            Task {
+                if await app.playQualityFirst(chosenEntries) { return }
+                playOriginal(itemID: itemID, shuffle: shuffle)
+            }
+            return
+        }
+        playOriginal(itemID: itemID, shuffle: shuffle)
+    }
+
+    private func playOriginal(itemID: String? = nil, shuffle: Bool? = nil) {
         // 듣던 대기열이 있으면 지우지 않고 이 목록을 맨 앞에 끼워 넣는다(듣던 곡·남은 곡은 뒤로)
         if app.hasPlayingQueue, var entries = loadedEntries() {
             if let itemID, let start = entries.firstIndex(where: { $0.id == itemID }) {

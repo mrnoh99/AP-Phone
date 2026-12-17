@@ -12,6 +12,42 @@ extension AppModel {
     }
 }
 
+extension AppModel {
+    static let qualityFirstKey = "apphone.qualityFirst"
+    /// 음질 우선 자동 모드: 같은 곡 파일이 있으면 파일로, 없거나 서버에 못 닿으면 Apple Music 으로 재생한다.
+    var qualityFirstOn: Bool { UserDefaults.standard.bool(forKey: Self.qualityFirstKey) }
+
+    /// 곡들을 파일 우선으로 바꾼다. 후보가 여럿이거나 답이 없으면 그 곡은 Apple Music 그대로. (바꾼 곡 수, 전체)
+    func qualityFirstItems(_ entries: [QueueEntry]) async -> (items: [PendingItem], files: Int, answered: Bool) {
+        let plain = entries.map { PendingItem(entry: $0) }
+        guard fw.isConnected,
+              let res = await fw.matchFiles(entries.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 6),
+              res.results.count == entries.count, res.indexedFolders > 0 else { return (plain, 0, false) }
+        var files = 0
+        let items = zip(entries, res.results).map { e, r -> PendingItem in
+            guard r.status == "found", let c = r.candidates.first else { return PendingItem(entry: e) }
+            files += 1
+            return PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path,
+                                                        title: (c.name as NSString).deletingPathExtension))
+        }
+        return (items, files, true)
+    }
+
+    /// 음질 우선으로 지금 재생. 파일이 하나도 없으면 false(호출한 쪽이 원래 방식으로 재생한다).
+    @MainActor
+    func playQualityFirst(_ entries: [QueueEntry]) async -> Bool {
+        guard !entries.isEmpty else { return false }
+        let r = await qualityFirstItems(entries)
+        guard r.files > 0 else {
+            showToast(r.answered ? "같은 곡 파일이 없어 Apple Music 으로 재생" : "파일을 찾지 못해(본체 응답 없음·목록 없음) Apple Music 으로 재생")
+            return false
+        }
+        showToast("음질 우선: 파일 \(r.files)곡 · Apple Music \(entries.count - r.files)곡")
+        playMixedNow(r.items)
+        return true
+    }
+}
+
 /// 플레이리스트의 곡마다 NAS 에 같은 곡 파일이 있는지 보여 주고, 파일(더 좋은 음질)로 바꿔 재생한다.
 /// 파일이 없는 곡은 Apple Music 으로 그대로 재생한다(번갈아 나올 수 있고, 엔진이 바뀔 때 잠깐 끊긴다).
 struct FileFirstSheet: View {
@@ -24,17 +60,18 @@ struct FileFirstSheet: View {
     private struct Row: Identifiable {
         let id: Int
         let entry: QueueEntry
-        let result: FileFirstMatcher.Result
+        let result: FWRemoteMatchResult
     }
 
     @State private var rows: [Row] = []
     /// 곡 순번 → 고른 파일 후보(없으면 Apple Music)
-    @State private var chosen: [Int: FileFirstMatcher.Candidate] = [:]
+    @State private var chosen: [Int: FWRemoteMatchCandidate] = [:]
     @State private var indexCount = 0
+    @State private var failed = false
     @State private var loaded = false
 
-    private var foundCount: Int { rows.filter { $0.result.status == .found }.count }
-    private var ambiguousCount: Int { rows.filter { $0.result.status == .ambiguous }.count }
+    private var foundCount: Int { rows.filter { $0.result.status == "found" }.count }
+    private var ambiguousCount: Int { rows.filter { $0.result.status == "ambiguous" }.count }
     private var useCount: Int { chosen.count }
 
     var body: some View {
@@ -72,8 +109,9 @@ struct FileFirstSheet: View {
     }
 
     private var summary: String {
+        if failed { return "본체에서 답이 없습니다(연결이나 본체 버전을 확인하세요). 모두 Apple Music 으로 재생합니다." }
         if indexCount == 0 {
-            return "본체에 저장된 폴더 목록이 아직 없습니다. 파일 탭에서 폴더를 한 번 열어 두면 찾을 수 있어요."
+            return "본체에 저장해 둔 폴더 목록이 없습니다. 본체의 설정 > 서버 > '다시 스캔'으로 폴더를 한 번 읽어 두면 찾을 수 있어요."
         }
         var s = "\(rows.count)곡 중 파일 \(foundCount)곡 찾음"
         if ambiguousCount > 0 { s += " · 후보 여럿 \(ambiguousCount)곡" }
@@ -94,7 +132,7 @@ struct FileFirstSheet: View {
                 Spacer()
                 statusView(row)
             }
-            if row.result.status == .ambiguous {
+            if row.result.status == "ambiguous" {
                 Menu {
                     Button("Apple Music 으로") { chosen[row.id] = nil }
                     ForEach(row.result.candidates) { c in
@@ -104,7 +142,7 @@ struct FileFirstSheet: View {
                     Text(chosen[row.id].map { "선택: \($0.name)" } ?? "후보 \(row.result.candidates.count)개 — 눌러서 고르기")
                         .font(.caption)
                 }
-            } else if row.result.status == .found, let c = row.result.candidates.first {
+            } else if row.result.status == "found", let c = row.result.candidates.first {
                 Text(c.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
@@ -113,38 +151,37 @@ struct FileFirstSheet: View {
     @ViewBuilder
     private func statusView(_ row: Row) -> some View {
         switch row.result.status {
-        case .found:
+        case "found":
             Toggle("파일", isOn: Binding(
                 get: { chosen[row.id] != nil },
                 set: { chosen[row.id] = $0 ? row.result.candidates.first : nil }))
                 .labelsHidden()
-        case .ambiguous:
+        case "ambiguous":
             Image(systemName: chosen[row.id] != nil ? "doc.fill" : "questionmark.circle").foregroundStyle(.orange)
-        case .missing:
+        default:
             Text("Apple Music").font(.caption2).foregroundStyle(.secondary)
         }
     }
 
     private func selectAllFound() {
-        for r in rows where r.result.status == .found { chosen[r.id] = r.result.candidates.first }
+        for r in rows where r.result.status == "found" { chosen[r.id] = r.result.candidates.first }
     }
 
     private func compute() {
-        let all = Array(fw.listings.values)
         let list = entries
-        Task.detached(priority: .userInitiated) {
-            let index = FileFirstMatcher.buildIndex(listings: all)
-            let out = list.enumerated().map { i, e in
-                Row(id: i, entry: e, result: FileFirstMatcher.match(title: e.title, artist: e.artist, in: index))
+        Task {
+            let res = await fw.matchFiles(list.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 15)
+            guard let res, res.results.count == list.count else {
+                rows = list.enumerated().map { Row(id: $0.offset, entry: $0.element, result: FWRemoteMatchResult(status: "missing", candidates: [])) }
+                failed = true; loaded = true
+                return
             }
-            await MainActor.run {
-                indexCount = index.count
-                rows = out
-                chosen = Dictionary(uniqueKeysWithValues: out.compactMap { r in
-                    r.result.status == .found ? r.result.candidates.first.map { (r.id, $0) } : nil
-                })
-                loaded = true
-            }
+            rows = list.enumerated().map { Row(id: $0.offset, entry: $0.element, result: res.results[$0.offset]) }
+            indexCount = res.indexedFolders
+            chosen = Dictionary(uniqueKeysWithValues: rows.compactMap { r in
+                r.result.status == "found" ? r.result.candidates.first.map { (r.id, $0) } : nil
+            })
+            loaded = true
         }
     }
 

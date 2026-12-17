@@ -133,7 +133,9 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 ### 파일 우선 재생 (Apple Music 플레이리스트 ↔ NAS 파일)
 - 플레이리스트/앨범 화면 우상단 `대기열에 넣기` 메뉴 → "파일 우선으로 재생…". 본체에 저장된 폴더 목록(`fw.listings`)의 파일 이름·경로로 곡을 찾는다(`RemoteKit/FileFirstMatcher.swift`, 규칙은 `tools/muse-bridge/matcher.py` 와 같음: 제목 토큰 전부 + 경로에 아티스트, 괄호 무시, 집·학교 거울 서버의 같은 상대 경로는 한 곡, 같은 서버 FLAC/DSD 는 후보 여럿).
 - 결과 시트(`FileFirstView.swift`): 곡마다 파일 사용 스위치, 후보 여럿은 직접 고르기, 없으면 Apple Music. "재생" 은 `chainPlayNow` 로 파일/Apple Music 이 섞인 목록을 보낸다. 엔진이 바뀌는 곳에서는 잠깐 끊긴다(갭리스 아님).
-- 폴더 목록이 저장돼 있지 않으면 찾지 못한다(파일 탭에서 폴더를 한 번 열면 저장됨). 기기 미확인.
+- **찾기는 본체에서 한다(프로토콜 26 `matchFiles`/`fileMatches`)**: 본체가 저장해 둔 폴더 목록(SMB 스캔 결과, `Sources/Net/FileFirstMatcher.swift`)으로 맞춘다. 리모트/단독 모두 같은 경로. 처음 버전은 기기 쪽 `fw.listings` 를 썼는데 거의 비어 있어 못 찾았다 — 고침. 서버에 닿지 않는(`unreachableSMB`) 곡은 받아 둔 복사본이 있을 때만 후보가 된다.
+- **음질 우선 자동 모드**(설정 > 출력 > '음질 우선', 키 `apphone.qualityFirst`): 플레이리스트/앨범의 재생·셔플·곡 탭에서 자동으로 위 찾기를 하고, 찾은 곡은 파일로·나머지는 Apple Music 으로 섞어 재생한다(`AppModel.playQualityFirst`). 후보 여럿은 Apple Music 그대로. 본체 응답 없음(6초)·폴더 목록 없음·파일 0곡이면 원래 방식으로 재생. 아직 이 화면 밖(홈의 카탈로그 플레이리스트 등)에는 적용 안 됨.
+- 폴더 목록 저장은 설정의 '다시 스캔'(iOS 는 자동 스캔 안 함, Catalyst 는 SMB 자동). 기기 미확인.
 
 ## 7. 검증 상태
 

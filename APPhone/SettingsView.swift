@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage(PredownloadPolicy.chargingOnlyKey) private var predownloadChargingOnly = false
     @AppStorage(PredownloadPolicy.playModeKey) private var predownloadPlayMode = "slow"
     @AppStorage(PredownloadPolicy.windowOnKey) private var windowOn = false
+    @AppStorage("apphone.qualityFirst") private var qualityFirst = false
     @AppStorage(PredownloadPolicy.windowStartKey) private var windowStart = 23
     @AppStorage(PredownloadPolicy.windowEndKey) private var windowEnd = 7
     @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
@@ -51,6 +52,13 @@ struct SettingsView: View {
                     Button("취소", role: .cancel) {}
                 }
                 Section("출력") {
+                    Toggle(isOn: $qualityFirst) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("음질 우선 (파일 있으면 파일로)")
+                            Text("Apple Music 플레이리스트·앨범을 재생할 때 같은 곡이 NAS 파일로 있으면 파일로 재생합니다. 서버에 닿지 않거나 파일이 없으면 Apple Music 으로 재생합니다. 본체와 연결돼 있고, 본체에서 폴더 읽기(다시 스캔)를 해 둔 경우에 동작합니다.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
                     }

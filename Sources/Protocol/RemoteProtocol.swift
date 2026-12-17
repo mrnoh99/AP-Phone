@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 25
+let fwRemoteProtocolVersion = 26
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -387,6 +387,8 @@ enum RemoteCommand: Codable, Hashable {
     case browse(sourceID: String, path: String)
     /// 이 서버의 저장된(스캔해 둔) 폴더 목록 전체를 `listingBundle` 여러 개로 보내 달라고 한다(프로토콜 15 이상).
     case requestListingBundle(sourceID: String)
+    /// 프로토콜 26: 곡 이름(+아티스트)으로 본체가 저장해 둔 폴더 목록에서 같은 곡 파일을 찾아 `fileMatches` 로 답한다.
+    case matchFiles(tag: String, queries: [RemoteMatchQuery])
     /// 이 폴더(하위 포함)의 곡을 본체에 미리 받아 고정해 둔다(프로토콜 16 이상). 진행은 `notice` 로 알린다.
     case predownloadFolder(sourceID: String, path: String)
     /// 본체에 받아 둔(캐시·미리 받은) 곡의 목록을 `cachedTracks` 로 보내 달라고 한다(프로토콜 18 이상).
@@ -587,6 +589,8 @@ enum RemoteMessage: Codable {
     case diagnostics(String)
     /// 프로토콜 25: 재생 대기열 곡의 준비 상태(받아 둔 비율). 바뀔 때만 보낸다.
     case queueReady([RemoteQueueReady])
+    /// 프로토콜 26: `matchFiles` 의 답. `tag` 는 요청과 같은 값.
+    case fileMatches(RemoteFileMatches)
     case artwork(RemoteArtwork)
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)
@@ -603,4 +607,29 @@ enum RemoteMessage: Codable {
 struct RemoteQueueReady: Codable, Hashable {
     var id: String
     var percent: Int
+}
+
+/// 파일 찾기 요청의 한 곡(프로토콜 26).
+struct RemoteMatchQuery: Codable, Hashable {
+    var title: String
+    var artist: String? = nil
+}
+
+struct RemoteMatchCandidate: Codable, Hashable {
+    var sourceID: String
+    var path: String
+    var name: String
+}
+
+/// `status`: "found"(하나로 정해짐) / "ambiguous"(후보 여럿) / "missing"(없음, 또는 서버에 닿지 않고 받아 둔 복사본도 없음).
+struct RemoteMatchResult: Codable, Hashable {
+    var status: String
+    var candidates: [RemoteMatchCandidate]
+}
+
+struct RemoteFileMatches: Codable, Hashable {
+    var tag: String
+    /// 본체가 저장해 둔 폴더 수(0 이면 폴더 목록이 없어 찾을 수 없다)
+    var indexedFolders: Int
+    var results: [RemoteMatchResult]
 }
