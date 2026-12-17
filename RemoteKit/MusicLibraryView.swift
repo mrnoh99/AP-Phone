@@ -1586,13 +1586,17 @@ private struct HostPINPrompt: View {
 
     private var needs: Bool { !LocalLoopback.isOn && (fw.needsPINEntry || fw.status == .awaitingPIN) }
     /// 본체가 둘 이상 보이는데 아직 어느 것에도 연결되지 않았다
-    private var needsHostChoice: Bool { !LocalLoopback.isOn && !fw.isConnected && fw.players.count > 1 }
+    private var needsHostChoice: Bool {
+        guard !LocalLoopback.isOn, !fw.isConnected, !fw.players.isEmpty else { return false }
+        // 둘 이상 보이거나, 쓰던 본체는 안 보이고 다른 본체만 보일 때(자동으로 갈아타지 않으므로 직접 고르게 한다)
+        return fw.players.count > 1 || !fw.players.contains { $0.name == fw.lastPlayerName }
+    }
 
     var body: some View {
         Group {
             if needsHostChoice {
                 Button { showHostPicker = true } label: {
-                    Label("본체 \(fw.players.count)대 발견 — 눌러서 선택", systemImage: "externaldrive.connected.to.line.below")
+                    Label(fw.players.count > 1 ? "본체 \(fw.players.count)대 발견 — 눌러서 선택" : "\(fw.players.first?.name ?? "본체") 발견 — 눌러서 연결", systemImage: "externaldrive.connected.to.line.below")
                         .font(.footnote.weight(.semibold))
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Capsule().fill(Color.orange.opacity(0.9)))

@@ -322,7 +322,7 @@ final class FWPlayerClient: ObservableObject {
 
     private static func cachedDirectEndpoint() -> (endpoint: NWEndpoint, host: String, name: String)? {
         let d = UserDefaults.standard
-        guard let host = d.string(forKey: cacheHostKey), !host.isEmpty,
+        guard let host = d.string(forKey: cacheHostKey), !host.isEmpty, !host.hasPrefix("127."),
               let name = d.string(forKey: cacheNameKey),
               let port = NWEndpoint.Port(rawValue: UInt16(truncatingIfNeeded: d.integer(forKey: cachePortKey))),
               port.rawValue != 0 else { return nil }
@@ -334,6 +334,7 @@ final class FWPlayerClient: ObservableObject {
         guard let remote = link.remoteEndpoint, case let .hostPort(host, port) = remote, case let .ipv4(address) = host else { return }
         let text = address.debugDescription
         let ip = text.components(separatedBy: "%").first ?? text
+        guard !ip.hasPrefix("127.") else { return }   // 이 기기 안의 엔진(단독) 주소는 다른 기기용 캐시에 남기지 않는다
         let d = UserDefaults.standard
         d.set(ip, forKey: Self.cacheHostKey)
         d.set(Int(port.rawValue), forKey: Self.cachePortKey)
