@@ -1331,7 +1331,7 @@ final class RemoteControlServer: ObservableObject {
                     lines.append(String(format: "음량 자동 조절: %.1f dB 적용", 20 * log10(f)))
                 }
             } else if !player.isDoPPlayback {
-                lines.append("음량 자동 조절: 이 파일에 ReplayGain 태그가 없음")
+                lines.append(player.loudnessMeasuring ? "음량 자동 조절: 음량을 재는 중…" : "음량 자동 조절: ReplayGain 태그가 없고 측정값도 없음")
             }
         }
         if let line = playingServerLine(for: track) { lines.append(line) }

@@ -286,10 +286,38 @@ final class AudioPlayer: NSObject, ObservableObject {
     }
 
     /// 재생을 시작하기 전에 파일 태그에서 음량 보정값을 읽는다(헤더만 읽는다).
-    func loadLoudness(from url: URL) {
+    func loadLoudness(from url: URL, track: Track, sourceID: String) {
+        loudnessMeasuring = false
         guard LoudnessNormalizer.isOn else { loudnessRawDB = nil; return }
-        loudnessRawDB = LoudnessNormalizer.rawGain(tags: FlacTags.read(from: url), mode: LoudnessNormalizer.mode)
+        // 태그 → 전에 직접 잰 값 → (받아 둔 파일이면) 지금 재서 곧 적용
+        if let g = LoudnessNormalizer.rawGain(tags: FlacTags.read(from: url), mode: LoudnessNormalizer.mode) {
+            loudnessRawDB = g; return
+        }
+        if let g = LoudnessStore.shared.value(path: track.path) { loudnessRawDB = g; return }
+        loudnessRawDB = nil
+        guard LoudnessNormalizer.measureUntagged,
+              TrackCache.shared.hasCopy(sourceID: sourceID, path: track.path) || registry.source(for: sourceID)?.kind == .localFolder,
+              !DSDDoPDecoder.supportedExtensions.contains(url.pathExtension.lowercased()) else { return }
+        loudnessMeasuring = true
+        let trackID = track.id, path = track.path
+        Task.detached(priority: .utility) { [weak self] in
+            guard let lufs = LoudnessAnalyzer.analyze(url: url) else {
+                await MainActor.run { self?.loudnessMeasuring = false }
+                return
+            }
+            let raw = max(-30, min(30, -18 - lufs))
+            LoudnessStore.shared.set(raw, path: path)
+            await MainActor.run {
+                guard let self else { return }
+                self.loudnessMeasuring = false
+                guard self.currentTrack?.id == trackID else { return }
+                self.loudnessRawDB = raw
+                self.player?.setVolume(Float(self.effectiveVolume), fadeDuration: 2)
+            }
+        }
     }
+    /// 태그가 없어 지금 음량을 재는 중
+    @Published private(set) var loudnessMeasuring = false
 
     /// True when the hardware isn't running at the track's native rate, i.e. the
     /// system is resampling (usually because the DAC doesn't support that rate).
@@ -1204,7 +1232,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 throw error
             }
             newPlayer.delegate = self
-            loadLoudness(from: playable.url)
+            loadLoudness(from: playable.url, track: track, sourceID: sourceID)
             newPlayer.volume = Float(effectiveVolume)
             newPlayer.enableRate = false // no time-stretch/rate resampling in the path
             newPlayer.prepareToPlay()

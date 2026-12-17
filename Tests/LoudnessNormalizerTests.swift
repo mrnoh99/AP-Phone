@@ -27,3 +27,29 @@ final class LoudnessNormalizerTests: XCTestCase {
         XCTAssertEqual(LoudnessNormalizer.factor(rawDB: 3, headroom: 6), pow(10, -3.0 / 20), accuracy: 1e-9)
     }
 }
+
+final class LoudnessMeterTests: XCTestCase {
+    private func sine(_ amp: Float, seconds: Double, fs: Double = 48000) -> [Float] {
+        (0..<Int(fs * seconds)).map { amp * Float(sin(2 * Double.pi * 997 * Double($0) / fs)) }
+    }
+
+    func testFullScaleMonoSineIsAboutMinus3_7LUFS() throws {
+        let m = LoudnessMeter(sampleRate: 48000, channels: 1)
+        m.process([sine(1, seconds: 5)])
+        let l = try XCTUnwrap(m.integratedLoudness())
+        XCTAssertEqual(l, -3.7, accuracy: 0.3)
+    }
+
+    func testHalfAmplitudeIsSixDbQuieter() throws {
+        let a = LoudnessMeter(sampleRate: 48000, channels: 1); a.process([sine(1, seconds: 5)])
+        let b = LoudnessMeter(sampleRate: 48000, channels: 1); b.process([sine(0.5, seconds: 5)])
+        XCTAssertEqual(try XCTUnwrap(a.integratedLoudness()) - try XCTUnwrap(b.integratedLoudness()), 6.02, accuracy: 0.1)
+    }
+
+    func testSilenceAndTooShortGiveNil() {
+        let s = LoudnessMeter(sampleRate: 48000, channels: 1); s.process([[Float](repeating: 0, count: 48000 * 3)])
+        XCTAssertNil(s.integratedLoudness())
+        let t = LoudnessMeter(sampleRate: 48000, channels: 1); t.process([sine(1, seconds: 0.2)])
+        XCTAssertNil(t.integratedLoudness())
+    }
+}

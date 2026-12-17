@@ -12,6 +12,9 @@ enum LoudnessNormalizer {
         (UserDefaults.standard.object(forKey: headroomKey) as? Double) ?? 6
     }
     static var isOn: Bool { mode == "track" || mode == "album" }
+    /// 태그가 없는 곡을 받아 둔 파일이면 직접 잰다(기본 켬)
+    static let measureKey = "apphone.normMeasure"
+    static var measureUntagged: Bool { (UserDefaults.standard.object(forKey: measureKey) as? Bool) ?? true }
 
     /// "-7.32 dB", "+3,1 dB" 같은 글자에서 숫자(dB)를 뽑는다.
     static func parseDB(_ text: String?) -> Double? {

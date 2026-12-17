@@ -26,6 +26,7 @@ struct SettingsView: View {
     @State private var rememberedChoices = 0
     @AppStorage("apphone.normMode") private var normMode = "off"
     @AppStorage("apphone.normHeadroom") private var normHeadroom = 6.0
+    @AppStorage("apphone.normMeasure") private var normMeasure = true
     @AppStorage(PredownloadPolicy.windowStartKey) private var windowStart = 23
     @AppStorage(PredownloadPolicy.windowEndKey) private var windowEnd = 7
     @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
@@ -88,7 +89,8 @@ struct SettingsView: View {
                             Text("9 dB").tag(9.0)
                             Text("12 dB").tag(12.0)
                         }
-                        Text("파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일·DSD 는 그대로입니다.")
+                        Toggle("태그가 없으면 직접 재기", isOn: $normMeasure)
+                        Text("파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일은 받아 둔(또는 이 기기에 있는) 곡만 재생 중에 직접 재서 저장해 두고, 곧바로(2초에 걸쳐) 적용하며 다음부터는 처음부터 적용됩니다. 직접 잰 값은 곡 기준입니다. DSD 는 그대로입니다.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Toggle(isOn: $player.bitPerfectMode) {
