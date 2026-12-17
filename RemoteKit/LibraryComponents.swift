@@ -316,8 +316,9 @@ struct NextUpRow: View {
 
 extension View {
     /// 스크롤 목록 맨 아래에 여유 공간을 둬서, 하단 미니플레이어 위로 마지막 항목이 한 줄 더 올라오게 한다.
-    func bottomClearance(_ height: CGFloat = 64) -> some View {
-        contentMargins(.bottom, height, for: .scrollContent)
+    func bottomClearance(_ height: CGFloat? = nil) -> some View {
+        // iOS 26 의 떠 있는 하단 액세서리 미니플레이어는 더 높고 콘텐츠 위로 겹치므로 여유를 더 준다
+        contentMargins(.bottom, height ?? (usesBottomAccessory ? 104 : 64), for: .scrollContent)
     }
 }
 
