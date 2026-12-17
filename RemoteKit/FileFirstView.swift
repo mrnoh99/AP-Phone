@@ -18,11 +18,13 @@ extension AppModel {
     var qualityFirstOn: Bool { UserDefaults.standard.bool(forKey: Self.qualityFirstKey) }
 
     /// 곡들을 파일 우선으로 바꾼다. 후보가 여럿이거나 답이 없으면 그 곡은 Apple Music 그대로. (바꾼 곡 수, 전체)
-    func qualityFirstItems(_ entries: [QueueEntry]) async -> (items: [PendingItem], files: Int, answered: Bool) {
+    func qualityFirstItems(_ entries: [QueueEntry]) async -> (items: [PendingItem], files: Int, why: String?) {
         let plain = entries.map { PendingItem(entry: $0) }
-        guard fw.isConnected,
-              let res = await fw.matchFiles(entries.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 6),
-              res.results.count == entries.count, res.indexedFolders > 0 else { return (plain, 0, false) }
+        guard fw.isConnected else { return (plain, 0, "본체와 연결이 없음") }
+        guard (fw.state?.protocolVersion ?? 0) >= 26 else { return (plain, 0, "본체 앱이 오래됨(업데이트 필요)") }
+        guard let res = await fw.matchFiles(entries.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 12),
+              res.results.count == entries.count else { return (plain, 0, "본체가 12초 안에 답하지 않음") }
+        guard res.indexedFolders > 0 else { return (plain, 0, "저장된 폴더 목록이 없음 — 설정 > 폴더 목록에서 '다시 스캔'") }
         var files = 0
         let mem = UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") as? [String: String] ?? [:]
         let items = zip(entries, res.results).map { e, r -> PendingItem in
@@ -33,16 +35,17 @@ extension AppModel {
             p.fallback = e
             return p
         }
-        return (items, files, true)
+        return (items, files, nil)
     }
 
     /// 음질 우선으로 지금 재생. 파일이 하나도 없으면 false(호출한 쪽이 원래 방식으로 재생한다).
     @MainActor
     func playQualityFirst(_ entries: [QueueEntry]) async -> Bool {
         guard !entries.isEmpty else { return false }
+        showToast("같은 곡 파일 찾는 중…")
         let r = await qualityFirstItems(entries)
         guard r.files > 0 else {
-            showToast(r.answered ? "같은 곡 파일이 없어 Apple Music 으로 재생" : "파일을 찾지 못해(본체 응답 없음·목록 없음) Apple Music 으로 재생")
+            showToast("Apple Music 으로 재생 — " + (r.why ?? "같은 곡 파일이 없음"))
             return false
         }
         showToast("음질 우선: 파일 \(r.files)곡 · Apple Music \(entries.count - r.files)곡")

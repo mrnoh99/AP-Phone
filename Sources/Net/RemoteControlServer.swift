@@ -722,6 +722,7 @@ final class RemoteControlServer: ObservableObject {
 
         case .matchFiles(let tag, let queries):
             Task {
+                let started = Date()
                 let (index, folders) = await fileMatchIndex()
                 let down = registry.unreachableSMB
                 let results: [RemoteMatchResult] = queries.map { q in
@@ -731,6 +732,8 @@ final class RemoteControlServer: ObservableObject {
                     return RemoteMatchResult(status: r.status.rawValue,
                                              candidates: r.candidates.map { RemoteMatchCandidate(sourceID: $0.sourceID, path: $0.path, name: $0.name) })
                 }
+                let n = { (s: String) in results.filter { $0.status == s }.count }
+                DiagnosticsLog.log("match", "파일 찾기: \(queries.count)곡 요청 · 폴더 \(folders)개/파일 \(index.count)개 색인 · 파일 \(n("found"))·여럿 \(n("ambiguous"))·없음 \(n("missing")) · \(String(format: "%.1f", Date().timeIntervalSince(started)))초")
                 link.send(.fileMatches(RemoteFileMatches(tag: tag, indexedFolders: folders, results: results)))
             }
 
