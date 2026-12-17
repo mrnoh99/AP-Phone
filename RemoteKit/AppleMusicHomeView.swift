@@ -207,14 +207,21 @@ struct AppleMusicHomeView: View {
     private var carouselView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
-                if let t = lastLoadedAt {
-                    Text("마지막 갱신 \(t.formatted(date: .abbreviated, time: .shortened)) · 아래로 당겨 새로고침")
-                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                HStack(spacing: 8) {
+                    if !net.isConnected {
+                        Label("플레이어 연결 후 탭해서 재생", systemImage: "antenna.radiowaves.left.and.right.slash")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    Spacer(minLength: 0)
+                    if let t = lastLoadedAt {
+                        Text("갱신 " + t.formatted(.relative(presentation: .named)))
+                            .font(.caption2).foregroundStyle(.tertiary)
+                    }
                 }
-                if !net.isConnected {
-                    Text("플레이어가 연결되면 탭해서 재생할 수 있습니다.")
-                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
-                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     HomeCarousel(section: section, featured: index == 0)
                 }
@@ -547,11 +554,13 @@ private struct HomeCarousel: View {
                 LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(section.rows) { row in
                         Button { Haptics.light(); row.play() } label: { HomeCard(row: row, size: featured ? 250 : 150) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressScaleStyle())
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 16)
             }
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 }
@@ -565,8 +574,9 @@ private struct HomeCard: View {
         VStack(alignment: .leading, spacing: 6) {
             HomeArtwork(url: row.artworkURL, artwork: row.artwork, size: size, iconSize: 28)
                 .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.08), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
             Text(row.title)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.white)

@@ -190,7 +190,8 @@ struct RemoteControlView: View {
         let scale: CGFloat = isPlaying ? 1 : 0.82
         return AlbumArtView(data: hasTrack ? app.nowPlaying?.artworkJPEG : nil)
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
             .scaleEffect(scale)
             .shadow(color: .black.opacity(isPlaying ? 0.45 : 0.0),
                     radius: isPlaying ? 22 : 0, y: 12)
@@ -297,14 +298,15 @@ struct RemoteControlView: View {
 
     private func transport(playIcon: CGFloat, sideIcon: CGFloat) -> some View {
         HStack(spacing: 0) {
-            transportButton("backward.fill", size: sideIcon) { app.sendCommand(.prev) }
+            transportButton("backward.fill", size: sideIcon, label: "이전 곡") { Haptics.light(); app.sendCommand(.prev) }
             Spacer(minLength: 0)
-            transportButton(isPlaying ? "pause.fill" : "play.fill", size: playIcon) {
+            transportButton(isPlaying ? "pause.fill" : "play.fill", size: playIcon, label: isPlaying ? "일시정지" : "재생") {
+                Haptics.light()
                 playOverride = !isPlaying
                 app.sendPlayPause()
             }
             Spacer(minLength: 0)
-            transportButton("forward.fill", size: sideIcon) { app.sendCommand(.next) }
+            transportButton("forward.fill", size: sideIcon, label: "다음 곡") { Haptics.light(); app.sendCommand(.next) }
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 28)
@@ -312,11 +314,16 @@ struct RemoteControlView: View {
         .opacity(linked ? 1 : 0.4)
     }
 
-    private func transportButton(_ system: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    private func transportButton(_ system: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: system).font(.system(size: size, weight: .regular))
+            Image(systemName: system)
+                .font(.system(size: size, weight: .regular))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(minWidth: 56, minHeight: 56)   // 손가락으로 누르기 쉬운 크기
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel(label)
     }
 
     // MARK: - 볼륨
@@ -349,7 +356,7 @@ struct RemoteControlView: View {
         return Button { Haptics.light(); isFiles ? app.openCurrentFolder() : app.openCurrentAlbum() } label: {
             VStack(spacing: 2) {
                 Image(systemName: isFiles ? "folder" : "square.stack").font(.system(size: 20))
-                Text(isFiles ? "폴더" : "앨범").font(.system(size: 9, weight: .semibold))
+                Text(isFiles ? "폴더" : "앨범").font(.system(size: 10, weight: .semibold))
             }
         }
         .buttonStyle(.plain)
@@ -372,10 +379,10 @@ struct RemoteControlView: View {
                 Image(systemName: app.sleepTimerEnd != nil ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 20))
                 if let end = app.sleepTimerEnd {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
-                        Text("\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분").font(.system(size: 9, weight: .semibold))
+                        Text("\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분").font(.system(size: 10, weight: .semibold))
                     }
                 } else {
-                    Text("타이머").font(.system(size: 9, weight: .semibold))
+                    Text("타이머").font(.system(size: 10, weight: .semibold))
                 }
             }
         }
@@ -394,8 +401,12 @@ struct RemoteControlView: View {
                 Haptics.light()
                 if togglesPanel { sidePanel = sidePanel == .lyrics ? nil : .lyrics } else { showLyrics = true }
             } label: {
-                Image(systemName: "quote.bubble").font(.system(size: 20))
+                VStack(spacing: 2) {
+                    Image(systemName: "quote.bubble").font(.system(size: 20))
+                    Text("가사").font(.system(size: 10, weight: .semibold))
+                }
             }
+            .accessibilityLabel("가사")
             .buttonStyle(.plain)
             .foregroundStyle(togglesPanel && sidePanel == .lyrics ? app.themeAccent : .white.opacity(0.85))
 
@@ -412,7 +423,10 @@ struct RemoteControlView: View {
                 Haptics.light()
                 if togglesPanel { sidePanel = sidePanel == .queue ? nil : .queue } else { showQueue = true }
             } label: {
-                Image(systemName: "list.bullet").font(.system(size: 20))
+                VStack(spacing: 2) {
+                    Image(systemName: "list.bullet").font(.system(size: 20))
+                    Text("대기열").font(.system(size: 10, weight: .semibold))
+                }
             }
             .accessibilityLabel("재생 대기열")
             .buttonStyle(.plain)
@@ -451,7 +465,7 @@ struct RemoteControlView: View {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")
                     .font(.system(size: 20))
                 Text(linked ? outputBadgeText : "연결")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(linked ? (outputIsConverted ? Color.orange : app.themeAccent) : .white.opacity(0.55))
         }
@@ -845,5 +859,16 @@ struct ProgressBar: View {
         guard t.isFinite, t >= 0 else { return "0:00" }
         let total = Int(t.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+
+/// 눌렀을 때 살짝 작아지고 흐려지는 버튼 스타일(카드·재생 버튼 공용).
+struct PressScaleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
