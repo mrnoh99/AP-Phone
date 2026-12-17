@@ -845,14 +845,14 @@ struct ProgressBar: View {
                 HStack {
                     Text(timeString(elapsed))
                     Spacer()
-                    Text("-" + timeString(max(0, dur - elapsed)))
+                    Text(dur > 0 ? "-" + timeString(max(0, dur - elapsed)) : "--:--")
                 }
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.6))
             }
         }
         .frame(height: 40)
-        .opacity(dur > 0 ? 1 : 0)   // 길이 정보 없으면 숨김
+        .opacity(app.playback != nil ? 1 : 0)   // 길이를 아직 모르면(파일 로딩 전) 자리는 유지하고 "--:--" 로 표시
     }
 
     private func timeString(_ t: Double) -> String {
