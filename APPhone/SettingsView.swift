@@ -21,6 +21,9 @@ struct SettingsView: View {
     @AppStorage(PredownloadPolicy.playModeKey) private var predownloadPlayMode = "slow"
     @AppStorage(PredownloadPolicy.windowOnKey) private var windowOn = false
     @AppStorage("apphone.qualityFirst") private var qualityFirst = false
+    @AppStorage("apphone.qualityPrefer") private var qualityPrefer = "pcm"
+    @AppStorage("apphone.autoScan") private var autoScan = true
+    @State private var rememberedChoices = 0
     @AppStorage(PredownloadPolicy.windowStartKey) private var windowStart = 23
     @AppStorage(PredownloadPolicy.windowEndKey) private var windowEnd = 7
     @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
@@ -59,6 +62,18 @@ struct SettingsView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    if qualityFirst {
+                        Picker("같은 곡이 FLAC·DSD 로 둘 다 있을 때", selection: $qualityPrefer) {
+                            Text("FLAC 등 PCM 우선").tag("pcm")
+                            Text("DSD 우선").tag("dsd")
+                            Text("고르지 않음(Apple Music)").tag("ask")
+                        }
+                        Button(role: .destructive) { UserDefaults.standard.removeObject(forKey: "apphone.qualityChoices"); rememberedChoices = 0 } label: {
+                            Text("기억해 둔 곡별 선택 지우기 (\(rememberedChoices)곡)")
+                        }
+                        .disabled(rememberedChoices == 0)
+                        .onAppear { rememberedChoices = (UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") ?? [:]).count }
+                    }
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
                     }
@@ -85,6 +100,16 @@ struct SettingsView: View {
                 }
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red).font(.footnote) }
+                }
+                if registry.sources.contains(where: { $0.kind == .smb }) {
+                    Section {
+                        ForEach(registry.sources.filter { $0.kind == .smb }, id: \.id) { s in
+                            ScanStatusRow(registry: registry, source: s)
+                        }
+                        Toggle("충전 중·Wi-Fi 일 때 자동으로 갱신", isOn: $autoScan)
+                    } header: { Text("폴더 목록(미리 읽어 저장)") } footer: {
+                        Text("저장해 둔 폴더 목록으로 같은 곡 파일을 찾습니다(음질 우선). 목록이 없으면 처음부터 읽고, 하루가 지나면 바뀐 부분만 다시 읽습니다.")
+                    }
                 }
                 Section("등록된 소스") {
                     if registry.sources.isEmpty {
@@ -304,5 +329,36 @@ extension SettingsView {
         handoutNote = carried
             ? "리모트로 바꿨고 대기열을 저장했습니다. 앱을 완전히 종료한 뒤 다시 여세요. 본체에 연결되면 이어서 재생합니다."
             : "리모트로 바꿨습니다. 재생 중인 대기열이 없어 넘기지 않았습니다. 앱을 완전히 종료한 뒤 다시 여세요."
+    }
+}
+
+
+/// 서버 하나의 폴더 목록 저장 상태: 저장된 폴더 수와 마지막 갱신 시각.
+private struct ScanStatusRow: View {
+    @ObservedObject var registry: SourceRegistry
+    let source: any FileSource
+    @State private var folders = 0
+
+    private var scanning: Bool { registry.libraryScans[source.id]?.isScanning == true }
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.displayName)
+                Text(statusText).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if scanning { ProgressView().controlSize(.small) }
+        }
+        .task(id: scanning) { folders = await registry.cachedFolderCount(source.id) }
+    }
+
+    private var statusText: String {
+        if scanning { return "읽는 중… \(registry.libraryScans[source.id]?.foldersScanned ?? 0)폴더" }
+        guard folders > 0 else { return "저장된 목록 없음" }
+        if let d = registry.lastScanDate(source.id) {
+            return "폴더 \(folders)개 저장 · 마지막 갱신 " + d.formatted(.relative(presentation: .named))
+        }
+        return "폴더 \(folders)개 저장"
     }
 }

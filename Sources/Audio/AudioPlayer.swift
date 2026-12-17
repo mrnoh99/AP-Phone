@@ -87,6 +87,8 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     /// Called when the queue plays out (repeat off). Used to hand over to Apple Music.
     var onQueueFinished: (() -> Void)?
+    /// 곡을 열지 못했을 때 먼저 부른다. true 를 돌려주면(대신 재생할 곡이 있음) 건너뛰기를 하지 않는다.
+    var onTrackUnplayable: ((Track) -> Bool)?
 
     /// When set, next/previous follow the live playlist order.
     @Published private(set) var activePlaylistID: UUID?
@@ -1049,6 +1051,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         isLoading = false
         DiagnosticsLog.log("error", message)
         let title = queue.indices.contains(trackIndex) ? queue[trackIndex].title : "track"
+        if queue.indices.contains(trackIndex), onTrackUnplayable?(queue[trackIndex]) == true { return }
         let next: Int? = trackIndex + 1 < queue.count ? trackIndex + 1 : (repeatMode == .all ? 0 : nil)
         guard skipUnplayable, queue.count > 1, consecutiveSkips < queue.count - 1, let next, next != trackIndex else {
             let streak = consecutiveSkips

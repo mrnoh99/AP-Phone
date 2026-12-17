@@ -474,6 +474,8 @@ struct RemoteChainItem: Codable, Hashable, Identifiable {
     var id: String = ""
     var file: RemoteQueueTrack? = nil
     var music: RemoteChainMusic? = nil
+    /// 프로토콜 26: 파일 곡이 열리지 않을 때(서버에 못 닿음) 대신 재생할 같은 곡의 Apple Music 버전
+    var fallback: RemoteChainMusic? = nil
 }
 
 /// One Apple Music song inside a chain run.

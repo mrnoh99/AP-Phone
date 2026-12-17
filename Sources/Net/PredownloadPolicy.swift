@@ -72,6 +72,18 @@ final class PredownloadPolicy {
         return start < end ? (h >= start && h < end) : (h >= start || h < end)
     }
 
+    /// 폴더 목록 자동 갱신을 해도 되는가: 셀룰러가 아니고 충전 중이어야 한다.
+    func canAutoScan() -> Bool {
+        start()
+        if expensive { return false }
+        #if canImport(UIKit)
+        let s = UIDevice.current.batteryState
+        return s == .charging || s == .full
+        #else
+        return true
+        #endif
+    }
+
     var mode: String { UserDefaults.standard.string(forKey: Self.playModeKey) ?? "slow" }
 
     /// 재생 중 천천히 받는 모드면 그 이유, 아니면 nil

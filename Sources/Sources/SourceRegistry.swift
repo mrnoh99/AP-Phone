@@ -300,6 +300,53 @@ final class SourceRegistry: ObservableObject {
         runScan(source, force: true)
     }
 
+    // MARK: 폴더 목록 자동 갱신 · 상태
+
+    static let autoScanKey = "apphone.autoScan"
+    static let autoScanInterval: TimeInterval = 24 * 3600
+    private static func scanDateKey(_ id: String) -> String { "apphone.scanDate." + id }
+
+    func lastScanDate(_ id: String) -> Date? {
+        let t = UserDefaults.standard.double(forKey: Self.scanDateKey(id))
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+    private func markScanned(_ id: String) {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.scanDateKey(id))
+    }
+
+    /// 저장해 둔 폴더 수(설정 화면의 상태 표시용)
+    func cachedFolderCount(_ id: String) async -> Int {
+        guard let smb = source(for: id) as? SMBFileSource else { return 0 }
+        return await smb.cachedFolderCount()
+    }
+
+    /// 충전 중이고 Wi-Fi 이며 재생 중이 아닐 때, 폴더 목록이 없으면 처음부터 읽고 하루가 지났으면 바뀐 부분을 다시 읽는다.
+    /// (iOS 는 평소 스캔하지 않는다 — 이것이 켜져 있을 때만 이 조건에서 한다.)
+    func autoScanIfNeeded(isPlaying: () -> Bool) {
+        guard (UserDefaults.standard.object(forKey: Self.autoScanKey) as? Bool) ?? true,
+              !isPlaying(), PredownloadPolicy.shared.canAutoScan() else { return }
+        for s in sources.compactMap({ $0 as? SMBFileSource }) {
+            guard !unreachableSMB.contains(s.id), libraryScans[s.id]?.isScanning != true else { continue }
+            let id = s.id
+            Task { [weak self] in
+                guard let self else { return }
+                let has = await s.hasCachedListings()
+                if !has {
+                    DiagnosticsLog.log("scan", "폴더 목록이 없어 자동으로 읽기 시작")
+                    self.runScan(s, force: false)
+                    return
+                }
+                let last = self.lastScanDate(id)
+                guard last == nil || Date().timeIntervalSince(last!) > Self.autoScanInterval else { return }
+                DiagnosticsLog.log("scan", "폴더 목록 자동 갱신(바뀐 부분만 다시 읽기)")
+                self.libraryScans[id] = LibraryScanProgress(isScanning: true, foldersScanned: 0)
+                let ok = await s.rescanSubtree("") != nil
+                if ok { self.markScanned(id) }
+                self.libraryScans[id]?.isScanning = false
+            }
+        }
+    }
+
     private func runScan(_ source: any FileSource, force: Bool) {
         guard let scannable = source as? any PrewarmableFileSource else { return }
         let id = source.id
@@ -315,7 +362,7 @@ final class SourceRegistry: ObservableObject {
                     self?.libraryScans[id]?.foldersScanned = count
                 }
             }
-            await MainActor.run { self?.libraryScans[id]?.isScanning = false }
+            await MainActor.run { self?.markScanned(id); self?.libraryScans[id]?.isScanning = false }
         }
     }
 

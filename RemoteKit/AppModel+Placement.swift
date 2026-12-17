@@ -71,8 +71,15 @@ extension AppModel {
     }
 
     /// 곡들을 지금 재생: 듣던 대기열이 있으면 지우지 않고 맨 앞에 끼워 넣는다(듣던 곡·남은 곡은 뒤로, 다른 엔진이어도 같다).
-    func playEntriesNow(_ entries: [QueueEntry]) {
+    func playEntriesNow(_ entries: [QueueEntry], qualityFirst: Bool = true) {
         guard !entries.isEmpty else { return }
+        if qualityFirst, qualityFirstOn, fw.isConnected {
+            Task { @MainActor in
+                if await playQualityFirst(entries) { return }
+                playEntriesNow(entries, qualityFirst: false)
+            }
+            return
+        }
         if fw.isConnected {
             Haptics.light()
             prepareAppleMusicEngine()

@@ -90,6 +90,7 @@ struct APPhoneApp: App {
                     // 한 엔진의 재생이 끝나면 예약해 둔 다른 엔진으로 이어 간다
                     player.chainPendingProvider = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
                     player.onQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
+                    player.onTrackUnplayable = { [weak remoteServer] t in remoteServer?.handleUnplayableFile(t) ?? false }
                     appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
                     remoteServer.musicPrepare = { [weak appleMusic] songs in appleMusic?.prepareChainedMusic(songs) }
                     appleMusic.prewarmNextFile = { [weak remoteServer] in remoteServer?.prewarmChainHead() }
@@ -115,6 +116,7 @@ struct APPhoneApp: App {
                     if scenePhase == .active {
                         registry.refreshSMBPasswords()      // iCloud 키체인으로 비밀번호가 뒤늦게 도착했으면 다시 연결
                         Task { await registry.refreshSMBReachability() }
+                        registry.autoScanIfNeeded(isPlaying: { player.isPlaying || player.isLoading })
                     }
                 }
                 .task { await registry.refreshSMBReachability() }

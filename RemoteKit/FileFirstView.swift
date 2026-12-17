@@ -24,11 +24,14 @@ extension AppModel {
               let res = await fw.matchFiles(entries.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 6),
               res.results.count == entries.count, res.indexedFolders > 0 else { return (plain, 0, false) }
         var files = 0
+        let mem = UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") as? [String: String] ?? [:]
         let items = zip(entries, res.results).map { e, r -> PendingItem in
-            guard r.status == "found", let c = r.candidates.first else { return PendingItem(entry: e) }
+            guard let c = FileFirstChoices.resolve(title: e.title, artist: e.artist, result: r, memory: mem) else { return PendingItem(entry: e) }
             files += 1
-            return PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path,
-                                                        title: (c.name as NSString).deletingPathExtension))
+            var p = PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path,
+                                                         title: (c.name as NSString).deletingPathExtension))
+            p.fallback = e
+            return p
         }
         return (items, files, true)
     }
@@ -68,6 +71,8 @@ struct FileFirstSheet: View {
     @State private var chosen: [Int: FWRemoteMatchCandidate] = [:]
     @State private var indexCount = 0
     @State private var failed = false
+    /// 사용자가 직접 바꾼 곡(재생할 때 기억해 둔다)
+    @State private var touched: Set<Int> = []
     @State private var loaded = false
 
     private var foundCount: Int { rows.filter { $0.result.status == "found" }.count }
@@ -134,9 +139,9 @@ struct FileFirstSheet: View {
             }
             if row.result.status == "ambiguous" {
                 Menu {
-                    Button("Apple Music 으로") { chosen[row.id] = nil }
+                    Button("Apple Music 으로") { chosen[row.id] = nil; touched.insert(row.id) }
                     ForEach(row.result.candidates, id: \.path) { c in
-                        Button(c.path) { chosen[row.id] = c }
+                        Button(c.path) { chosen[row.id] = c; touched.insert(row.id) }
                     }
                 } label: {
                     Text(chosen[row.id].map { "선택: \($0.name)" } ?? "후보 \(row.result.candidates.count)개 — 눌러서 고르기")
@@ -154,7 +159,7 @@ struct FileFirstSheet: View {
         case "found":
             Toggle("파일", isOn: Binding(
                 get: { chosen[row.id] != nil },
-                set: { chosen[row.id] = $0 ? row.result.candidates.first : nil }))
+                set: { chosen[row.id] = $0 ? row.result.candidates.first : nil; touched.insert(row.id) }))
                 .labelsHidden()
         case "ambiguous":
             Image(systemName: chosen[row.id] != nil ? "doc.fill" : "questionmark.circle").foregroundStyle(.orange)
@@ -179,17 +184,22 @@ struct FileFirstSheet: View {
             rows = list.enumerated().map { Row(id: $0.offset, entry: $0.element, result: res.results[$0.offset]) }
             indexCount = res.indexedFolders
             chosen = Dictionary(uniqueKeysWithValues: rows.compactMap { r in
-                r.result.status == "found" ? r.result.candidates.first.map { (r.id, $0) } : nil
+                FileFirstChoices.resolve(title: r.entry.title, artist: r.entry.artist, result: r.result).map { (r.id, $0) }
             })
             loaded = true
         }
     }
 
     private func play() {
+        for r in rows where touched.contains(r.id) {
+            FileFirstChoices.remember(title: r.entry.title, artist: r.entry.artist, choice: chosen[r.id])
+        }
         let items: [PendingItem] = rows.map { r in
             if let c = chosen[r.id] {
                 let name = (c.name as NSString).deletingPathExtension
-                return PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path, title: name))
+                var p = PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path, title: name))
+                p.fallback = r.entry
+                return p
             }
             return PendingItem(entry: r.entry)
         }

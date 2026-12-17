@@ -589,8 +589,15 @@ final class AppModel: ObservableObject {
     }
 
     /// 지정한 곡들을 이 순서의 재생 큐로 만들어 첫 곡부터 재생한다('지금 재생' / '여기서부터 재생').
-    func playEntries(_ entries: [QueueEntry]) {
+    func playEntries(_ entries: [QueueEntry], qualityFirst: Bool = true) {
         guard !entries.isEmpty else { return }
+        if qualityFirst, qualityFirstOn, fw.isConnected {
+            Task { @MainActor in
+                if await playQualityFirst(entries) { return }
+                playEntries(entries, qualityFirst: false)
+            }
+            return
+        }
         playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries))
     }
 

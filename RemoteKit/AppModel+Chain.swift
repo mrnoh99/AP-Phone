@@ -7,6 +7,7 @@ struct PendingItem: Identifiable {
     var id: String = UUID().uuidString   // 이 폰가 정한 항목 id(보내기 전에는 임시 값)
     var file: FWRemoteQueueTrack?   // 외장하드 파일 곡
     var entry: QueueEntry?          // Apple Music 곡
+    var fallback: QueueEntry?       // 파일 곡이 열리지 않을 때 대신 재생할 Apple Music 곡
 
     init(file: FWRemoteQueueTrack) { self.file = file }
     init(entry: QueueEntry) { self.entry = entry }
@@ -21,7 +22,11 @@ struct PendingItem: Identifiable {
 
     /// 이 폰로 보내는 모양(id 는 이 폰가 새로 정한다)
     var wire: FWRemoteChainItem {
-        if let f = file { return FWRemoteChainItem(file: f) }
+        if let f = file {
+            return FWRemoteChainItem(file: f, fallback: fallback.map {
+                FWRemoteChainMusic(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID)
+            })
+        }
         let e = entry ?? QueueEntry(id: "", title: "")
         return FWRemoteChainItem(music: FWRemoteChainMusic(id: e.id, title: e.title, artist: e.artist, storeID: e.storeID))
     }

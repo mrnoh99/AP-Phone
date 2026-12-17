@@ -471,6 +471,8 @@ struct FWRemoteChainItem: Codable, Hashable, Identifiable {
     var id: String = ""
     var file: FWRemoteQueueTrack? = nil
     var music: FWRemoteChainMusic? = nil
+    /// 프로토콜 26: 파일 곡이 열리지 않을 때(서버에 못 닿음) 대신 재생할 같은 곡의 Apple Music 버전
+    var fallback: FWRemoteChainMusic? = nil
 }
 
 /// One Apple Music song inside a chain run.

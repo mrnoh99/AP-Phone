@@ -769,7 +769,7 @@ struct LibraryCollectionView: View {
             } else if shuffle == true {
                 entries.shuffle()
             }
-            app.playEntriesNow(entries)
+            app.playEntriesNow(entries, qualityFirst: false)
             return
         }
         app.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id,

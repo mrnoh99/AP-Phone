@@ -2022,10 +2022,31 @@ enum ChainEngine { case files, music }
 extension RemoteControlServer {
     nonisolated static func engine(of item: RemoteChainItem) -> ChainEngine { item.file != nil ? .files : .music }
 
+    /// 파일 곡 → 열리지 않을 때 대신 재생할 Apple Music 곡(음질 우선 재생이 함께 보낸다)
+    private var fileFallbacks: [String: RemoteChainMusic] = [:]
+
+    /// 파일 곡이 열리지 않을 때(서버에 못 닿음): 대신할 Apple Music 곡이 있으면 그것을 재생하고,
+    /// 남은 파일 곡들은 예약 목록 맨 앞으로 옮겨 Apple Music 곡이 끝난 뒤 이어지게 한다. 처리했으면 true.
+    func handleUnplayableFile(_ t: Track) -> Bool {
+        guard let m = fileFallbacks[t.sourceID + "\n" + t.path], activeEngine == .files else { return false }
+        fileFallbacks[t.sourceID + "\n" + t.path] = nil
+        AppLog.shared.add("대기열", "파일을 열지 못해 Apple Music 으로 대신 재생 — \(m.title)")
+        let rest = takePlaying(includeCurrent: false)
+        chain.insert(contentsOf: rest, at: 0)
+        startRun([RemoteChainItem(id: UUID().uuidString, music: m)])
+        broadcastChain()
+        return true
+    }
+
     private func fresh(_ items: [RemoteChainItem]) -> [RemoteChainItem] {
         items.filter { $0.file != nil || $0.music != nil }.map {
             var copy = $0
             copy.id = UUID().uuidString
+            if let f = copy.file, let fb = copy.fallback {
+                if fileFallbacks.count > 2000 { fileFallbacks.removeAll() }
+                fileFallbacks[f.sourceID + "\n" + f.path] = fb
+            }
+            copy.fallback = nil
             return copy
         }
     }
