@@ -355,8 +355,17 @@ final class FWPlayerClient: ObservableObject {
     private func connect() {
         guard started else { return }
         // AP-Phone: 엔진 리스너가 다시 올라와 포트가 바뀌었을 수 있다
-        if LocalLoopback.isOn, let port = LocalLoopback.filePort {
-            endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+        if LocalLoopback.isOn {
+            if let port = LocalLoopback.filePort {
+                endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
+            } else {
+                // 엔진 리스너가 아직 준비 안 됨(다시 올리는 중) — 포트가 적힐 때까지 기다렸다가 붙는다
+                endpoint = nil
+                teardown()
+                status = .searching
+                startLocal()
+                return
+            }
         }
         // 첫 시도는 지난번 주소(있으면)로 바로, 그다음부터는 Bonjour 로 찾은 최신 주소를 우선한다
         if attempt > 0, let fresh = bonjourEndpoint { endpoint = fresh }

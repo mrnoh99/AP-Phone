@@ -361,6 +361,8 @@ final class RemoteControlServer: ObservableObject {
     func refreshListenerAfterBackground(force: Bool) {
         guard listener != nil || !isRestarting else { return }
         guard force || !isListening else { return }
+        // 옛 포트는 이제 닫힌다 — 새 리스너가 준비될 때까지 화면이 죽은 포트로 붙지 않게 지운다
+        UserDefaults.standard.removeObject(forKey: "apphone.local.filePort")
         listener?.cancel()
         listener = nil
         isRestarting = false
@@ -380,6 +382,7 @@ final class RemoteControlServer: ObservableObject {
     private func scheduleListenerRestart() {
         guard !isRestarting else { return }
         isRestarting = true
+        UserDefaults.standard.removeObject(forKey: "apphone.local.filePort")
         listener?.cancel()
         listener = nil
         Task { @MainActor [weak self] in
