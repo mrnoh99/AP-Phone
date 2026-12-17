@@ -355,7 +355,7 @@ struct RemoteControlView: View {
         let isFiles = app.activeEngine == .files
         return Button { Haptics.light(); isFiles ? app.openCurrentFolder() : app.openCurrentAlbum() } label: {
             VStack(spacing: 2) {
-                Image(systemName: isFiles ? "folder" : "square.stack").font(.system(size: 20))
+                Image(systemName: isFiles ? "folder" : "square.stack").font(.system(size: 20)).frame(width: 30, height: 26)
                 Text(isFiles ? "폴더" : "앨범").font(.system(size: 10, weight: .semibold))
             }
         }
@@ -376,7 +376,7 @@ struct RemoteControlView: View {
             }
         } label: {
             VStack(spacing: 2) {
-                Image(systemName: app.sleepTimerEnd != nil ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 20))
+                Image(systemName: app.sleepTimerEnd != nil ? "moon.zzz.fill" : "moon.zzz").font(.system(size: 20)).frame(width: 30, height: 26)
                 if let end = app.sleepTimerEnd {
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         Text("\(max(1, Int(ceil(end.timeIntervalSinceNow / 60))))분").font(.system(size: 10, weight: .semibold))
@@ -402,7 +402,7 @@ struct RemoteControlView: View {
                 if togglesPanel { sidePanel = sidePanel == .lyrics ? nil : .lyrics } else { showLyrics = true }
             } label: {
                 VStack(spacing: 2) {
-                    Image(systemName: "quote.bubble").font(.system(size: 20))
+                    Image(systemName: "quote.bubble").font(.system(size: 20)).frame(width: 30, height: 26)
                     Text("가사").font(.system(size: 10, weight: .semibold))
                 }
             }
@@ -424,7 +424,7 @@ struct RemoteControlView: View {
                 if togglesPanel { sidePanel = sidePanel == .queue ? nil : .queue } else { showQueue = true }
             } label: {
                 VStack(spacing: 2) {
-                    Image(systemName: "list.bullet").font(.system(size: 20))
+                    Image(systemName: "list.bullet").font(.system(size: 20)).frame(width: 30, height: 26)
                     Text("대기열").font(.system(size: 10, weight: .semibold))
                 }
             }
@@ -463,7 +463,7 @@ struct RemoteControlView: View {
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")
-                    .font(.system(size: 20))
+                    .font(.system(size: 20)).frame(width: 30, height: 26)
                 Text(linked ? outputBadgeText : "연결")
                     .font(.system(size: 10, weight: .semibold))
             }
