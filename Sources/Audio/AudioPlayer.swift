@@ -272,7 +272,24 @@ final class AudioPlayer: NSObject, ObservableObject {
     #endif
 
     /// The gain actually applied to the signal.
-    var effectiveVolume: Double { (bitPerfectMode || isDoPPlayback) ? 1.0 : volume }
+    var effectiveVolume: Double {
+        if bitPerfectMode || isDoPPlayback { return 1.0 }
+        return volume * normalizationFactor
+    }
+
+    /// 지금 곡의 음량 보정값(dB, ReplayGain 태그). 없거나 자동 조절이 꺼져 있으면 nil.
+    @Published private(set) var loudnessRawDB: Double?
+    /// 음량 자동 조절로 곱하는 크기(1 = 그대로). 비트 퍼펙트·DSD 에서는 쓰지 않는다.
+    var normalizationFactor: Double {
+        guard LoudnessNormalizer.isOn, let raw = loudnessRawDB else { return 1 }
+        return LoudnessNormalizer.factor(rawDB: raw, headroom: LoudnessNormalizer.headroom)
+    }
+
+    /// 재생을 시작하기 전에 파일 태그에서 음량 보정값을 읽는다(헤더만 읽는다).
+    func loadLoudness(from url: URL) {
+        guard LoudnessNormalizer.isOn else { loudnessRawDB = nil; return }
+        loudnessRawDB = LoudnessNormalizer.rawGain(tags: FlacTags.read(from: url), mode: LoudnessNormalizer.mode)
+    }
 
     /// True when the hardware isn't running at the track's native rate, i.e. the
     /// system is resampling (usually because the DAC doesn't support that rate).
@@ -1187,6 +1204,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 throw error
             }
             newPlayer.delegate = self
+            loadLoudness(from: playable.url)
             newPlayer.volume = Float(effectiveVolume)
             newPlayer.enableRate = false // no time-stretch/rate resampling in the path
             newPlayer.prepareToPlay()
@@ -1713,6 +1731,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         backend.onFailed = { [weak self] message in
             Task { @MainActor in self?.handleStreamFailure(message, track: track, sourceID: sourceID) }
         }
+        loudnessRawDB = nil
         backend.volume = Float(effectiveVolume)
         DiagnosticsLog.log("play", "live engine: \(plan.label), output \(plan.outputRate) Hz\(plan.useDoP ? ", DoP" : "")"
                            + (backend.decimation > 1 ? " (file \(Int(backend.sourceRate)) Hz reduced ÷\(backend.decimation) to match the device)" : ""))

@@ -1322,6 +1322,18 @@ final class RemoteControlServer: ObservableObject {
             }
             lines.append(line)
         }
+        if LoudnessNormalizer.isOn {
+            if let raw = player.loudnessRawDB {
+                if player.bitPerfectMode || player.isDoPPlayback {
+                    lines.append(LoudnessNormalizer.advice(rawDB: raw) + " (비트 퍼펙트라 앱은 바꾸지 않음)")
+                } else {
+                    let f = player.normalizationFactor
+                    lines.append(String(format: "음량 자동 조절: %.1f dB 적용", 20 * log10(f)))
+                }
+            } else if !player.isDoPPlayback {
+                lines.append("음량 자동 조절: 이 파일에 ReplayGain 태그가 없음")
+            }
+        }
         if let line = playingServerLine(for: track) { lines.append(line) }
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }

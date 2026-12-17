@@ -24,6 +24,8 @@ struct SettingsView: View {
     @AppStorage("apphone.qualityPrefer") private var qualityPrefer = "pcm"
     @AppStorage("apphone.autoScan") private var autoScan = true
     @State private var rememberedChoices = 0
+    @AppStorage("apphone.normMode") private var normMode = "off"
+    @AppStorage("apphone.normHeadroom") private var normHeadroom = 6.0
     @AppStorage(PredownloadPolicy.windowStartKey) private var windowStart = 23
     @AppStorage(PredownloadPolicy.windowEndKey) private var windowEnd = 7
     @AppStorage(NetworkQuality.modeKey) private var slowWifiMode = 0
@@ -73,6 +75,21 @@ struct SettingsView: View {
                         }
                         .disabled(rememberedChoices == 0)
                         .onAppear { rememberedChoices = (UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") ?? [:]).count }
+                    }
+                    Picker("음량 자동 조절 (ReplayGain)", selection: $normMode) {
+                        Text("끔").tag("off")
+                        Text("앨범 기준").tag("album")
+                        Text("곡 기준").tag("track")
+                    }
+                    if normMode != "off" {
+                        Picker("여유(올릴 수 있는 폭)", selection: $normHeadroom) {
+                            Text("3 dB").tag(3.0)
+                            Text("6 dB (권장)").tag(6.0)
+                            Text("9 dB").tag(9.0)
+                            Text("12 dB").tag(12.0)
+                        }
+                        Text("파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일·DSD 는 그대로입니다.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Toggle(isOn: $player.bitPerfectMode) {
                         Label("비트퍼펙트 모드", systemImage: "waveform")
