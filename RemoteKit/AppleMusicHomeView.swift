@@ -222,6 +222,8 @@ struct AppleMusicHomeView: View {
                 }
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
+                // 위에 떠 있는 "연결 끊김/본체 선택" 알약(전체 화면 공통)이 이 줄과 첫 제목을 가리지 않게 그 높이만큼 비운다
+                .padding(.top, !LocalLoopback.isOn && !app.fw.isConnected ? 46 : 0)
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     HomeCarousel(section: section, featured: index == 0)
                 }
