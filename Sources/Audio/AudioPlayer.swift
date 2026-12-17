@@ -312,7 +312,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 self.loudnessMeasuring = false
                 guard self.currentTrack?.id == trackID else { return }
                 self.loudnessRawDB = raw
-                self.player?.setVolume(Float(self.effectiveVolume), fadeDuration: 2)
+                self.player?.volume = Float(self.effectiveVolume)
             }
         }
     }
