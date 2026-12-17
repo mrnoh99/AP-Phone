@@ -10,6 +10,8 @@ final class RemoteControlServer: ObservableObject {
     unowned let player: AudioPlayer
     /// 지금 엔진의 대기열이 끝나면 차례로 재생할 곡들. 아이패드가 소유한다(리모컨은 보여 주고 편집 명령만 보낸다).
     @Published var chain: [RemoteChainItem] = []
+    /// 파일 곡 → 열리지 않을 때 대신 재생할 Apple Music 곡(음질 우선 재생이 함께 보낸다)
+    var fileFallbacks: [String: RemoteChainMusic] = [:]
     /// 방금 시작한 엔진(앱 상태가 따라오기 전의 짧은 구간 동안 쓰는 힌트)
     var engineHint: (engine: ChainEngine, at: Date)?
     /// Apple Music 구간을 재생하는 동작(AllPlayerApp 이 연결)
@@ -2021,9 +2023,6 @@ enum ChainEngine { case files, music }
 
 extension RemoteControlServer {
     nonisolated static func engine(of item: RemoteChainItem) -> ChainEngine { item.file != nil ? .files : .music }
-
-    /// 파일 곡 → 열리지 않을 때 대신 재생할 Apple Music 곡(음질 우선 재생이 함께 보낸다)
-    private var fileFallbacks: [String: RemoteChainMusic] = [:]
 
     /// 파일 곡이 열리지 않을 때(서버에 못 닿음): 대신할 Apple Music 곡이 있으면 그것을 재생하고,
     /// 남은 파일 곡들은 예약 목록 맨 앞으로 옮겨 Apple Music 곡이 끝난 뒤 이어지게 한다. 처리했으면 true.
