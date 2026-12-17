@@ -43,7 +43,9 @@ final class LoudnessMeterTests: XCTestCase {
     func testHalfAmplitudeIsSixDbQuieter() throws {
         let a = LoudnessMeter(sampleRate: 48000, channels: 1); a.process([sine(1, seconds: 5)])
         let b = LoudnessMeter(sampleRate: 48000, channels: 1); b.process([sine(0.5, seconds: 5)])
-        XCTAssertEqual(try XCTUnwrap(a.integratedLoudness()) - try XCTUnwrap(b.integratedLoudness()), 6.02, accuracy: 0.1)
+        let la = try XCTUnwrap(a.integratedLoudness())
+        let lb = try XCTUnwrap(b.integratedLoudness())
+        XCTAssertEqual(la - lb, 6.02, accuracy: 0.1)
     }
 
     func testSilenceAndTooShortGiveNil() {
