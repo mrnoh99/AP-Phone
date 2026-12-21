@@ -318,7 +318,18 @@ extension View {
     /// 스크롤 목록 맨 아래에 여유 공간을 둬서, 하단 미니플레이어 위로 마지막 항목이 한 줄 더 올라오게 한다.
     func bottomClearance(_ height: CGFloat? = nil) -> some View {
         // iOS 26 의 떠 있는 하단 액세서리 미니플레이어는 더 높고 콘텐츠 위로 겹치므로 여유를 더 준다
-        contentMargins(.bottom, height ?? (usesBottomAccessory ? 104 : 64), for: .scrollContent)
+        modifier(ListClearance(bottom: height ?? (usesBottomAccessory ? 104 : 64)))
+    }
+}
+
+/// 목록 아래(미니플레이어)와 위(연결 띠가 떠 있을 때만)에 여유를 둔다. 띠가 없으면 위쪽은 시스템 기본값 그대로다.
+private struct ListClearance: ViewModifier {
+    let bottom: CGFloat
+    @Environment(\.hostBannerVisible) private var bannerVisible
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.bottom, bottom, for: .scrollContent)
+            .contentMargins(.top, bannerVisible ? 46 : nil, for: .scrollContent)
     }
 }
 

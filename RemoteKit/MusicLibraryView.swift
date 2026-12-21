@@ -43,10 +43,7 @@ struct RemoteRootView: View {
 
     private var mainContent: some View {
         tabs
-            .overlay(alignment: .top) {
-                // 내비게이션 바(뒤로 가기·안테나 버튼이 있는 줄) 아래에 띄워 버튼을 가리지 않는다
-                HostPINPrompt(fw: app.fw).padding(.top, 58)
-            }
+            .modifier(HostBanner(fw: app.fw))
             .onChange(of: app.remoteTab) { _, _ in Haptics.selection() }   // 하단 탭 전환
             .sheet(isPresented: nowPlayingBinding(regular: false)) {
                 RemoteControlView(app: app, net: net)
@@ -1576,6 +1573,28 @@ private struct FullAlbumInlineList: View {
 }
 
 
+private struct HostBannerVisibleKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// 화면 위에 "연결 끊김/본체 선택/PIN" 띠가 떠 있는지. 목록들이 첫 줄을 그만큼 내린다(`bottomClearance` 가 읽는다).
+    var hostBannerVisible: Bool {
+        get { self[HostBannerVisibleKey.self] }
+        set { self[HostBannerVisibleKey.self] = newValue }
+    }
+}
+
+/// 연결 띠를 띄우고, 그 사실을 아래 화면들에 알린다.
+private struct HostBanner: ViewModifier {
+    @ObservedObject var fw: FWPlayerClient
+    func body(content: Content) -> some View {
+        content
+            .environment(\.hostBannerVisible, !LocalLoopback.isOn && !fw.isConnected)
+            .overlay(alignment: .top) {
+                // 내비게이션 바(뒤로 가기·안테나 버튼이 있는 줄) 아래에 띄워 버튼을 가리지 않는다
+                HostPINPrompt(fw: fw).padding(.top, 58)
+            }
+    }
+}
+
 /// 리모트 역할: 본체가 PIN 을 요구하면(PIN 이 바뀌었거나 처음 연결) 어느 탭에서든 맨 위에 "PIN 입력" 띠가 뜨고,
 /// 누르거나 자동으로 입력창이 열린다. 입력한 PIN 은 Apple Music 연결 코드로도 쓰인다(FWPlayerClient.onAuthenticated).
 private struct HostPINPrompt: View {
@@ -1587,9 +1606,9 @@ private struct HostPINPrompt: View {
     private var needs: Bool { !LocalLoopback.isOn && (fw.needsPINEntry || fw.status == .awaitingPIN) }
     /// 본체가 둘 이상 보이는데 아직 어느 것에도 연결되지 않았다
     private var needsHostChoice: Bool {
-        guard !LocalLoopback.isOn, !fw.isConnected, !fw.players.isEmpty else { return false }
+        guard !LocalLoopback.isOn, !fw.isConnected else { return false }
         // 둘 이상 보이거나, 쓰던 본체는 안 보이고 다른 본체만 보일 때(자동으로 갈아타지 않으므로 직접 고르게 한다)
-        return fw.players.count > 1 || !fw.players.contains { $0.name == fw.lastPlayerName }
+        return fw.players.count > 1 || fw.otherHostOnly != nil
     }
 
     var body: some View {
@@ -1632,8 +1651,9 @@ private struct HostPINPrompt: View {
             }
             Button("취소", role: .cancel) {}
         }
-        .onChange(of: needsHostChoice) { _, now in if now { showHostPicker = true } }
-        .onAppear { if needsHostChoice { showHostPicker = true } }
+        // 자동으로 여는 것은 여럿일 때만. 쓰던 본체가 잠깐 안 보이는 경우(하나)는 띠만 띄우고 누를 때 연다
+        .onChange(of: needsHostChoice) { _, now in if now, fw.players.count > 1 { showHostPicker = true } }
+        .onAppear { if needsHostChoice, fw.players.count > 1 { showHostPicker = true } }
         .onChange(of: needs) { _, now in if now { pin = ""; show = true } }
         .onAppear { if needs { pin = ""; show = true } }
         .alert("본체 PIN", isPresented: $show) {

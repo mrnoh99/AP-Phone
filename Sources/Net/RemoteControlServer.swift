@@ -370,8 +370,10 @@ final class RemoteControlServer: ObservableObject {
         // 옛 등록이 내려갈 시간을 준 뒤에 새로 올린다.
         guard !isRelisting else { return }
         isRelisting = true
+        // 단독은 Bonjour 광고가 없어 이름이 겹칠 일이 없으므로 거의 바로 올린다(앞으로 올 때마다 2초씩 끊겨 보이지 않게)
+        let advertises = UserDefaults.standard.bool(forKey: "apphone.advertise")
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: advertises ? 2_000_000_000 : 200_000_000)
             guard let self else { return }
             self.isRelisting = false
             self.startListener()

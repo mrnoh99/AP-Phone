@@ -41,7 +41,14 @@ final class FWPlayerClient: ObservableObject {
         }
     }
 
-    @Published private(set) var status: Status = .idle
+    @Published private(set) var status: Status = .idle {
+        didSet {
+            if status == .connected || status == .awaitingPIN || status == .idle { unattachedSince = nil }
+            else if unattachedSince == nil { unattachedSince = Date() }
+        }
+    }
+    /// 못 붙은 상태가 시작된 때. 방금 끊긴 것과 오래 못 붙는 것을 구별한다.
+    private var unattachedSince: Date?
     @Published private(set) var players: [FWDiscoveredPlayer] = []
     @Published private(set) var playerName: String?
     @Published private(set) var needsPINEntry = false
@@ -143,7 +150,8 @@ final class FWPlayerClient: ObservableObject {
             while !Task.isCancelled {
                 let done: Bool = await MainActor.run {
                     guard let self, self.started else { return true }
-                    guard self.endpoint == nil, let port = LocalLoopback.filePort else { return false }
+                    if self.endpoint != nil { return true }   // 다른 경로(재연결)가 이미 붙는 중 — 계속 돌며 기다리지 않는다
+                    guard let port = LocalLoopback.filePort else { return false }
                     self.playerName = "이 기기"
                     self.currentPlayerName = "이 기기"
                     self.endpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
@@ -302,6 +310,14 @@ final class FWPlayerClient: ObservableObject {
     /// 지정한 플레이어에 연결한다(여럿이 보일 때 사용자가 고른 경우 포함).
     /// 마지막으로 연결했던 본체 이름(여러 대가 보일 때 표시용)
     var lastPlayerName: String? { UserDefaults.standard.string(forKey: Self.lastPlayerKey) }
+
+    /// 쓰던 본체는 안 보이고 다른 본체 하나만 보여서 자동으로 붙지 않고 있는 경우의 그 본체.
+    /// 처음 연결(쓰던 본체 없음)이나 이미 그 본체에 붙는 중이면 nil — PIN 입력창과 겹쳐 뜨지 않게 한다.
+    var otherHostOnly: FWDiscoveredPlayer? {
+        guard players.count == 1, let p = players.first, let last = lastPlayerName,
+              p.name != last, p.name != currentPlayerName else { return nil }
+        return p
+    }
 
     func connect(to player: FWDiscoveredPlayer) {
         UserDefaults.standard.set(player.name, forKey: Self.lastPlayerKey)
@@ -504,15 +520,19 @@ final class FWPlayerClient: ObservableObject {
     /// 포그라운드로 돌아와야 붙던 문제를 줄이기 위한 것이다. 연결 중·PIN 입력 중에는 건드리지 않는다.
     func healIfDisconnected() {
         guard started, !isBackgrounded else { return }
-        // AP-Phone: 20초 넘게 이 기기의 엔진에 못 붙고 있으면 엔진의 접속 창구가 죽은 것일 수 있어 새로 올리게 한다
-        if LocalLoopback.isOn, status != .connected, status != .awaitingPIN {
+        // AP-Phone: 15초 넘게 이 기기의 엔진에 못 붙고 있으면 엔진의 접속 창구가 죽은 것일 수 있어 새로 올리게 한다
+        // (이 함수는 20초마다 불리므로, 막 붙는 중에 걸린 것이면 멀쩡한 창구를 닫지 않는다)
+        if LocalLoopback.isOn, let since = unattachedSince, Date().timeIntervalSince(since) > 15 {
+            unattachedSince = Date()
             AppLog.shared.add("AllPlayer", "이 기기의 엔진에 못 붙어 접속 창구를 다시 올림")
-            NotificationCenter.default.post(name: .apphoneRestartLocalListener, object: nil)
+            rescan()   // 접속 창구를 새로 올리고 새 포트를 기다렸다가 붙는다
+            return
         }
         switch status {
         case .searching, .failed:
             AppLog.shared.add("AllPlayer", "연결이 안 되어 있어 다시 시도")
-            if endpoint != nil { reconnect() } else { rescan() }
+            if endpoint != nil { reconnect() }
+            else if !LocalLoopback.isOn { rescan() }   // 단독·본체는 새 포트를 이미 기다리는 중이다(startLocal)
         default:
             break
         }

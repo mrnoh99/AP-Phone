@@ -372,14 +372,16 @@ final class AppModel: ObservableObject {
                 if np.artworkJPEG == nil, let id = np.artworkID {
                     if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
                     else {
-                        artPending = true; self.requestArtwork(id)
-                        // 2.5초가 지나도 아트가 안 오면(요청·응답 유실) 한 번 더 요청한다
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                        artPending = true
+                        let firstRequest = !self.pendingArtwork.contains(id)
+                        self.requestArtwork(id)
+                        // 2.5초가 지나도 아트가 안 오면(요청·응답 유실) 한 번 더 요청한다(같은 곡 정보가 여러 번 와도 예약은 한 번만)
+                        if firstRequest { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
                             guard let self, let cur = self.nowPlaying, cur.artworkID == id, cur.artworkJPEG == nil else { return }
                             if let d = self.remoteArtwork.value(for: id) {
                                 var np = cur; np.artworkJPEG = d; self.nowPlaying = np; self.updateAccent(from: d)
                             } else { self.pendingArtwork.remove(id); self.requestArtwork(id) }
-                        }
+                        } }
                     }
                 } else if let d = np.artworkJPEG, let id = np.artworkID {
                     self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우

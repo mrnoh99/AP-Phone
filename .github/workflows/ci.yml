@@ -83,7 +83,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A AP-Phone.xcodeproj
+          git add -A AP-Phone.xcodeproj Support/Info.plist
           if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
           git commit -m "chore: AP-Phone.xcodeproj 갱신 (xcodegen)"
           git push origin HEAD:main

@@ -17,7 +17,7 @@ packages:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "192"
+    CURRENT_PROJECT_VERSION: "193"
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: 9AWEB9NYHH     # Jaisung Noh 개인 팀 (자동 서명)
@@ -75,6 +75,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         NSAppleMusicUsageDescription: "AllPlayer plays and controls your Apple Music library and looks up album artwork, release year, and genre in the Apple Music catalog."
+        NSAppleEventsUsageDescription: "Mac에서 Music 앱의 현재 재생 곡 정보를 읽기 위해 Apple Events 접근이 필요합니다."
         NSBonjourServices:
           - _allplayer._tcp
           - _phonetopad._tcp
@@ -82,6 +83,8 @@ targets:
           - _ammusic-rc._udp
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         # iPad: 세로·가로 모두(가로에서는 재생 화면이 앨범아트 + 컨트롤 2단으로 바뀐다)
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
@@ -89,7 +92,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UTExportedTypeDeclarations:
-          - UTTypeIdentifier: com.mrnoh99.apphone.track
+          - UTTypeIdentifier: com.mrnoh99.allplayer.track   # Track.swift 의 UTType 과 같아야 한다
             UTTypeDescription: AllPlayer Track
             UTTypeConformsTo:
               - public.data

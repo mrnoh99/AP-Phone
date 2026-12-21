@@ -597,6 +597,8 @@ final class AppleMusicHost: ObservableObject {
         case .setFavorite:
             if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted) }
         case .requestArtwork:
+            // 방금 먼저 보낸 아트를 리모컨이 도착 전에 요청한 것이면 같은 이미지를 두 번 보내지 않는다(못 받았으면 2.5초 뒤 다시 요청해 온다)
+            if cmd.artworkID == lastPushedArtworkID, Date().timeIntervalSince(lastPushedArtworkAt) < 2 { break }
             if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
             }
@@ -925,6 +927,7 @@ final class AppleMusicHost: ObservableObject {
             // 리모컨 캐시에 없으면 그쪽이 기존처럼 요청하므로 놓쳐도 복구된다.
             if id != lastPushedArtworkID {
                 lastPushedArtworkID = id
+                lastPushedArtworkAt = Date()
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: art)))
             }
             return
@@ -932,6 +935,7 @@ final class AppleMusicHost: ObservableObject {
         multipeer.send(Packet(nowPlaying: wire))
     }
     private var lastPushedArtworkID: String?
+    private var lastPushedArtworkAt = Date.distantPast
 
     private static func artworkHash(_ data: Data) -> String {
         SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()

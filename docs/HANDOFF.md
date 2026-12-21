@@ -1,5 +1,7 @@
 # AP-Phone 인수인계 문서
 
+> 홈 화면에 보이는 앱 이름은 **AllPlayer** 다. 저장소·Xcode 프로젝트·번들 ID·코드 안의 이름은 AP-Phone/apphone 그대로 둔다(바꾸면 저장된 설정이 사라진다).
+
 작성 시점: 빌드 81 (`main`). 이 문서는 다음 작업자(사람 또는 Claude 세션)가 맥락 없이 바로 이어 갈 수 있게 정리한 것이다.
 기기 검증 여부는 항상 "CI 통과"와 "기기에서 확인됨"을 구분해 적는다. 아래 "검증 상태"를 보라.
 
@@ -33,6 +35,7 @@ docs/        검증-체크리스트.md, sync-base.txt, 이 문서
 project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 커밋한다)
 ```
 
+- **Info.plist 는 `project.yml` 에서 생성된다.** 값은 `project.yml` 에서 고친다(CI 가 생성본을 커밋한다). 직접 고친 값은 다음 생성 때 사라진다.
 - `Sources/` 는 AllPlayer, `RemoteKit/` 은 AllPlayerRemote 에서 가져온 코드다. **원본을 고치면 여기에도 반영한다**(기준 커밋은 `docs/sync-base.txt`, 확인은 `scripts/sync-check.sh`).
 - 프로토콜 파일은 두 벌이다: `Sources/Protocol/RemoteProtocol.swift`(엔진) ↔ `RemoteKit/FWProtocol.swift`(리모컨). 필드를 추가할 때는 **양쪽에, 옵셔널(`= nil`)로** 넣는다.
 - 엔진 쪽(`Sources/`)과 화면 쪽(`RemoteKit/`)은 서로의 타입을 모른다. 데이터는 UserDefaults 키(예: `apphone.localMode`, `apphone.local.filePort`, `apphone.deviceName`)와 프로토콜 메시지로만 오간다.
@@ -53,11 +56,11 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 
 ## 4. 개발·배포 규칙 (CLAUDE.md 와 같은 내용)
 
-- 앱에 영향을 주는 변경은 커밋 전에 `scripts/bump-build.sh` 로 빌드 번호를 올린다(문서·워크플로만 바꾸면 제외). 현재 81.
+- 앱에 영향을 주는 변경은 커밋 전에 `scripts/bump-build.sh` 로 빌드 번호를 올린다(문서·워크플로만 바꾸면 제외).
 - **PR 을 만들지 않고 `main` 에 직접** 푸시한다. 푸시 후 GitHub Actions `CI` 가 성공하는지 확인한다.
   - 푸시 전 `git pull -q --no-rebase origin main` — CI 봇이 `AP-Phone.xcodeproj` 를 갱신하는 커밋을 따로 올린다.
   - 연속으로 푸시하면 앞 커밋의 CI 가 자동 취소된다(`cancelled`). 실패가 아니다. 최신 커밋의 결과만 본다.
-- 커밋 메시지 끝에 `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` 와 `Claude-Session: ...` 를 붙인다. 모델 ID 는 저장소 산출물에 쓰지 않는다.
+- 커밋 메시지 끝에 `Co-Authored-By: Claude ... <noreply@anthropic.com>` 와 `Claude-Session: ...` 를 붙인다. 모델 ID 는 저장소 산출물에 쓰지 않는다.
 - 사용자 안내와 문서는 한국어. 완료 보고는 **"CI 통과"와 "기기에서 확인됨"을 구분**한다.
 - CI(macos-15): Build iOS Simulator Debug/Release, Build Mac Catalyst, Unit tests, `retry` 워크플로(필요할 때만), "Commit generated Xcode project".
 - 빌드 도구: XcodeGen(`project.yml`). 타깃 RemoteKit(정적 라이브러리), APPhone(앱), APPhoneTests. Mac Catalyst 가 켜져 있다(RemoteKit·APPhone).
@@ -153,13 +156,19 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 ### 홈·재생 화면 다듬기(기기 미확인)
 재생 화면: 앨범아트 모서리 16 + 가는 테두리, 이전/재생/다음 버튼에 햅틱·누름 효과·최소 56pt 눌림 영역·재생↔일시정지 아이콘 전환 효과·접근성 이름, 하단 버튼(가사/앨범/타이머/출력/대기열) 모두 아이콘+글자로 통일(글자 9→10pt). 홈: 연결 안내를 알약 모양 상태 줄로, '갱신 N분 전' 상대 시간, 카드 모서리 14 + 그림자 + 누름 효과, 가로 줄이 카드 단위로 멈춤(`scrollTargetBehavior(.viewAligned)`).
 
+### 최근 수정(빌드 184~193)
+- **단독/본체의 자기 연결**: 엔진 리스너를 다시 올릴 때 옛 포트를 지우고, 화면은 새 포트를 기다렸다가 붙는다. 15초 넘게 못 붙으면 20초 감시가 리스너를 새로 올린다(막 붙는 중이면 건드리지 않음). 단독은 광고가 없어 0.2초 만에, 본체는 Bonjour 이름 중복을 피하려고 2초 뒤에 다시 올린다.
+- **리모트의 본체 선택**: 쓰던 본체가 안 보이고 다른 본체 하나만 보이면 "X 발견 — 눌러서 연결" 띠만 뜬다(자동 전환 없음, 창도 저절로 열지 않음). 둘 이상이면 선택 창이 열린다.
+- **연결 띠가 목록을 가리지 않게**: `HostBanner` 가 `hostBannerVisible` 환경값을 내려 주고, `bottomClearance()` 를 쓰는 모든 목록이 띠가 있을 때만 위쪽을 46pt 비운다.
+- **리모트 앨범아트**: 본체가 새 아트를 곡 정보 바로 뒤에 먼저 보낸다. 2초 안에 온 같은 아트 요청은 무시해 두 번 보내지 않는다. 리모트는 2.5초 뒤에도 없으면 한 번 더 요청한다. 곡을 넘기고 1.5초 동안 곡 정보가 없으면 다시 요청한다.
+
 ## 7. 검증 상태
 
 **기기에서 확인됨(사용자 확인)**: 단독 실행 중 중단 없음(빌드 52), 본체/리모트 PIN 연결(55), 연결 안정성(54), 아이패드에서 소리 나기·iCloud 동기화, Mac(빌드 62) 곡 정보 표시·이중 재생음 없음.
 
 **기기에서 추가로 확인됨**: iPad/Mac 새 재생 화면 배치, 검색 → 폴더 → 하위 폴더 열기(빌드 99). Jellyfin 로그인·연결, Mac 목록 충돌 수정, 리모트 PIN 재입력·AllPlayer 연결, 리모트에서 NAS 폴더가 즉시 열림(직접 읽기·목록 받아 두기 중 어느 쪽이 효과를 냈는지는 구분하지 못함).
 
-**기기에서 추가로 확인됨(최근)**: 설정 > 폴더 목록의 저장 상태 표시, 음질 우선 켜고 플레이리스트 재생(파일 우선 선택·토스트), 음량 자동 조절 동작. 아직 미확인: 음질 우선 중 NAS 끊김 대체, 곡별 선택 기억, FLAC/DSD 우선순위, 자동 스캔, 태그 없는 곡의 직접 측정, Muse 브리지(집에서 시험 예정).
+**기기에서 추가로 확인됨(최근)**: 설정 > 폴더 목록의 저장 상태 표시, 음질 우선 켜고 플레이리스트 재생(파일 우선 선택·토스트), 음량 자동 조절 동작, 리모트가 다른 본체를 골라 연결(빌드 189), 리모트에서 곡 넘김 반영(빌드 191 이후). 아직 미확인: 음질 우선 중 NAS 끊김 대체, 곡별 선택 기억, FLAC/DSD 우선순위, 자동 스캔, 태그 없는 곡의 직접 측정, Muse 브리지(집에서 시험 예정).
 
 **CI 만 통과(기기 미확인)**: 아래 전부.
 - 최근(빌드 144 이후) 받아 둔 곡 화면 개선·자동 재시도·진단 로그 공유·N곡 중 M곡·나머지 받기 전부(기기 미확인).
@@ -167,7 +176,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - 재생 넘기기 두 방향(리모트 ↔ 이 기기), 리모트의 NAS 목록·표지 직접 읽기와 본체 목록 받아 두기 중 폴더 열림 외의 부분(표지, 서버 없는 경우의 본체 경유 대체)
 - 앨범아트 기능 전체(섬네일, 표지 일괄 찾기, `cover.jpg` 기록·삭제, 다시 찾기/선택/제거, 폴더 단위 작업, 그림·booklet·디스크 폴더 탐색, 토스트)
 - Jellyfin·DLNA 서버 읽기 전체(등록, 폴더 탐색, 재생, 표지)
-- USB DAC 표시/분리 안내, 학교/집 서버 대체 탐색, "일부 서버에만 있는 곡" 표시
+- USB DAC 표시/분리 안내, 다른 서버의 같은 곡 대체 탐색, "일부 서버에만 있는 곡" 표시
 - iPad 2단 목록·대기열 패널, 최근 삭제
 - 곡 메뉴 통일 전체(특히 Apple Music 쪽 "여기부터 다음에/대기열에")
 - 단독↔본체 실시간 전환, 단독의 외부 접속 거부

@@ -1,4 +1,4 @@
-# AP-Phone
+# AllPlayer (저장소·프로젝트 이름: AP-Phone)
 
 AllPlayerRemote 와 같은 모양의 아이폰 앱이지만, 음악을 **아이폰 안에서 직접 재생**하는 플레이어입니다.
 파일(SMB/로컬) 재생과 Apple Music, 통합 대기열을 한 앱에서 씁니다.
