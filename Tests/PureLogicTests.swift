@@ -17,6 +17,23 @@ final class LANFrameCodecTests: XCTestCase {
         XCTAssertNil(LANFrameCodec(code: "1111").decode(body: frame.dropFirst(4)))
     }
 
+    /// 재생한 곡 목록처럼 되풀이가 많은 데이터는 크게 줄고, 풀면 그대로여야 한다
+    func testPacking() throws {
+        let list = QueueMessage(entries: [], history: (0..<200).map { QueueEntry(id: "\(1_000_000 + $0 * 7919)", title: "Suite No. \($0)", artist: "Artist") })
+        let raw = try JSONEncoder().encode(list)
+        let z = try XCTUnwrap(LANFrameCodec.packed(raw))
+        XCTAssertLessThan(z.count, raw.count / 2)
+        XCTAssertEqual(LANFrameCodec.unpacked(z), raw)
+        XCTAssertNil(LANFrameCodec.packed(Data("짧음".utf8)))
+    }
+
+    func testHelloMark() {
+        let new = LANFrameCodec.parseHello("Iphone16" + LANFrameCodec.packedMark)
+        XCTAssertEqual(new.name, "Iphone16"); XCTAssertTrue(new.packs)
+        let old = LANFrameCodec.parseHello("Iphone16")
+        XCTAssertEqual(old.name, "Iphone16"); XCTAssertFalse(old.packs)
+    }
+
     func testHeaderBounds() {
         XCTAssertNil(LANFrameCodec.length(fromHeader: Data([0, 0, 0, 1])))
         XCTAssertNil(LANFrameCodec.length(fromHeader: Data([0xFF, 0xFF, 0xFF, 0xFF])))

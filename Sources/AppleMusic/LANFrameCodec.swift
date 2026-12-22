@@ -7,6 +7,10 @@ import CryptoKit
 struct LANFrameCodec {
     static let tagHello: UInt8 = 1
     static let tagData: UInt8 = 2
+    /// 압축한 데이터. 상대가 인사말에서 풀 수 있다고 알렸을 때만 쓴다(이전 빌드는 모르는 태그를 받으면 끊는다)
+    static let tagPacked: UInt8 = 3
+    /// 리모트가 인사말(기기 이름) 뒤에 붙이는 표시: 압축을 풀 수 있다
+    static let packedMark = "\u{0}z1"
     static let maxFrame = 16 * 1024 * 1024
     /// nonce 12 + tag 16 + 평문(최소 1바이트) 보다 작을 수 없다
     static let minFrame = 29
@@ -23,6 +27,23 @@ struct LANFrameCodec {
         key = SymmetricKey(data: digest)
         let id = SHA256.hash(data: Data("ptp-lan-id:\(trimmed)".utf8))
         token = String(id.map { String(format: "%02x", $0) }.joined().prefix(12))
+    }
+
+    /// 느린 무선에 보낼 양을 줄인다. 작거나(효과 없음) 아주 크면(압축하는 동안 화면이 멈춤) nil — 그대로 보낸다.
+    static func packed(_ data: Data) -> Data? {
+        guard data.count > 1024, data.count < 2 * 1024 * 1024,
+              let z = try? (data as NSData).compressed(using: .zlib) as Data, z.count < data.count * 9 / 10 else { return nil }
+        return z
+    }
+
+    static func unpacked(_ data: Data) -> Data? {
+        try? (data as NSData).decompressed(using: .zlib) as Data
+    }
+
+    /// 인사말에서 기기 이름과 압축 가능 여부를 나눈다.
+    static func parseHello(_ text: String) -> (name: String, packs: Bool) {
+        guard text.hasSuffix(packedMark) else { return (text, false) }
+        return (String(text.dropLast(packedMark.count)), true)
     }
 
     /// 길이 헤더까지 붙은 전송용 프레임

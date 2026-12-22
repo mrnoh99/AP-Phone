@@ -291,7 +291,7 @@ final class LANTransport {
             guard let self, let conn, gen == self.generation, conn === self.connection else { return }
             switch state {
             case .ready:
-                if self.role == .remote { self.sendFrame(tag: LANFrameCodec.tagHello, payload: Data(self.deviceName.utf8), on: conn) }
+                if self.role == .remote { self.sendFrame(tag: LANFrameCodec.tagHello, payload: Data((self.deviceName + LANFrameCodec.packedMark).utf8), on: conn) }
                 self.receiveFrame(on: conn)
             case .failed(let e):
                 self.setStatus("연결 실패: " + Self.describe(e))
@@ -415,6 +415,10 @@ final class LANTransport {
         case LANFrameCodec.tagData:
             guard isReady else { return false }
             onData?(payload)
+            return true
+        case LANFrameCodec.tagPacked:
+            guard isReady, let data = LANFrameCodec.unpacked(payload) else { return false }
+            onData?(data)
             return true
         default:
             return false

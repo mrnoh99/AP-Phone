@@ -446,6 +446,11 @@ final class AppleMusicHost: ObservableObject {
             .dropFirst()
             .sink { [weak self] _ in self?.forgetSentArtwork() }
             .store(in: &cancellables)
+        multipeer.$connectedPeerNames
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.forgetSentArtwork() }
+            .store(in: &cancellables)
         multipeer.$isConnected
             .removeDuplicates()
             .sink { [weak self] connected in
@@ -554,7 +559,6 @@ final class AppleMusicHost: ObservableObject {
             volumeQuietUntil = cmd.quiet == true ? Date().addingTimeInterval(0.4) : .distantPast
             if let v = cmd.volume { volume.setVolume(v) }
         case .syncNowPlaying:
-            previewSent.removeAll()
             music.invalidateAndRefresh()
             sendQueue()
         case .toggleRepeat:
@@ -591,6 +595,7 @@ final class AppleMusicHost: ObservableObject {
                 DispatchQueue.main.async { self.multipeer.send(Packet(thumbs: entries)) }
             }
         case .requestQueue:
+            queueSentToRemotes = nil
             sendQueue()
         case .clearQueue:
             library.clearQueue()
@@ -695,8 +700,22 @@ final class AppleMusicHost: ObservableObject {
 
     func sendQueue() {
         guard started else { return }
-        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue, history: library.history)))
+        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue, history: library.history)), to: .thisDevice)
+        // 다른 기기에는 곡 정보가 먼저 가도록 조금 뒤에, 연달아 바뀌면 마지막 것만 보낸다(재생한 곡까지 수십 KB 라 앞에 서면 제목이 막힌다)
+        queueSendWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.started else { return }
+            let q = QueueMessage(entries: self.library.managedQueue, history: self.library.history)
+            guard q != self.queueSentToRemotes else { return }
+            self.queueSentToRemotes = q
+            self.multipeer.send(Packet(queue: q), to: .otherDevices)
+        }
+        queueSendWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
+    private var queueSendWork: DispatchWorkItem?
+    /// 다른 기기들에 마지막으로 보낸 대기열(같으면 다시 보내지 않는다. 새로 붙으면 지운다)
+    private var queueSentToRemotes: QueueMessage?
 
     private func startPositionUpdates() {
         stopPositionUpdates()
@@ -983,6 +1002,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     private func forgetSentArtwork() {
+        queueSentToRemotes = nil
         artworkSentAt.removeAll()
         previewSent.removeAll()
     }

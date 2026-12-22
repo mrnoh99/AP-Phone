@@ -27,6 +27,8 @@ final class LANTransport {
     private var connNames: [ObjectIdentifier: String] = [:]
     var remoteNames: [String] { conns.compactMap { connNames[ObjectIdentifier($0)] } }
     var onPeersChanged: (() -> Void)?
+    /// 본체: 압축한 데이터를 풀 수 있는 다른 기기들
+    private var packingConns: Set<ObjectIdentifier> = []
     /// 본체: 연결별로 마지막으로 무엇이든 받은 때(리모컨은 2초마다 핑을 보낸다)
     private var lastReceived: [ObjectIdentifier: Date] = [:]
     /// 본체: 최근 6초 안에 무언가를 보내온, 확실히 살아 있는 리모트들의 이름
@@ -91,7 +93,7 @@ final class LANTransport {
         let wasReady = isReady
         connection?.cancel(); connection = nil
         for c in conns { c.stateUpdateHandler = nil; c.cancel() }
-        conns.removeAll(); readyConns.removeAll(); connNames.removeAll(); lastReceived.removeAll()
+        conns.removeAll(); readyConns.removeAll(); connNames.removeAll(); lastReceived.removeAll(); packingConns.removeAll()
         isReady = false
         peerName = nil
         reconnectScheduled = false
@@ -332,6 +334,7 @@ final class LANTransport {
             conns.removeAll { $0 === conn }
             connNames.removeValue(forKey: ObjectIdentifier(conn))
             lastReceived.removeValue(forKey: ObjectIdentifier(conn))
+            packingConns.remove(ObjectIdentifier(conn))
             onPeersChanged?()
             let wasReady = readyConns.remove(ObjectIdentifier(conn)) != nil
             isReady = !readyConns.isEmpty
@@ -362,7 +365,14 @@ final class LANTransport {
                 case .otherDevices: return !LoopbackGuard.isLoopback(c.endpoint)
                 }
             }
-            for c in targets { sendFrame(tag: LANFrameCodec.tagData, payload: data, on: c) }
+            let packed = targets.contains { packingConns.contains(ObjectIdentifier($0)) } ? LANFrameCodec.packed(data) : nil
+            for c in targets {
+                if let packed, packingConns.contains(ObjectIdentifier(c)) {
+                    sendFrame(tag: LANFrameCodec.tagPacked, payload: packed, on: c)
+                } else {
+                    sendFrame(tag: LANFrameCodec.tagData, payload: data, on: c)
+                }
+            }
             return !targets.isEmpty
         }
         guard isReady, let conn = connection else { return false }
@@ -407,7 +417,8 @@ final class LANTransport {
         switch tag {
         case LANFrameCodec.tagHello:
             guard !connReady(conn) else { return true }
-            let name = String(decoding: payload, as: UTF8.self)
+            let (name, packs) = LANFrameCodec.parseHello(String(decoding: payload, as: UTF8.self))
+            if role == .player, packs, !LoopbackGuard.isLoopback(conn.endpoint) { packingConns.insert(ObjectIdentifier(conn)) }
             if role == .player {
                 readyConns.insert(ObjectIdentifier(conn))
                 if !LoopbackGuard.isLoopback(conn.endpoint) { connNames[ObjectIdentifier(conn)] = name.isEmpty ? "상대 기기" : name }

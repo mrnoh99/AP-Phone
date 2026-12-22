@@ -74,7 +74,33 @@ final class MultipeerService: NSObject, ObservableObject {
     }
 
     /// 본체는 알리기만, 리모트는 찾기만 한다. 둘 다 하면 무선 칩이 채널을 오가느라(AWDL) 와이파이 연결이 멈칫한다.
-    private var discoveryMissing: Bool { myRole == .player ? advertiser == nil : browser == nil }
+    private var discoveryMissing: Bool { advertisingPaused ? false : (myRole == .player ? advertiser == nil : browser == nil) }
+    /// 본체: 리모트가 LAN 으로 이어져 있어 Multipeer 광고를 쉬게 한 상태
+    private var advertisingPaused = false
+    private var advertisingCheck = UUID()
+
+    /// 다른 기기가 LAN 으로 8초 넘게 붙어 있으면 Multipeer 광고를 멈추고(AWDL 이 와이파이 전송을 끊지 않게), 모두 떠나고 2초 뒤 다시 알린다.
+    private func updateAdvertisingForLAN() {
+        guard myRole == .player, UserDefaults.standard.bool(forKey: "apphone.advertise") else { return }
+        let wantPause = !lan.remoteNames.isEmpty
+        let check = UUID()
+        advertisingCheck = check
+        guard wantPause != advertisingPaused else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wantPause ? 8 : 2)) { [weak self] in
+            guard let self, self.advertisingCheck == check, self.myRole == .player,
+                  self.advertisingPaused != wantPause, self.lan.remoteNames.isEmpty != wantPause else { return }
+            self.advertisingPaused = wantPause
+            if wantPause {
+                self.stopInviteRetries()
+                self.retireDiscovery()
+                AppLog.shared.add("MP", "리모트가 LAN 으로 이어져 있어 보조 광고를 쉬게 함")
+            } else {
+                self.retireDiscovery()
+                self.makeDiscovery()
+                AppLog.shared.add("MP", "LAN 리모트가 없어 보조 광고를 다시 시작")
+            }
+        }
+    }
 
     private var isHandshaking: Bool { !pendingPeers.isEmpty }
 
@@ -87,7 +113,12 @@ final class MultipeerService: NSObject, ObservableObject {
                 self?.setStatusOnMain("연결됨 (LAN 직접 연결)", failed: false)
             }
         }
-        lan.onPeersChanged = { [weak self] in self?.runOnMain { self?.remoteNames = self?.lan.remoteNames ?? [] } }
+        lan.onPeersChanged = { [weak self] in
+            self?.runOnMain {
+                self?.remoteNames = self?.lan.remoteNames ?? []
+                self?.updateAdvertisingForLAN()
+            }
+        }
         lan.onClosed = { [weak self] in
             self?.runOnMain {
                 self?.updateConnectionStateOnMain()
@@ -122,6 +153,7 @@ final class MultipeerService: NSObject, ObservableObject {
     private func startOnMain(role: DeviceRole, code: String) {
         stopOnMain()
         makeSession()
+        advertisingPaused = false
         myRole = role
         myCode = code
         pairToken = makeToken(code: code)
@@ -195,6 +227,7 @@ final class MultipeerService: NSObject, ObservableObject {
         runOnMain {
             guard self.myRole != .unset else { return }
             self.lan.wakeUp()
+            if self.advertisingPaused { return }
             if !UserDefaults.standard.bool(forKey: "apphone.advertise") { return }
             guard self.session.connectedPeers.isEmpty else { return }
             guard !self.isHandshaking else { return }
@@ -436,13 +469,13 @@ final class MultipeerService: NSObject, ObservableObject {
     /// `_CFAssertMismatchedTypeID` 크래시(EXC_BREAKPOINT)가 난다.
     /// 그래서 기존 객체는 정리될 때까지 붙잡아 두고, 잠시 뒤 새 객체로 시작한다.
     private func restartDiscovery() {
-        guard !isHandshaking, !discoveryRestartPending else { return }
+        guard !isHandshaking, !discoveryRestartPending, !advertisingPaused else { return }
         retireDiscovery()
         discoveryRestartPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.discoveryRestartPending = false
-            guard self.myRole != .unset, self.advertiser == nil, self.browser == nil else { return }
+            guard self.myRole != .unset, !self.advertisingPaused, self.advertiser == nil, self.browser == nil else { return }
             self.makeDiscovery()
             self.updateConnectionStateOnMain()
         }
