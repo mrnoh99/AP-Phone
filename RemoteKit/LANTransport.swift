@@ -33,6 +33,8 @@ final class LANTransport {
     private var lastReceivedAt = Date()
     /// 큰 데이터(보관함 목록 등)를 받는 중. 느린 와이파이에서는 다 받을 때까지 오래 걸릴 수 있어 끊긴 것으로 보지 않는다
     private var receivingLarge = false
+    /// 붙지 못한 광고와 그 시각(이미 사라진 옛 광고일 수 있다)
+    private var failedAt: [NWEndpoint: Date] = [:]
     private var reconnectScheduled = false
     private var watchdog: Timer?
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
@@ -246,15 +248,16 @@ final class LANTransport {
     private func tryConnectFromResults() {
         if LocalLoopback.isOn { tryConnectLocal(); return }
         guard role == .remote, connection == nil, let browser else { return }
-        for r in browser.browseResults {
-            guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == codec.token else { continue }
-            let conn = NWConnection(to: r.endpoint, using: Self.makeParameters())
-            adopt(conn)
-            conn.start(queue: .main)
-            armHelloTimeout(conn)
-            setStatus("플레이어 발견 — 접속 중")
-            return
+        let found = browser.browseResults.compactMap { r -> NWEndpoint? in
+            guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == codec.token else { return nil }
+            return r.endpoint
         }
+        guard let target = LANCandidateOrder.next(found, failedAt: failedAt) else { return }
+        let conn = NWConnection(to: target, using: Self.makeParameters())
+        adopt(conn)
+        conn.start(queue: .main)
+        armHelloTimeout(conn)
+        setStatus("플레이어 발견 — 접속 중" + (found.count > 1 ? " (광고 \(found.count)개)" : ""))
     }
 
     private func scheduleReconnect() {
@@ -284,6 +287,14 @@ final class LANTransport {
                 self.drop(conn, notify: true)
             case .cancelled:
                 self.drop(conn, notify: true)
+            case .waiting(let e):
+                // 거절당했거나 길이 없다(대개 이미 사라진 광고). 8초를 다 기다리지 않고 다음 후보로 넘어간다
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak conn] in
+                    guard let self, let conn, gen == self.generation, conn === self.connection, !self.isReady,
+                          case .waiting = conn.state else { return }
+                    self.setStatus("붙을 수 없는 광고 — 다른 광고를 시도 (\(Self.describe(e)))")
+                    self.drop(conn, notify: true)
+                }
             default:
                 break
             }
@@ -293,6 +304,12 @@ final class LANTransport {
     /// 8초 안에 인증(hello 교환)이 끝나지 않으면 끊는다(PIN 불일치·무응답). 상대 기기가 잠깐 바쁜 경우도 있어 5초는 짧았다.
     private func armHelloTimeout(_ conn: NWConnection) {
         let gen = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self, weak conn] in
+            guard let self, let conn, gen == self.generation, conn === self.connection, !self.isReady else { return }
+            if case .ready = conn.state { return }   // 접속은 됐다 — 인사를 기다린다
+            self.setStatus("본체에 접속되지 않음 — 다시 시도")
+            self.drop(conn, notify: true)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak conn] in
             guard let self, let conn, gen == self.generation,
                   conn === self.connection, !self.isReady else { return }
@@ -307,6 +324,7 @@ final class LANTransport {
         guard conn === connection else { return }
         connection = nil
         let wasReady = isReady
+        if wasReady { failedAt[conn.endpoint] = nil } else { failedAt[conn.endpoint] = Date() }
         isReady = false
         peerName = nil
         if wasReady && notify { onClosed?() }
@@ -325,7 +343,10 @@ final class LANTransport {
     private func sendFrame(tag: UInt8, payload: Data, on conn: NWConnection) {
         guard let frame = codec.encode(tag: tag, payload: payload) else { return }
         conn.send(content: frame, completion: .contentProcessed { [weak self, weak conn] error in
-            if error != nil, let self, let conn { self.drop(conn, notify: true) }
+            if let error, let self, let conn, self.connection === conn {
+                AppLog.shared.add("LAN", "보내기 실패로 연결을 닫음 — \(error.localizedDescription)")
+                self.drop(conn, notify: true)
+            }
         })
     }
 
@@ -333,6 +354,7 @@ final class LANTransport {
         conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self, weak conn] head, _, _, error in
             guard let self, let conn, conn === self.connection else { return }
             guard error == nil, let head, let len = LANFrameCodec.length(fromHeader: head) else {
+                AppLog.shared.add("LAN", "상대 쪽에서 연결이 닫힘 — \(error?.localizedDescription ?? "정상 종료")")
                 self.drop(conn, notify: true); return
             }
             self.lastReceivedAt = Date()

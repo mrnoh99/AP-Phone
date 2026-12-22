@@ -139,6 +139,7 @@ final class AppModel: ObservableObject {
     private var pendingArtwork: Set<String> = []
     /// 지금 도착을 기다리는 앨범아트
     private var artworkWaitID: String?
+    private var artworkWaitSince = Date()
     /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
     var optimisticPlayUntil = Date.distantPast
     var optimisticPlaying = false
@@ -351,6 +352,11 @@ final class AppModel: ObservableObject {
                 self.pendingArtwork.remove(a.id)
                 guard let d = a.jpeg, !d.isEmpty else { return }
                 self.remoteArtwork.set(d, for: a.id)
+                if self.artworkWaitID == a.id {
+                    let ms = Int(Date().timeIntervalSince(self.artworkWaitSince) * 1000)
+                    if ms > 1000 { AppLog.shared.add("앨범아트", "큰 그림 도착 — \(d.count / 1024)KB · \(ms)ms (\(self.multipeer.transportName))") }
+                    self.artworkWaitID = nil
+                }
                 if var np = self.nowPlaying, np.artworkID == a.id, np.artworkJPEG != d {
                     np.artworkJPEG = d
                     self.nowPlaying = np
@@ -709,6 +715,7 @@ final class AppModel: ObservableObject {
     private func requestArtworkUntilArrived(_ id: String) {
         guard artworkWaitID != id else { return }
         artworkWaitID = id
+        artworkWaitSince = Date()
         requestArtwork(id)
         retryArtwork(id, startedAt: Date(), left: 8)
     }

@@ -144,6 +144,14 @@ final class LANTransport {
 
     // MARK: - 플레이어: 광고 + 수락
 
+    /// 광고 이름은 기기마다 하나로 고정한다. 매번 새 이름을 쓰면 사라진 옛 광고가 한동안 남아, 리모트가 그쪽에 붙으려다 시간을 버린다.
+    private static let serviceName: String = {
+        let key = "apphone.lan.serviceID"
+        let id = UserDefaults.standard.string(forKey: key) ?? String(UUID().uuidString.prefix(8))
+        UserDefaults.standard.set(id, forKey: key)
+        return "PhoneToPad-\(id)"
+    }()
+
     private func startListening() {
         let gen = generation
         do {
@@ -151,7 +159,7 @@ final class LANTransport {
             // Bonjour 이름은 63바이트 제한 — 기기 이름(한글 등)을 쓰지 않고 ASCII 로만 만든다.
             // AP-Phone: 같은 앱 안의 리모컨 화면만 127.0.0.1 로 붙으므로 Bonjour 로 알리지 않는다(다른 기기가 접속하지 못하게)
             if UserDefaults.standard.bool(forKey: "apphone.advertise") {
-                l.service = NWListener.Service(name: "PhoneToPad-\(UUID().uuidString.prefix(8))",
+                l.service = NWListener.Service(name: Self.serviceName,
                                                type: Self.serviceType,
                                                txtRecord: NWTXTRecord(["t": codec.token]))
             }
@@ -354,7 +362,10 @@ final class LANTransport {
     private func sendFrame(tag: UInt8, payload: Data, on conn: NWConnection) {
         guard let frame = codec.encode(tag: tag, payload: payload) else { return }
         conn.send(content: frame, completion: .contentProcessed { [weak self, weak conn] error in
-            if error != nil, let self, let conn { self.drop(conn, notify: true) }
+            if let error, let self, let conn, self.isCurrent(conn) {
+                AppLog.shared.add("LAN", "보내기 실패로 연결을 닫음 — \(error.localizedDescription)")
+                self.drop(conn, notify: true)
+            }
         })
     }
 
@@ -362,6 +373,7 @@ final class LANTransport {
         conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self, weak conn] head, _, _, error in
             guard let self, let conn, self.isCurrent(conn) else { return }
             guard error == nil, let head, let len = LANFrameCodec.length(fromHeader: head) else {
+                AppLog.shared.add("LAN", "상대 쪽에서 연결이 닫힘 — \(error?.localizedDescription ?? "정상 종료")")
                 self.drop(conn, notify: true); return
             }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in

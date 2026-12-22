@@ -68,8 +68,13 @@ final class MultipeerService: NSObject, ObservableObject {
 
     /// 탐색·광고가 돌아가는 중인지
     var isActive: Bool {
-        myRole != .unset && advertiser != nil && browser != nil
+        myRole != .unset && (discoveryPaused || !discoveryMissing)
     }
+
+    /// 본체는 알리기만, 리모트는 찾기만 한다. 둘 다 하면 무선 칩이 채널을 오가느라(AWDL) 와이파이 연결이 멈칫한다.
+    private var discoveryMissing: Bool { myRole == .player ? advertiser == nil : browser == nil }
+    /// 리모트: LAN 으로 이어져 있어 Multipeer 를 쉬게 한 상태
+    private var discoveryPaused = false
 
     private var isHandshaking: Bool { !pendingPeers.isEmpty }
 
@@ -81,10 +86,12 @@ final class MultipeerService: NSObject, ObservableObject {
                 self?.updateConnectionStateOnMain()
                 self?.setStatusOnMain("연결됨 (LAN 직접 연결)", failed: false)
                 self?.onLinkReady?()
+                self?.pauseDiscoveryWhenLANIsStable()
             }
         }
         lan.onClosed = { [weak self] in
             self?.runOnMain {
+                self?.resumeDiscoveryIfLANStaysDown()
                 self?.updateConnectionStateOnMain()
                 if self?.isConnected == false { self?.setStatusOnMain("상대 기기 검색 중…", failed: false) }
             }
@@ -117,6 +124,7 @@ final class MultipeerService: NSObject, ObservableObject {
     private func startOnMain(role: DeviceRole, code: String) {
         stopOnMain()
         makeSession()
+        discoveryPaused = false
         myRole = role
         myCode = code
         pairToken = makeToken(code: code)
@@ -156,7 +164,7 @@ final class MultipeerService: NSObject, ObservableObject {
             self.discoveredMatches.removeAll()
             self.pendingPeers.removeAll()
             self.nearbyMatchCount = 0
-            if self.advertiser == nil || self.browser == nil {
+            if self.discoveryMissing {
                 self.startOnMain(role: self.myRole, code: self.myCode)
             } else {
                 self.setStatusOnMain("다시 검색 중…", failed: false)
@@ -182,11 +190,12 @@ final class MultipeerService: NSObject, ObservableObject {
             guard self.myRole != .unset else { return }
             self.lan.wakeUp()
             if LocalLoopback.isOn { return }
+            if self.discoveryPaused { return }   // LAN 으로 이어져 있거나, 끊겼으면 3초 뒤 스스로 다시 찾는다
             guard self.session.connectedPeers.isEmpty else { return }
             guard !self.isHandshaking else { return }
 
             self.setStatusOnMain("다시 연결 중…", failed: false)
-            if self.advertiser == nil || self.browser == nil {
+            if self.discoveryMissing {
                 self.startOnMain(role: self.myRole, code: self.myCode)
                 return
             }
@@ -405,6 +414,37 @@ final class MultipeerService: NSObject, ObservableObject {
         }
     }
 
+    /// LAN 이 5초 넘게 이어지면 Multipeer 를 쉬게 한다 — 두 가지를 함께 켜 두면 와이파이 전송이 자주 멈춘다.
+    private func pauseDiscoveryWhenLANIsStable() {
+        guard !LocalLoopback.isOn else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self, self.myRole == .remote, self.lan.isReady, !self.discoveryPaused else { return }
+            self.discoveryPaused = true
+            self.stopInviteRetries()
+            self.retireDiscovery()
+            self.discoveredMatches.removeAll()
+            self.pendingPeers.removeAll()
+            let old: MCSession = self.session
+            old.delegate = nil
+            self.makeSession()
+            old.disconnect()
+            self.updateConnectionStateOnMain()
+            AppLog.shared.add("MP", "LAN 으로 이어져 있어 보조 연결을 쉬게 함")
+        }
+    }
+
+    /// LAN 이 끊긴 채 3초가 지나면 Multipeer 로도 다시 찾는다.
+    private func resumeDiscoveryIfLANStaysDown() {
+        guard discoveryPaused else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.discoveryPaused, self.myRole == .remote, !self.lan.isReady else { return }
+            self.discoveryPaused = false
+            self.makeDiscovery()
+            self.startInviteRetries()
+            AppLog.shared.add("MP", "LAN 이 끊겨 보조 연결로도 찾음")
+        }
+    }
+
     private func stopInviteRetries() {
         inviteRetryTimer?.invalidate()
         inviteRetryTimer = nil
@@ -417,13 +457,13 @@ final class MultipeerService: NSObject, ObservableObject {
     /// `_CFAssertMismatchedTypeID` 크래시(EXC_BREAKPOINT)가 난다.
     /// 그래서 기존 객체는 정리될 때까지 붙잡아 두고, 잠시 뒤 새 객체로 시작한다.
     private func restartDiscovery() {
-        guard !isHandshaking, !discoveryRestartPending else { return }
+        guard !isHandshaking, !discoveryRestartPending, !discoveryPaused else { return }
         retireDiscovery()
         discoveryRestartPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.discoveryRestartPending = false
-            guard self.myRole != .unset, self.advertiser == nil, self.browser == nil else { return }
+            guard self.myRole != .unset, !self.discoveryPaused, self.advertiser == nil, self.browser == nil else { return }
             self.makeDiscovery()
             self.updateConnectionStateOnMain()
         }
@@ -433,11 +473,12 @@ final class MultipeerService: NSObject, ObservableObject {
     private func makeDiscovery() {
         if LocalLoopback.isOn { return }   // AP-Phone: 같은 앱 안의 엔진에만 LAN(127.0.0.1)으로 붙는다
         let info = ["token": pairToken, "role": myRole.rawValue]
-        advertiser = MCNearbyServiceAdvertiser(peer: myPeerID,
-                                               discoveryInfo: info,
-                                               serviceType: serviceType)
-        advertiser?.delegate = self
-        advertiser?.startAdvertisingPeer()
+        if myRole == .player {
+            advertiser = MCNearbyServiceAdvertiser(peer: myPeerID, discoveryInfo: info, serviceType: serviceType)
+            advertiser?.delegate = self
+            advertiser?.startAdvertisingPeer()
+            return
+        }
 
         browser = MCNearbyServiceBrowser(peer: myPeerID, serviceType: serviceType)
         browser?.delegate = self
@@ -495,7 +536,7 @@ final class MultipeerService: NSObject, ObservableObject {
 extension MultipeerService: MCSessionDelegate {
     func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         runOnMain { [weak self] in
-            guard let self else { return }
+            guard let self, session === self.session else { return }   // 쉬게 하면서 버린 세션의 늦은 신호는 무시
             switch state {
             case .connecting:
                 self.pendingPeers.insert(peerID)

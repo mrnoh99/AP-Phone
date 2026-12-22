@@ -68,8 +68,11 @@ final class MultipeerService: NSObject, ObservableObject {
 
     /// 탐색·광고가 돌아가는 중인지
     var isActive: Bool {
-        myRole != .unset && advertiser != nil && browser != nil
+        myRole != .unset && !discoveryMissing
     }
+
+    /// 본체는 알리기만, 리모트는 찾기만 한다. 둘 다 하면 무선 칩이 채널을 오가느라(AWDL) 와이파이 연결이 멈칫한다.
+    private var discoveryMissing: Bool { myRole == .player ? advertiser == nil : browser == nil }
 
     private var isHandshaking: Bool { !pendingPeers.isEmpty }
 
@@ -156,7 +159,7 @@ final class MultipeerService: NSObject, ObservableObject {
             self.discoveredMatches.removeAll()
             self.pendingPeers.removeAll()
             self.nearbyMatchCount = 0
-            if self.advertiser == nil || self.browser == nil {
+            if self.discoveryMissing {
                 self.startOnMain(role: self.myRole, code: self.myCode)
             } else {
                 self.setStatusOnMain("다시 검색 중…", failed: false)
@@ -195,7 +198,7 @@ final class MultipeerService: NSObject, ObservableObject {
             guard !self.isHandshaking else { return }
 
             self.setStatusOnMain("다시 연결 중…", failed: false)
-            if self.advertiser == nil || self.browser == nil {
+            if self.discoveryMissing {
                 self.startOnMain(role: self.myRole, code: self.myCode)
                 return
             }
@@ -444,11 +447,12 @@ final class MultipeerService: NSObject, ObservableObject {
     private func makeDiscovery() {
         if !UserDefaults.standard.bool(forKey: "apphone.advertise") { return }   // AP-Phone: 다른 기기와 Multipeer 로 만나지 않는다
         let info = ["token": pairToken, "role": myRole.rawValue]
-        advertiser = MCNearbyServiceAdvertiser(peer: myPeerID,
-                                               discoveryInfo: info,
-                                               serviceType: serviceType)
-        advertiser?.delegate = self
-        advertiser?.startAdvertisingPeer()
+        if myRole == .player {
+            advertiser = MCNearbyServiceAdvertiser(peer: myPeerID, discoveryInfo: info, serviceType: serviceType)
+            advertiser?.delegate = self
+            advertiser?.startAdvertisingPeer()
+            return
+        }
 
         browser = MCNearbyServiceBrowser(peer: myPeerID, serviceType: serviceType)
         browser?.delegate = self

@@ -430,6 +430,11 @@ final class AppleMusicHost: ObservableObject {
             guard let self, Date() >= self.volumeQuietUntil else { return }
             self.music.publishSoon()
         }
+        // 다른 기기가 붙거나 끊기면 먼저 보낸 기록을 지운다(본체 화면이 늘 붙어 있어 isConnected 로는 알 수 없다)
+        multipeer.$remoteNames
+            .dropFirst()
+            .sink { [weak self] _ in self?.pushedArtwork.removeAll() }
+            .store(in: &cancellables)
         multipeer.$isConnected
             .removeDuplicates()
             .sink { [weak self] connected in
@@ -605,9 +610,10 @@ final class AppleMusicHost: ObservableObject {
         case .setFavorite:
             if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted) }
         case .requestArtwork:
-            // 방금 먼저 보낸 아트를 리모컨이 도착 전에 요청한 것이면 같은 이미지를 두 번 보내지 않는다(못 받았으면 2.5초 뒤 다시 요청해 온다)
-            if let id = cmd.artworkID, let at = pushedArtwork.value(for: id), Date().timeIntervalSince(at) < 2 { break }
+            // 방금 먼저 보낸 아트를 리모컨이 도착 전에 요청한 것이면 같은 이미지를 또 보내지 않는다. 느린 연결에 같은 그림이 겹쳐 쌓이면 더 막힌다(연결이 바뀌면 기록을 지우므로 바로 다시 보낸다)
+            if let id = cmd.artworkID, let at = pushedArtwork.value(for: id), Date().timeIntervalSince(at) < 8 { break }
             if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
+                pushedArtwork.set(Date(), for: id)
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
             }
         case .addToPlaylist:
