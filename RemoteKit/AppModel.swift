@@ -545,6 +545,11 @@ final class AppModel: ObservableObject {
             if self.lastNowPlayingAt < skipAt {
                 AppLog.shared.add("곡 정보", "곡을 넘겼는데 1.5초 동안 새 곡 정보가 없어 본체에 다시 요청")
                 self.multipeer.send(Packet(command: CommandMessage(command: .syncNowPlaying, volume: nil), nowPlaying: nil))
+                // 다시 요청해도 2초 안에 답이 없고 핑 응답까지 멎었으면 막힌 연결이다(다시 붙으면 지금 곡을 새로 받는다)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, self.lastNowPlayingAt < skipAt, !LocalLoopback.isOn else { return }
+                    self.multipeer.reconnectIfSilent(for: 3)
+                }
             }
         }
     }

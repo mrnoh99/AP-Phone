@@ -33,6 +33,8 @@ final class LANTransport {
     private var lastReceivedAt = Date()
     /// 큰 데이터(보관함 목록 등)를 받는 중. 느린 와이파이에서는 다 받을 때까지 오래 걸릴 수 있어 끊긴 것으로 보지 않는다
     private var receivingLarge = false
+    /// 받는 중인 데이터의 크기(머리글만 오고 본문이 덜 왔을 때). 막힌 까닭을 가리는 데 쓴다
+    private var receivingBytes = 0
     /// 붙지 못한 광고와 그 시각(이미 사라진 옛 광고일 수 있다)
     private var failedAt: [NWEndpoint: Date] = [:]
     private var reconnectScheduled = false
@@ -99,6 +101,7 @@ final class LANTransport {
         tcp.keepaliveIdle = 5
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
+        tcp.maximumSegmentSize = 1200      // 꽉 찬 크기의 꾸러미가 도중에 사라지는 공유기·경로가 있어 조금 작게 보낸다
         tcp.connectionDropTime = 10        // 보낸 데이터가 10초 동안 확인되지 않으면 죽은 연결로 보고 끊는다(keepalive 는 전송 중에는 동작하지 않는다)
         let p = NWParameters(tls: nil, tcp: tcp)
         p.includePeerToPeer = false        // 같은 공유기(Wi-Fi/유선) 경로만. AWDL 을 쓰지 않아 지연 변동이 작다.
@@ -226,23 +229,30 @@ final class LANTransport {
         watchdog?.invalidate()
         let gen = generation
         var tick = 0
-        let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             guard let self, gen == self.generation, self.role == .remote else { return }
             tick += 1
-            // "연결됨"인데 본체에서 12초 넘게 아무것도 안 오면(핑 응답이 2초마다 와야 한다) 죽은 연결이다 — 끊고 다시 붙는다
-            if self.isReady, let conn = self.connection {
-                if Date().timeIntervalSince(self.lastReceivedAt) > (self.receivingLarge ? 60 : 12) {
-                    self.setStatus("본체에서 한동안 아무것도 오지 않아 다시 연결")
-                    self.drop(conn, notify: true)
-                    self.restartBrowser()
-                }
+            // "연결됨"인데 본체에서 아무것도 안 오면(핑 응답이 2초마다 와야 한다) 막힌 연결이다.
+            // 막힌 연결은 10초 넘게 풀리지 않지만 새 연결은 바로 되므로, 오래 기다리지 않고 다시 붙는다.
+            if self.isReady {
+                self.reconnectIfSilent(for: LocalLoopback.isOn ? 12 : 6)
                 return
             }
-            guard self.connection == nil, tick % 2 == 0 else { return }
+            guard self.connection == nil, tick % 4 == 0 else { return }
             self.restartBrowser()
         }
         RunLoop.main.add(t, forMode: .common)
         watchdog = t
+    }
+
+    /// 본체에서 이만큼 아무것도 오지 않았으면 끊고 새로 붙는다(큰 데이터를 받는 중이면 60초까지 기다린다).
+    func reconnectIfSilent(for limit: TimeInterval) {
+        guard role == .remote, isReady, let conn = connection else { return }
+        let silent = Date().timeIntervalSince(lastReceivedAt)
+        guard silent > (receivingLarge ? 60 : limit) else { return }
+        setStatus("본체에서 \(Int(silent))초 동안 아무것도 오지 않아 다시 연결" + (receivingBytes > 0 ? " (\(receivingBytes)바이트를 받던 중)" : ""))
+        drop(conn, notify: true)
+        if !LocalLoopback.isOn { restartBrowser() }
     }
 
     private func tryConnectFromResults() {
@@ -275,6 +285,9 @@ final class LANTransport {
 
     private func adopt(_ conn: NWConnection) {
         connection = conn
+        receivingLarge = false
+        receivingBytes = 0
+        lastReceivedAt = Date()
         let gen = generation
         conn.stateUpdateHandler = { [weak self, weak conn] state in
             guard let self, let conn, gen == self.generation, conn === self.connection else { return }
@@ -359,9 +372,11 @@ final class LANTransport {
             }
             self.lastReceivedAt = Date()
             self.receivingLarge = len > 50_000
+            self.receivingBytes = len
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in
                 guard let self, let conn, conn === self.connection else { return }
                 guard error == nil, let body, body.count == len, self.handleFrame(body, on: conn) else {
+                    AppLog.shared.add("LAN", "\(len)바이트를 받던 중 연결이 닫힘 — \(error?.localizedDescription ?? "본문이 덜 옴")")
                     self.drop(conn, notify: true); return
                 }
                 self.receiveFrame(on: conn)
@@ -377,6 +392,7 @@ final class LANTransport {
         }
         lastReceivedAt = Date()
         receivingLarge = false
+        receivingBytes = 0
         switch tag {
         case LANFrameCodec.tagHello:
             guard !isReady else { return true }

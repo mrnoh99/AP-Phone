@@ -185,6 +185,11 @@ final class MultipeerService: NSObject, ObservableObject {
         }
     }
 
+    /// 본체에서 한동안 아무것도 오지 않았으면 LAN 을 새로 잇는다
+    func reconnectIfSilent(for limit: TimeInterval) {
+        runOnMain { self.lan.reconnectIfSilent(for: limit) }
+    }
+
     func wakeUp() {
         runOnMain {
             guard self.myRole != .unset else { return }

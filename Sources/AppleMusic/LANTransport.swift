@@ -131,6 +131,7 @@ final class LANTransport {
         tcp.keepaliveIdle = 5
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
+        tcp.maximumSegmentSize = 1200      // 꽉 찬 크기의 꾸러미가 도중에 사라지는 공유기·경로가 있어 조금 작게 보낸다
         tcp.connectionDropTime = 10        // 보낸 데이터가 10초 동안 확인되지 않으면 죽은 연결로 보고 끊는다(keepalive 는 전송 중에는 동작하지 않는다)
         let p = NWParameters(tls: nil, tcp: tcp)
         p.includePeerToPeer = false        // 같은 공유기(Wi-Fi/유선) 경로만. AWDL 을 쓰지 않아 지연 변동이 작다.
