@@ -24,6 +24,16 @@ final class LANTransport {
     private var connNames: [ObjectIdentifier: String] = [:]
     var remoteNames: [String] { conns.compactMap { connNames[ObjectIdentifier($0)] } }
     var onPeersChanged: (() -> Void)?
+    /// 본체: 연결별로 마지막으로 무엇이든 받은 때(리모컨은 2초마다 핑을 보낸다)
+    private var lastReceived: [ObjectIdentifier: Date] = [:]
+    /// 본체: 최근 6초 안에 무언가를 보내온, 확실히 살아 있는 리모트들의 이름
+    var liveRemoteNames: [String] {
+        conns.compactMap { c in
+            let id = ObjectIdentifier(c)
+            guard readyConns.contains(id), let at = lastReceived[id], Date().timeIntervalSince(at) < 6 else { return nil }
+            return connNames[id]
+        }
+    }
 
     private var role: DeviceRole = .unset
     private var deviceName = ""
@@ -78,7 +88,7 @@ final class LANTransport {
         let wasReady = isReady
         connection?.cancel(); connection = nil
         for c in conns { c.stateUpdateHandler = nil; c.cancel() }
-        conns.removeAll(); readyConns.removeAll(); connNames.removeAll()
+        conns.removeAll(); readyConns.removeAll(); connNames.removeAll(); lastReceived.removeAll()
         isReady = false
         peerName = nil
         reconnectScheduled = false
@@ -118,6 +128,7 @@ final class LANTransport {
         tcp.keepaliveIdle = 5
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
+        tcp.connectionDropTime = 10        // 보낸 데이터가 10초 동안 확인되지 않으면 죽은 연결로 보고 끊는다(keepalive 는 전송 중에는 동작하지 않는다)
         let p = NWParameters(tls: nil, tcp: tcp)
         p.includePeerToPeer = false        // 같은 공유기(Wi-Fi/유선) 경로만. AWDL 을 쓰지 않아 지연 변동이 작다.
         return p
@@ -308,6 +319,7 @@ final class LANTransport {
             guard conns.contains(where: { $0 === conn }) else { return }
             conns.removeAll { $0 === conn }
             connNames.removeValue(forKey: ObjectIdentifier(conn))
+            lastReceived.removeValue(forKey: ObjectIdentifier(conn))
             onPeersChanged?()
             let wasReady = readyConns.remove(ObjectIdentifier(conn)) != nil
             isReady = !readyConns.isEmpty
@@ -368,6 +380,7 @@ final class LANTransport {
             setStatus("복호화 실패 — PIN 불일치 또는 손상된 데이터")
             return false
         }
+        if role == .player { lastReceived[ObjectIdentifier(conn)] = Date() }
         switch tag {
         case LANFrameCodec.tagHello:
             guard !connReady(conn) else { return true }

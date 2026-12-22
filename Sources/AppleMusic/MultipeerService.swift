@@ -248,16 +248,18 @@ final class MultipeerService: NSObject, ObservableObject {
         runOnMain {
             guard let data = try? JSONEncoder().encode(packet) else { return }
             // 1순위: LAN 직접 연결 (TCP 라 reliable 여부와 무관하게 순서대로 전달됨)
-            if self.lan.send(data) {
-                Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
-                return
-            }
-            // 폴백: Multipeer
-            guard !self.session.connectedPeers.isEmpty else { return }
+            let sentByLAN = self.lan.send(data)
+            if sentByLAN { Self.record(&self.outStats, kind: packet.kind, bytes: data.count) }
+            // 본체: 이 앱 안의 화면이 늘 LAN 으로 붙어 있으므로, LAN 으로 받지 못하는 리모트에는 Multipeer 로도 보낸다
+            let all = self.session.connectedPeers
+            let peers = sentByLAN
+                ? MultipeerRouting.targets(peers: all.map(\.displayName), lanNames: self.lan.liveRemoteNames).map { all[$0] }
+                : all
+            guard !peers.isEmpty else { return }
             do {
-                try self.session.send(data, toPeers: self.session.connectedPeers,
+                try self.session.send(data, toPeers: peers,
                                       with: reliable ? .reliable : .unreliable)
-                Self.record(&self.outStats, kind: packet.kind, bytes: data.count)
+                if !sentByLAN { Self.record(&self.outStats, kind: packet.kind, bytes: data.count) }
             } catch {
                 AppLog.shared.add("MP", "send 실패: \(error.localizedDescription)")
             }

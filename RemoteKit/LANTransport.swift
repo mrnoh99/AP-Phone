@@ -29,6 +29,10 @@ final class LANTransport {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var connection: NWConnection?
+    /// 본체에서 마지막으로 무엇이든 받은 때
+    private var lastReceivedAt = Date()
+    /// 큰 데이터(보관함 목록 등)를 받는 중. 느린 와이파이에서는 다 받을 때까지 오래 걸릴 수 있어 끊긴 것으로 보지 않는다
+    private var receivingLarge = false
     private var reconnectScheduled = false
     private var watchdog: Timer?
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
@@ -93,6 +97,7 @@ final class LANTransport {
         tcp.keepaliveIdle = 5
         tcp.keepaliveInterval = 2
         tcp.keepaliveCount = 3
+        tcp.connectionDropTime = 10        // 보낸 데이터가 10초 동안 확인되지 않으면 죽은 연결로 보고 끊는다(keepalive 는 전송 중에는 동작하지 않는다)
         let p = NWParameters(tls: nil, tcp: tcp)
         p.includePeerToPeer = false        // 같은 공유기(Wi-Fi/유선) 경로만. AWDL 을 쓰지 않아 지연 변동이 작다.
         return p
@@ -218,9 +223,20 @@ final class LANTransport {
     private func startWatchdog() {
         watchdog?.invalidate()
         let gen = generation
-        let t = Timer(timeInterval: 8, repeats: true) { [weak self] _ in
-            guard let self, gen == self.generation, self.role == .remote,
-                  !self.isReady, self.connection == nil else { return }
+        var tick = 0
+        let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in
+            guard let self, gen == self.generation, self.role == .remote else { return }
+            tick += 1
+            // "연결됨"인데 본체에서 12초 넘게 아무것도 안 오면(핑 응답이 2초마다 와야 한다) 죽은 연결이다 — 끊고 다시 붙는다
+            if self.isReady, let conn = self.connection {
+                if Date().timeIntervalSince(self.lastReceivedAt) > (self.receivingLarge ? 60 : 12) {
+                    self.setStatus("본체에서 한동안 아무것도 오지 않아 다시 연결")
+                    self.drop(conn, notify: true)
+                    self.restartBrowser()
+                }
+                return
+            }
+            guard self.connection == nil, tick % 2 == 0 else { return }
             self.restartBrowser()
         }
         RunLoop.main.add(t, forMode: .common)
@@ -319,6 +335,8 @@ final class LANTransport {
             guard error == nil, let head, let len = LANFrameCodec.length(fromHeader: head) else {
                 self.drop(conn, notify: true); return
             }
+            self.lastReceivedAt = Date()
+            self.receivingLarge = len > 50_000
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in
                 guard let self, let conn, conn === self.connection else { return }
                 guard error == nil, let body, body.count == len, self.handleFrame(body, on: conn) else {
@@ -335,6 +353,8 @@ final class LANTransport {
             setStatus("복호화 실패 — PIN 불일치 또는 손상된 데이터")
             return false
         }
+        lastReceivedAt = Date()
+        receivingLarge = false
         switch tag {
         case LANFrameCodec.tagHello:
             guard !isReady else { return true }

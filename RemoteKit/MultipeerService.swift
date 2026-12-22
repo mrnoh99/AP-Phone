@@ -34,6 +34,8 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 초대를 보냈거나 핸드셰이크 중인 피어 (중복 초대·탐색 재시작으로 인한 크래시 방지)
     private var pendingPeers = Set<MCPeerID>()
 
+    /// 본체와 새로 이어질 때마다(다른 경로로 이미 연결돼 있었어도) 불린다 — 끊긴 사이 놓친 곡 정보를 다시 받는 데 쓴다
+    var onLinkReady: (() -> Void)?
     var onCommand: ((CommandMessage) -> Void)?
     var onNowPlaying: ((NowPlayingMessage) -> Void)?
     var onPosition: ((PlaybackPosition) -> Void)?
@@ -78,6 +80,7 @@ final class MultipeerService: NSObject, ObservableObject {
             self?.runOnMain {
                 self?.updateConnectionStateOnMain()
                 self?.setStatusOnMain("연결됨 (LAN 직접 연결)", failed: false)
+                self?.onLinkReady?()
             }
         }
         lan.onClosed = { [weak self] in
@@ -504,6 +507,7 @@ extension MultipeerService: MCSessionDelegate {
                 self.stopInviteRetries()
                 self.updateConnectionStateOnMain()
                 self.setStatusOnMain("연결됨", failed: false, matches: self.discoveredMatches.count)
+                self.onLinkReady?()
             case .notConnected:
                 self.pendingPeers.remove(peerID)
                 self.updateConnectionStateOnMain()

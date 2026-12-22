@@ -317,6 +317,13 @@ final class AppModel: ObservableObject {
         thumbs.send = { [weak self] ids in
             self?.multipeer.send(Packet(command: CommandMessage(command: .requestThumbs, thumbIDs: ids)))
         }
+        multipeer.onLinkReady = { [weak self] in
+            // 본체는 새로 붙은 리모트에 스스로 곡 정보를 보내지 않으므로(본체 화면이 늘 붙어 있어 '새 연결'로 보이지 않는다) 여기서 요청한다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.multipeer.isConnected else { return }
+                self.sendCommand(.syncNowPlaying)
+            }
+        }
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in
             self?.appQueue = q.entries
