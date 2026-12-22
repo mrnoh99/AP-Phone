@@ -391,7 +391,7 @@ final class AppModel: ObservableObject {
                 if let id = np.artworkID, let p = np.artworkPreview { self.remotePreview.set(p, for: id) }
                 if np.artworkJPEG == nil {
                     if let id = np.artworkID, let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
-                    else if !LocalLoopback.isOn, let d = self.directArtwork.value(storeID: np.storeID, title: np.title, artist: np.artist) {
+                    else if !LocalLoopback.isOn || np.artworkID == nil, let d = self.directArtwork.value(storeID: np.storeID, title: np.title, artist: np.artist) {
                         np.artworkJPEG = d
                     } else {
                         artPending = true
@@ -719,21 +719,18 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// 지금 곡의 큰 그림을 구한다. 본체 안의 화면이면 바로 엔진에 요청하고,
-    /// 다른 기기의 리모트면 Apple 에서 직접 받아 본다. 못 받거나 4초가 지나면 본체에 요청한다.
+    /// 지금 곡의 큰 그림을 구한다. 본체 안의 화면이고 엔진이 그림을 갖고 있으면 바로 엔진에 요청하고,
+    /// 다른 기기의 리모트이거나 엔진도 아직 그림이 없으면 Apple 에서 직접 받아 본다. 못 받거나 4초가 지나면 본체에 요청한다.
     private func obtainArtwork(for np: NowPlayingMessage) {
         let id = np.artworkID
-        if LocalLoopback.isOn {
-            if let id { requestArtworkUntilArrived(id) }
-            return
-        }
+        if LocalLoopback.isOn, let id { requestArtworkUntilArrived(id); return }
         guard !np.title.isEmpty, np.title != "재생 중인 곡 없음", !PlaceholderTitle.isPlaceholder(np.title) else { return }
         let start = directArtwork.fetch(storeID: np.storeID, title: np.title, artist: np.artist, album: np.album,
                                         knownURL: np.storeID.flatMap { catalogArt.url(for: $0) }) { [weak self] data in
             guard let self, var cur = self.nowPlaying, cur.title == np.title, cur.artist == np.artist, self.activeEngine == .appleMusic else { return }
             guard let data else { self.requestHostArtworkIfMissing(); return }
-            self.artworkWaitID = nil
             if let id = cur.artworkID, self.remoteArtwork.contains(id) { return }   // 본체 그림이 먼저 왔다
+            self.artworkWaitID = nil
             cur.artworkJPEG = data
             self.nowPlaying = cur
             self.updateAccent(from: data)

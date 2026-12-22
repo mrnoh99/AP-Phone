@@ -16,6 +16,18 @@ enum ArtworkPrefetchLogic {
         return a == b || a.contains(b) || b.contains(a)
     }
 
+    /// 다른 소스가 말하는 곡의 아트를 지금 곡에 빌려 써도 되는지.
+    /// 곡이 막 바뀌면 시스템 '지금 재생 중'은 몇 초 동안 이전 곡을 가리키므로, 제목이 비슷하거나 같은 앨범일 때만 빌린다.
+    static func canBorrowArtwork(title: String, album: String, fromTitle: String, fromAlbum: String) -> Bool {
+        func norm(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let a = norm(title), b = norm(fromTitle)
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        if a == b { return true }
+        if min(a.count, b.count) >= 4, a.hasPrefix(b) || b.hasPrefix(a) { return true }
+        let x = norm(album), y = norm(fromAlbum)
+        return !x.isEmpty && x == y
+    }
+
     /// 미리 준비할 곡: 다음 두 곡, 그리고 직전 곡(이전 곡 버튼).
     static func targets(upcoming: [QueueEntry], history: [QueueEntry], currentID: String) -> [QueueEntry] {
         var seen: Set<String> = [currentID]

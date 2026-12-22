@@ -223,7 +223,10 @@ final class MultipeerService: NSObject, ObservableObject {
     }
 
     private func dispatch(_ packet: Packet, bytes: Int) {
+        let decodedAt = CFAbsoluteTimeGetCurrent()
         runOnMain {
+            let waited = Int((CFAbsoluteTimeGetCurrent() - decodedAt) * 1000)
+            if waited > 700 { AppLog.shared.add("화면", "화면이 바빠 \(packet.kind) 처리가 \(waited)ms 늦음") }
             Self.record(&self.inStats, kind: packet.kind, bytes: bytes)
             if let b = packet.build, b != self.peerBuild { self.peerBuild = b }
             if let t = packet.ping { self.send(Packet(pong: t, build: AppInfo.build), reliable: false) }

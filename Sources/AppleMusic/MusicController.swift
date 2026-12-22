@@ -252,10 +252,12 @@ final class MusicController: ObservableObject {
         }
         // 앨범아트가 비어 있으면 다른 소스의 아트로 채운다.
         // (스트리밍 곡은 systemMusicPlayer 에 아트가 없고 MediaRemote 쪽에만 있는 경우가 많다.
-        //  같은 제목 소스를 우선하되, 제목 문자열이 미세하게 달라도 현재 재생 중이면 사용)
+        //  같은 제목 소스를 우선하되, 제목 표기가 조금 다르거나 같은 앨범이면 사용. 이전 곡의 아트는 쓰지 않는다)
         if best.artworkJPEG?.isEmpty != false {
             let arted = candidates.filter { $0.artworkJPEG?.isEmpty == false }
-            if let withArt = arted.first(where: { $0.title == best.title }) ?? arted.first {
+            if let withArt = arted.first(where: { $0.title == best.title }) ?? arted.first(where: {
+                ArtworkPrefetchLogic.canBorrowArtwork(title: best.title, album: best.album, fromTitle: $0.title, fromAlbum: $0.album)
+            }) {
                 best.artworkJPEG = withArt.artworkJPEG
             }
         }
@@ -291,9 +293,17 @@ final class MusicController: ObservableObject {
         let isPlaying = (player.playbackState == .playing)
 
         var artworkData: Data?
-        if let artwork = item?.artwork,
-           let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)) {
-            artworkData = jpegData(from: image)
+        // 곡이 바뀐 뒤 몇 초 동안 스무 번 가까이 읽으므로, 같은 곡의 그림은 한 번만 만든다(오래된 기기에서 화면이 밀리지 않게)
+        if let item {
+            let key = "\(item.persistentID)|\(item.playbackStoreID)|\(item.title ?? "")"
+            if let made = itemArtwork.value(for: key) {
+                artworkData = made
+            } else if let artwork = item.artwork,
+                      let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)),
+                      let jpeg = jpegData(from: image) {
+                itemArtwork.set(jpeg, for: key)
+                artworkData = jpeg
+            }
         }
 
         return NowPlayingMessage(
@@ -347,10 +357,21 @@ final class MusicController: ObservableObject {
         return ""
     }
 
+    /// 곡별로 만들어 둔 그림(시스템 플레이어)
+    private let itemArtwork = BoundedCache<String, Data>(capacity: 8)
+    /// 마지막으로 바꾼 '지금 재생 중' 그림의 원본과 결과(같은 원본이면 다시 만들지 않는다)
+    private var infoArtworkObject: MPMediaItemArtwork?
+    private var infoArtworkRaw: Data?
+    private var infoArtworkJPEG: Data?
+
     private func artworkData(from info: [String: Any]) -> Data? {
-        if let artwork = info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork,
-           let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)) {
-            return jpegData(from: image)
+        if let artwork = info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork {
+            if artwork === infoArtworkObject, let made = infoArtworkJPEG { return made }
+            if let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)) {
+                let jpeg = jpegData(from: image)
+                infoArtworkObject = artwork; infoArtworkRaw = nil; infoArtworkJPEG = jpeg
+                return jpeg
+            }
         }
         let dataKeys = [
             SystemMediaRemote.InfoKey.artworkData,
@@ -360,8 +381,11 @@ final class MusicController: ObservableObject {
         for key in dataKeys {
             let raw = (info[key] as? Data) ?? (info[key] as? NSData as Data?)
             guard let raw, !raw.isEmpty else { continue }
+            if raw == infoArtworkRaw, let made = infoArtworkJPEG { return made }
             if let ui = UIImage(data: raw) {
-                return jpegData(from: ui)
+                let jpeg = jpegData(from: ui)
+                infoArtworkRaw = raw; infoArtworkObject = nil; infoArtworkJPEG = jpeg
+                return jpeg
             }
         }
         return nil

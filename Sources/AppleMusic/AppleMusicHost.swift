@@ -422,7 +422,14 @@ final class AppleMusicHost: ObservableObject {
             if enriched.isPlaying, !self.lastOutputWasPlaying || key != self.lastOutputTrackKey {
                 self.scheduleOutputRefresh()
             }
-            if key != self.lastOutputTrackKey { self.scheduleArtworkPrefetch() }
+            if key != self.lastOutputTrackKey {
+                if let at = self.skipRequestedAt {
+                    let ms = Int(Date().timeIntervalSince(at) * 1000)
+                    if ms > 1500 { AppLog.shared.add("Apple Music", "다음 곡으로 넘긴 뒤 새 곡 정보까지 \(ms)ms") }
+                    self.skipRequestedAt = nil
+                }
+                self.scheduleArtworkPrefetch()
+            }
             self.lastOutputTrackKey = key
             self.lastOutputWasPlaying = enriched.isPlaying
             DispatchQueue.main.async {
@@ -530,6 +537,7 @@ final class AppleMusicHost: ObservableObject {
                 sp.pause()
                 fireAppleMusicQueueFinished()
             } else {
+                skipRequestedAt = Date()
                 music.next()
             }
         case .prev:       stepBack()
@@ -951,6 +959,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// 다른 기기로 큰 그림을 보낸 시각. 느린 무선에 같은 그림이 겹쳐 쌓이지 않게 한다.
+    private var skipRequestedAt: Date?
     private let artworkSentAt = BoundedCache<String, Date>(capacity: 20)
     /// 다른 기기에 이미 보낸 미리보기(곡 정보가 여러 번 갈 때 매번 싣지 않는다)
     private let previewSent = BoundedCache<String, Bool>(capacity: 20)
@@ -1017,11 +1026,18 @@ final class AppleMusicHost: ObservableObject {
 
     private func storePrefetched(_ art: Data, key: String) {
         artworkByTrack.set(art, for: key)
-        prepareWire(art)
+        // 줄이고 압축하는 일은 뒤에서 한다(화면을 막지 않게)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let id = Self.artworkHash(art), full = ArtworkWire.full(art), preview = ArtworkWire.preview(art)
+            DispatchQueue.main.async {
+                guard let self, !self.wireArtwork.contains(id) else { return }
+                self.wireArtwork.set(full, for: id)
+                if let preview { self.wirePreview.set(preview, for: id) }
+            }
+        }
     }
 
     /// 보낼 크기로 줄인 그림과 미리보기를 만들어 둔다(같은 그림은 한 번만 만든다).
-    @discardableResult
     private func prepareWire(_ art: Data) -> String {
         let id = Self.artworkHash(art)
         guard !wireArtwork.contains(id) else { return id }
