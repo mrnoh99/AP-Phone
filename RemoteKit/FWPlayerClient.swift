@@ -298,6 +298,14 @@ final class FWPlayerClient: ObservableObject {
         }
         let last = UserDefaults.standard.string(forKey: Self.lastPlayerKey)
         var choice = found.first { $0.name == last } ?? (found.count == 1 ? found.first : nil)
+        // 본체가 광고를 다시 올리면 "이름 (2)" 로 바뀌어 보일 수 있다. 쓰던 이름이 안 보이고 번호만 다른 것이 하나뿐이면 같은 본체로 본다
+        if let last, let same = Self.renumbered(last, in: found.map(\.name)), !found.contains(where: { $0.name == last }),
+           let p = found.first(where: { $0.name == same }) {
+            AppLog.shared.add("AllPlayer", "쓰던 본체(\(last))가 \(same) 이름으로 보임 — 같은 본체로 연결")
+            if FWPINStore.pin(for: same) == nil, let pin = FWPINStore.pin(for: last) { FWPINStore.save(pin, for: same) }
+            connect(to: p)
+            return
+        }
         // 와이파이가 흔들려 쓰던 본체가 잠깐 안 보일 때, 보이는 다른 본체 하나에 멋대로 갈아타지 않는다
         // (그쪽은 PIN 이 저장돼 있지 않아 PIN 을 다시 묻게 된다). 갈아타는 것은 그 본체의 PIN 이 이미 저장돼 있을 때만.
         if let c = choice, c.name != last, !LocalLoopback.isOn, last != nil, FWPINStore.pin(for: c.name) == nil {
@@ -310,6 +318,19 @@ final class FWPlayerClient: ObservableObject {
     /// 지정한 플레이어에 연결한다(여럿이 보일 때 사용자가 고른 경우 포함).
     /// 마지막으로 연결했던 본체 이름(여러 대가 보일 때 표시용)
     var lastPlayerName: String? { UserDefaults.standard.string(forKey: Self.lastPlayerKey) }
+
+    /// Bonjour 가 이름이 겹칠 때 붙이는 " (2)" 같은 번호를 뗀 이름
+    static func baseName(_ name: String) -> String {
+        guard name.hasSuffix(")"), let r = name.range(of: " (", options: .backwards) else { return name }
+        let number = name[r.upperBound...].dropLast()
+        return !number.isEmpty && number.allSatisfy { $0 >= "0" && $0 <= "9" } ? String(name[..<r.lowerBound]) : name
+    }
+
+    /// 보이는 이름 가운데 번호만 다른 같은 이름이 정확히 하나면 그 이름.
+    static func renumbered(_ last: String, in names: [String]) -> String? {
+        let same = names.filter { $0 != last && baseName($0) == baseName(last) }
+        return same.count == 1 ? same[0] : nil
+    }
 
     /// 쓰던 본체는 안 보이고 다른 본체 하나만 보여서 자동으로 붙지 않고 있는 경우의 그 본체.
     /// 처음 연결(쓰던 본체 없음)이나 이미 그 본체에 붙는 중이면 nil — PIN 입력창과 겹쳐 뜨지 않게 한다.

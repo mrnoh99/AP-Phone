@@ -1606,13 +1606,14 @@ private struct HostPINPrompt: View {
     private var needs: Bool { !LocalLoopback.isOn && (fw.needsPINEntry || fw.status == .awaitingPIN) }
     /// 본체가 둘 이상 보이는데 아직 어느 것에도 연결되지 않았다
     private var needsHostChoice: Bool {
-        guard !LocalLoopback.isOn, !fw.isConnected else { return false }
+        guard !LocalLoopback.isOn, !fw.isConnected, !needs else { return false }   // PIN 이 필요한 상태면 PIN 띠가 먼저다
         // 둘 이상 보이거나, 쓰던 본체는 안 보이고 다른 본체만 보일 때(자동으로 갈아타지 않으므로 직접 고르게 한다)
         return fw.players.count > 1 || fw.otherHostOnly != nil
     }
 
     var body: some View {
-        Group {
+        // Group 이 아니라 VStack: Group 에 붙인 창·onAppear 는 안의 띠가 바뀔 때마다 새로 붙어, 선택 창이 되풀이해 열렸다
+        VStack(spacing: 0) {
             if needsHostChoice {
                 Button { showHostPicker = true } label: {
                     Label(fw.players.count > 1 ? "본체 \(fw.players.count)대 발견 — 눌러서 선택" : "\(fw.players.first?.name ?? "본체") 발견 — 눌러서 연결", systemImage: "externaldrive.connected.to.line.below")
@@ -1651,9 +1652,8 @@ private struct HostPINPrompt: View {
             }
             Button("취소", role: .cancel) {}
         }
-        // 자동으로 여는 것은 여럿일 때만. 쓰던 본체가 잠깐 안 보이는 경우(하나)는 띠만 띄우고 누를 때 연다
-        .onChange(of: needsHostChoice) { _, now in if now, fw.players.count > 1 { showHostPicker = true } }
-        .onAppear { if needsHostChoice, fw.players.count > 1 { showHostPicker = true } }
+        // 선택 창은 띠를 눌렀을 때만 연다(저절로 열지 않는다). 연결되면 열려 있던 창은 닫는다
+        .onChange(of: fw.isConnected) { _, now in if now { showHostPicker = false } }
         .onChange(of: needs) { _, now in if now { pin = ""; show = true } }
         .onAppear { if needs { pin = ""; show = true } }
         .alert("본체 PIN", isPresented: $show) {
