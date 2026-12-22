@@ -65,10 +65,15 @@ final class MusicLibraryProvider {
         didSet {
             guard oldValue != managedQueue else { return }
             managedQueueSetAt = Date()
+            queueTailUnknown = false
             let snapshot = managedQueue
             DispatchQueue.global(qos: .utility).async { ManagedQueueStore.save(snapshot) }
             onQueueChanged?()
         }
+    }
+    /// 기록한 대기열이 앞부분뿐인지(뒤에 이 앱이 모르는 시스템 큐가 이어짐). 참이면 시스템 큐를 새로 만들지 않고 끼워 넣기만 한다.
+    private var queueTailUnknown = UserDefaults.standard.bool(forKey: "managedQueue.tailUnknown") {
+        didSet { UserDefaults.standard.set(queueTailUnknown, forKey: "managedQueue.tailUnknown") }
     }
     private var managedQueueSetAt = Date.distantPast   // 되살린 큐는 '오래된' 것으로 취급 — 지금 곡과 안 맞으면 바로 비운다
 
@@ -917,14 +922,14 @@ final class MusicLibraryProvider {
                 let store = cur.playbackStoreID
                 let current = QueueLogic.Current(itemID: String(cur.persistentID),
                                                  storeID: (store.isEmpty || store == "0") ? nil : store)
-                if QueueLogic.index(of: current, in: managedQueue) == nil {
+                if queueTailUnknown || QueueLogic.index(of: current, in: managedQueue) == nil {
                     // 이 앱이 만든 대기열이 아니라 순서를 모른다(예: 앱을 다시 켰거나 Music 앱에서 시작한 재생):
                     // 시스템 큐는 그대로 두고 새 곡을 지금 곡 바로 뒤에 끼워 넣어 기존 대기열을 모두 유지한다
                     if insertAndSkip(entries, cur: cur) { return true }
                 } else {
                     // 새 곡을 맨 앞에, 듣던 곡(끝나지 않음)과 기존 대기열은 그 뒤에 한 칸씩 밀려 이어진다
                     finalEntries = QueueLogic.keepingQueue(new: entries, existing: managedQueue, cur: current)
-                    lastNow = nil   // 듣던 곡은 대기열에 남으므로 '재생한 곡'에 넣지 않는다
+                    leave(current)   // 듣던 곡은 대기열에 남으므로 '재생한 곡'에 넣지 않는다
                 }
             }
             let descriptors = makeDescriptors(finalEntries)
@@ -1102,7 +1107,7 @@ final class MusicLibraryProvider {
 
     /// 관리 큐에서 지금 곡을 찾을 수 있고 그 뒤에 남은 곡이 있으면, 지금 곡의 항목 ID. 아니면 nil.
     private func currentManagedEntryIDWithMoreAfter() -> String? {
-        guard let cur = player.nowPlayingItem else { return nil }
+        guard !queueTailUnknown, let cur = player.nowPlayingItem else { return nil }
         let store = cur.playbackStoreID
         let current = QueueLogic.Current(itemID: String(cur.persistentID),
                                          storeID: (store.isEmpty || store == "0") ? nil : store)
@@ -1120,6 +1125,15 @@ final class MusicLibraryProvider {
         }
     }
     private var lastNow: QueueEntry?
+    /// 막 떠난 곡(대기열에는 남아 있음). 넘어가는 동안 시스템이 이 곡을 몇 번 더 알려 오는데, 그때마다 '재생한 곡'에 쌓이면
+    /// '이전 곡'을 한 번 더 눌렀을 때 방금 떠난 곡으로 되돌아간다.
+    private var leaving: (cur: QueueLogic.Current, until: Date)?
+    private var lastInsertAt = Date.distantPast
+
+    private func leave(_ cur: QueueLogic.Current) {
+        lastNow = nil
+        leaving = (cur, Date().addingTimeInterval(5))
+    }
     private var historySaveWork: DispatchWorkItem?
 
     /// 곡이 자주 바뀌어도 저장은 1초에 한 번 이하로
@@ -1142,6 +1156,10 @@ final class MusicLibraryProvider {
         // 곡을 불러오는 중이거나 재생 중인 곡이 없을 때는 기록하지 않는다
         guard !title.isEmpty, title != "재생 중인 곡 없음", !PlaceholderTitle.isPlaceholder(title) else { return }
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        if let l = leaving {
+            if Date() < l.until, cur.isSame(as: l.cur) { return }
+            leaving = nil
+        }
         let entry: QueueEntry
         if let known = managedQueue.first(where: { cur.matches($0.id) }) {
             entry = known
@@ -1172,8 +1190,15 @@ final class MusicLibraryProvider {
             player.prepend(MPMusicPlayerStoreQueueDescriptor(storeIDs: [store]))
         }
         for d in newDescriptors.reversed() { player.prepend(d) }   // 지금 곡 바로 뒤에 넣으므로 뒤쪽부터
-        managedQueue = entries + (curEntry.map { [$0] } ?? [])      // 앞부분만 알 수 있다
-        lastNow = nil
+        let current = QueueLogic.Current(itemID: String(cur.persistentID), storeID: (store.isEmpty || store == "0") ? nil : store)
+        if let i = QueueLogic.index(of: current, in: managedQueue) {
+            managedQueue = entries + Array(managedQueue[i...])
+        } else {
+            managedQueue = entries + (curEntry.map { [$0] } ?? [])
+        }
+        queueTailUnknown = true   // 앞부분만 알 수 있다
+        leave(current)
+        lastInsertAt = Date()
         AppLog.shared.add("대기열", "끼워 넣어 재생 — 새 \(entries.count)곡 + 듣던 곡 유지 (기존 대기열 순서는 모름)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             guard let self else { return }
@@ -1198,12 +1223,28 @@ final class MusicLibraryProvider {
             current = QueueLogic.Current(itemID: String(cur.persistentID),
                                          storeID: (store.isEmpty || store == "0") ? nil : store)
         }
-        guard let stepped = QueueLogic.steppingBack(history: history, queue: managedQueue, cur: current) else { return false }
+        // 끼워 넣은 곡으로 아직 넘어가는 중이면 겹쳐 끼워 넣지 않는다
+        if Date().timeIntervalSince(lastInsertAt) < 0.8 { return true }
+        // 연달아 눌러 시스템이 아직 떠난 곡을 가리키면, 방금 되돌아간 곡(대기열 맨 앞)에 있는 것으로 본다
+        let left = leaving.map { current.isSame(as: $0.cur) } ?? false
+        if justSteppedBack, !queueTailUnknown, left || !current.isKnown, let first = managedQueue.first {
+            current = QueueLogic.Current(itemID: first.id, storeID: nil)
+        }
+        guard let stepped = QueueLogic.steppingBack(history: history, queue: managedQueue, cur: current),
+              let previous = stepped.entries.first else { return false }
+        if QueueLogic.stepBackWay(queue: managedQueue, cur: current, tailUnknown: queueTailUnknown) == .insert,
+           let playing = player.nowPlayingItem {
+            guard insertAndSkip([previous], cur: playing) else { return false }
+            dirtyAnchorID = nil
+            history = stepped.history
+            lastBackJump = Date()
+            AppLog.shared.add("대기열", "이전 곡으로(기존 대기열 유지) — \(previous.title) (재생한 곡 \(history.count)곡 남음)")
+            return true
+        }
         history = stepped.history
-        // 떠나는 곡은 대기열에 다시 들어가므로 '재생한 곡'에 넣지 않는다
-        lastNow = nil
+        leave(current)   // 떠나는 곡은 대기열에 다시 들어가므로 '재생한 곡'에 넣지 않는다
         lastBackJump = Date()
-        AppLog.shared.add("대기열", "이전 곡으로 — \(stepped.entries.first?.title ?? "") (재생한 곡 \(history.count)곡 남음)")
+        AppLog.shared.add("대기열", "이전 곡으로 — \(previous.title) (뒤에 \(stepped.entries.count - 1)곡, 재생한 곡 \(history.count)곡 남음)")
         return play(PlayLibraryRequest(category: .songLibrary, queue: stepped.entries))
     }
 
@@ -1340,7 +1381,9 @@ final class MusicLibraryProvider {
         let current = QueueLogic.Current(itemID: cur.map { String($0.persistentID) }, storeID: storeID)
         let seedID: String? = cur.map { $0.persistentID == 0 && storeID != nil ? Self.storePrefix + storeID! : String($0.persistentID) }
         let seed = cur.flatMap { c in seedID.map { QueueEntry(id: $0, title: c.title ?? "현재 곡", artist: c.artist) } }
+        let unknown = queueTailUnknown || (cur != nil && QueueLogic.index(of: current, in: managedQueue) == nil)
         managedQueue = QueueLogic.inserting(entry, into: managedQueue, next: next, cur: current, seed: seed)
+        queueTailUnknown = unknown
     }
 
     /// 지금 대기열(지금 곡부터)을 새 플레이리스트로 저장한다. includeHistory 면 이미 재생한 곡도 앞에 넣는다.

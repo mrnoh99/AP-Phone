@@ -66,6 +66,30 @@ final class QueueLogicTests: XCTestCase {
         XCTAssertNil(QueueLogic.steppingBack(history: [], queue: q, cur: cur))
     }
 
+    /// 뒤에 이어질 곡을 모르면 '이전 곡'이 시스템 큐를 한 곡짜리로 바꾸면 안 된다
+    func testStepBackWay() {
+        func way(_ id: String?, _ unknown: Bool) -> QueueLogic.StepBackWay {
+            QueueLogic.stepBackWay(queue: q, cur: .init(itemID: id, storeID: nil), tailUnknown: unknown)
+        }
+        XCTAssertEqual(way("b", false), .rebuild)
+        XCTAssertEqual(way("b", true), .insert)
+        XCTAssertEqual(way("zzz", false), .insert)
+        XCTAssertEqual(way(nil, false), .rebuild)
+    }
+
+    /// 불러오는 중이라 무슨 곡인지 모를 때 대기열을 낡은 것으로 보고 지우면 안 된다
+    func testLoadingTrackIsNotForeign() {
+        XCTAssertFalse(QueueLogic.isForeign(entries: q, cur: .init(itemID: nil, storeID: nil), age: 60))
+        XCTAssertFalse(QueueLogic.isForeign(entries: q, cur: .init(itemID: "0", storeID: nil), age: 60))
+        XCTAssertTrue(QueueLogic.isForeign(entries: q, cur: .init(itemID: "zzz", storeID: nil), age: 60))
+    }
+
+    func testSameTrackByEitherID() {
+        let a = QueueLogic.Current(itemID: "0", storeID: "9")
+        XCTAssertTrue(a.isSame(as: .init(itemID: "5", storeID: "9")))
+        XCTAssertFalse(a.isSame(as: .init(itemID: "0", storeID: nil)))
+    }
+
     func testInsertingNextAndLast() {
         let cur = QueueLogic.Current(itemID: "a", storeID: nil)
         XCTAssertEqual(QueueLogic.inserting(e("n"), into: q, next: true, cur: cur, seed: nil).map(\.id), ["a", "n", "b", "c", "d"])

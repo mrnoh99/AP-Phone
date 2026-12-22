@@ -525,6 +525,7 @@ final class AppleMusicHost: ObservableObject {
         let sp = MPMusicPlayerController.systemMusicPlayer
         if cmd.command == .pause || cmd.command == .playPause { lastUserPauseAt = Date() }
         if cmd.command != .playPause || sp.playbackState != .playing { yieldFileEngineIfNeeded(for: cmd.command) }
+        if cmd.command == .playLibrary { skipRequestedAt = nil }   // 다른 목록을 골랐으면 곡 넘김 시간을 재지 않는다
         switch cmd.command {
         case .play:       music.play()
         case .pause:      music.pause()
@@ -537,8 +538,14 @@ final class AppleMusicHost: ObservableObject {
                 sp.pause()
                 fireAppleMusicQueueFinished()
             } else {
-                skipRequestedAt = Date()
+                let at = Date()
+                skipRequestedAt = at
                 music.next()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    guard let self, self.skipRequestedAt == at else { return }
+                    let left = self.library.currentAndUpcoming()?.upcoming.count
+                    AppLog.shared.add("Apple Music", "다음 곡을 누르고 5초째 곡이 그대로 — 아는 남은 곡 \(left.map(String.init) ?? "모름")")
+                }
             }
         case .prev:       stepBack()
         case .volumeUp:   volume.changeVolume(by: 0.0625)
@@ -638,6 +645,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     private func stepBack() {
+        skipRequestedAt = nil
         let player = MPMusicPlayerController.systemMusicPlayer
         if player.currentPlaybackTime > 3, !library.justSteppedBack {
             player.skipToBeginning()

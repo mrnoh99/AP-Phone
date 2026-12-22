@@ -386,6 +386,8 @@ final class FWPlayerClient: ObservableObject {
               let name = d.string(forKey: cacheNameKey),
               let port = NWEndpoint.Port(rawValue: UInt16(truncatingIfNeeded: d.integer(forKey: cachePortKey))),
               port.rawValue != 0 else { return nil }
+        // 지금 쓰는 본체의 주소일 때만. 예전에 쓰던 다른 기기(예: 꺼져 있는 Mac)에 먼저 붙으려다 시간을 버리지 않게
+        if let last = d.string(forKey: lastPlayerKey), baseName(last) != baseName(name) { return nil }
         return (.hostPort(host: NWEndpoint.Host(host), port: port), host, name)
     }
 

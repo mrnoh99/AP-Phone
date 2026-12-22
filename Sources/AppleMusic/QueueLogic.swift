@@ -10,6 +10,17 @@ enum QueueLogic {
         var itemID: String?
         var storeID: String?
 
+        /// 무슨 곡인지 아는지(불러오는 중이면 번호가 비어 있거나 0)
+        var isKnown: Bool {
+            [itemID, storeID].contains { id in id.map { !$0.isEmpty && $0 != "0" } ?? false }
+        }
+
+        /// 같은 곡을 가리키는지(보관함 번호나 곡 ID 가운데 하나라도 같으면)
+        func isSame(as other: Current) -> Bool {
+            func same(_ a: String?, _ b: String?) -> Bool { a != nil && a == b && a != "0" && a != "" }
+            return same(itemID, other.itemID) || same(storeID, other.storeID)
+        }
+
         /// 대기열 항목 ID 가 지금 곡인지
         func matches(_ entryID: String) -> Bool {
             if let itemID, itemID == entryID { return true }
@@ -39,6 +50,8 @@ enum QueueLogic {
     /// 큐를 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 grace 초 동안은 판단을 미룬다.
     static func isForeign(entries: [QueueEntry], cur: Current, age: TimeInterval, grace: TimeInterval = 4) -> Bool {
         guard !entries.isEmpty, age > grace else { return false }
+        // 곡을 불러오는 중이라 무슨 곡인지 아직 모르면 판단하지 않는다(멀쩡한 대기열을 지우지 않게)
+        guard cur.isKnown else { return false }
         return index(of: cur, in: entries) == nil
     }
 
@@ -87,6 +100,15 @@ enum QueueLogic {
         var rest: [QueueEntry] = []
         if let idx = index(of: cur, in: queue) { rest = Array(queue[idx...]) }
         return SteppedBack(entries: [previous] + rest, history: Array(history.dropLast()))
+    }
+
+    enum StepBackWay: Equatable { case rebuild, insert }
+
+    /// 이전 곡으로 갈 때 시스템 큐를 새로 만들어도 되는지(rebuild), 지금 곡 옆에 끼워 넣어야 하는지(insert).
+    /// 뒤에 이어질 곡을 다 알지 못하는데 큐를 새로 만들면, 되돌아간 한 곡만 남아 '다음 곡'이 갈 곳이 없어진다.
+    static func stepBackWay(queue: [QueueEntry], cur: Current, tailUnknown: Bool) -> StepBackWay {
+        guard cur.isKnown else { return .rebuild }   // 재생 중인 곡이 없다 — 잃을 큐도 없다
+        return tailUnknown || index(of: cur, in: queue) == nil ? .insert : .rebuild
     }
 
     /// 재생한 곡 목록에서 index 번째부터를 다시 재생하려고 대기열 맨 앞으로 옮길 때 남는 목록.

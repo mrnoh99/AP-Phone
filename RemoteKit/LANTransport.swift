@@ -32,7 +32,6 @@ final class LANTransport {
     /// 본체에서 마지막으로 무엇이든 받은 때
     private var lastReceivedAt = Date()
     /// 큰 데이터(보관함 목록 등)를 받는 중. 느린 와이파이에서는 다 받을 때까지 오래 걸릴 수 있어 끊긴 것으로 보지 않는다
-    private var receivingLarge = false
     /// 받는 중인 데이터의 크기(머리글만 오고 본문이 덜 왔을 때). 막힌 까닭을 가리는 데 쓴다
     private var receivingBytes = 0
     /// 붙지 못한 광고와 그 시각(이미 사라진 옛 광고일 수 있다)
@@ -245,11 +244,11 @@ final class LANTransport {
         watchdog = t
     }
 
-    /// 본체에서 이만큼 아무것도 오지 않았으면 끊고 새로 붙는다(큰 데이터를 받는 중이면 60초까지 기다린다).
+    /// 본체에서 이만큼 아무것도 오지 않았으면 끊고 새로 붙는다.
     func reconnectIfSilent(for limit: TimeInterval) {
         guard role == .remote, isReady, let conn = connection else { return }
         let silent = Date().timeIntervalSince(lastReceivedAt)
-        guard silent > (receivingLarge ? 60 : limit) else { return }
+        guard silent > limit else { return }
         setStatus("본체에서 \(Int(silent))초 동안 아무것도 오지 않아 다시 연결" + (receivingBytes > 0 ? " (\(receivingBytes)바이트를 받던 중)" : ""))
         drop(conn, notify: true)
         if !LocalLoopback.isOn { restartBrowser() }
@@ -285,7 +284,6 @@ final class LANTransport {
 
     private func adopt(_ conn: NWConnection) {
         connection = conn
-        receivingLarge = false
         receivingBytes = 0
         lastReceivedAt = Date()
         let gen = generation
@@ -371,16 +369,28 @@ final class LANTransport {
                 self.drop(conn, notify: true); return
             }
             self.lastReceivedAt = Date()
-            self.receivingLarge = len > 50_000
             self.receivingBytes = len
-            conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak conn] body, _, _, error in
-                guard let self, let conn, conn === self.connection else { return }
-                guard error == nil, let body, body.count == len, self.handleFrame(body, on: conn) else {
-                    AppLog.shared.add("LAN", "\(len)바이트를 받던 중 연결이 닫힘 — \(error?.localizedDescription ?? "본문이 덜 옴")")
+            self.receiveBody(on: conn, length: len, got: Data())
+        }
+    }
+
+    /// 본문을 오는 대로 조금씩 받는다. 느려도 오고 있으면 살아 있는 연결이므로, 다 올 때까지 조용한 것으로 잘못 보고 끊지 않게 한다.
+    private func receiveBody(on conn: NWConnection, length len: Int, got: Data) {
+        let left = len - got.count
+        conn.receive(minimumIncompleteLength: min(left, 4096), maximumLength: left) { [weak self, weak conn] part, _, done, error in
+            guard let self, let conn, conn === self.connection else { return }
+            var body = got
+            if let part, !part.isEmpty { body.append(part); self.lastReceivedAt = Date() }
+            if body.count < len {
+                guard error == nil, !done, part?.isEmpty == false else {
+                    AppLog.shared.add("LAN", "\(len)바이트 가운데 \(body.count)바이트를 받고 연결이 닫힘 — \(error?.localizedDescription ?? "정상 종료")")
                     self.drop(conn, notify: true); return
                 }
-                self.receiveFrame(on: conn)
+                self.receiveBody(on: conn, length: len, got: body)
+                return
             }
+            guard self.handleFrame(body, on: conn) else { self.drop(conn, notify: true); return }
+            self.receiveFrame(on: conn)
         }
     }
 
@@ -391,7 +401,6 @@ final class LANTransport {
             return false
         }
         lastReceivedAt = Date()
-        receivingLarge = false
         receivingBytes = 0
         switch tag {
         case LANFrameCodec.tagHello:
