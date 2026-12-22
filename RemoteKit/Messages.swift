@@ -309,6 +309,8 @@ struct NowPlayingMessage: Codable, Equatable {
     var artworkJPEG: Data?
     /// 앨범아트의 해시. 전송 시에는 artworkJPEG 대신 이 값만 싣고, 리모컨이 캐시에 없을 때만 따로 요청한다.
     var artworkID: String? = nil
+    /// 곡 정보와 한 꾸러미로 가는 아주 작은 앨범아트. 큰 그림(별도 패킷)이 늦거나 유실돼도 제목과 함께 그림이 뜬다.
+    var artworkPreview: Data? = nil
     // 추가 메타데이터 / 모드 (라이브러리 곡일 때만 일부 채워짐)
     var composer: String? = nil
     var albumArtist: String? = nil

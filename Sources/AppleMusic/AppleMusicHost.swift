@@ -67,6 +67,8 @@ final class AppleMusicHost: ObservableObject {
     private var lastOutputTrackKey = ""
     private var lastOutputWasPlaying = false
     private let wireArtwork = BoundedCache<String, Data>(capacity: 30)
+    /// 곡 정보에 함께 싣는 아주 작은 그림(같은 해시)
+    private let wirePreview = BoundedCache<String, Data>(capacity: 40)
     private let catalogByTrack = BoundedCache<String, CatalogInfo>(capacity: 200)
     private let artworkByTrack = BoundedCache<String, Data>(capacity: 40)
     private var lastRealArtwork: Data?
@@ -929,14 +931,14 @@ final class AppleMusicHost: ObservableObject {
     private func sendNowPlayingToRemote(_ np: NowPlayingMessage) {
         var wire = np
         if let art = np.artworkJPEG, !art.isEmpty {
-            let id = Self.artworkHash(art)
-            wireArtwork.set(art, for: id)
+            let (id, sent) = prepareWire(art)
             wire.artworkID = id
             wire.artworkJPEG = nil
+            wire.artworkPreview = wirePreview.value(for: id)
             multipeer.send(Packet(nowPlaying: wire))
             // 새 아트는 리모컨이 요청하기를 기다리지 않고 곡 정보 바로 뒤에 먼저 보낸다(왕복 한 번이 줄어 아트가 빨리 뜬다).
             // 리모컨 캐시에 없으면 그쪽이 기존처럼 요청하므로 놓쳐도 복구된다.
-            pushArtworkIfNew(id: id, art)
+            pushArtworkIfNew(id: id, sent)
             return
         }
         multipeer.send(Packet(nowPlaying: wire))
@@ -997,9 +999,18 @@ final class AppleMusicHost: ObservableObject {
 
     private func storePrefetched(_ art: Data, key: String) {
         artworkByTrack.set(art, for: key)
+        let (id, sent) = prepareWire(art)
+        pushArtworkIfNew(id: id, sent)
+    }
+
+    /// 보낼 크기로 줄인 그림과 미리보기를 만들어 둔다(같은 그림은 한 번만 만든다).
+    private func prepareWire(_ art: Data) -> (id: String, jpeg: Data) {
         let id = Self.artworkHash(art)
-        wireArtwork.set(art, for: id)
-        pushArtworkIfNew(id: id, art)
+        if let d = wireArtwork.value(for: id) { return (id, d) }
+        let d = ArtworkWire.full(art)
+        wireArtwork.set(d, for: id)
+        if let p = ArtworkWire.preview(art) { wirePreview.set(p, for: id) }
+        return (id, d)
     }
 
     private static func artworkHash(_ data: Data) -> String {

@@ -137,6 +137,8 @@ final class AppModel: ObservableObject {
     /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
     private let remoteArtwork = BoundedCache<String, Data>(capacity: 30)
     private var pendingArtwork: Set<String> = []
+    /// 지금 도착을 기다리는 앨범아트
+    private var artworkWaitID: String?
     /// 리모컨: 재생/일시정지 낙관적 갱신 — 이 시각까지는 플레이어가 보낸 낡은 상태가 화면을 되돌리지 않게 한다.
     var optimisticPlayUntil = Date.distantPast
     var optimisticPlaying = false
@@ -380,14 +382,7 @@ final class AppModel: ObservableObject {
                     if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
                     else {
                         artPending = true
-                        let firstRequest = !self.pendingArtwork.contains(id)
-                        self.requestArtwork(id)
-                        // 2.5초가 지나도 아트가 안 오면(요청·응답 유실) 한 번 더 요청한다(같은 곡 정보가 여러 번 와도 예약은 한 번만)
-                        if firstRequest { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                            guard let self, let cur = self.nowPlaying, cur.artworkID == id,
-                                  !self.remoteArtwork.contains(id) else { return }   // 도착했으면 onArtwork 가 이미 채웠다
-                            self.pendingArtwork.remove(id); self.requestArtwork(id)
-                        } }
+                        self.requestArtworkUntilArrived(id)
                     }
                 } else if let d = np.artworkJPEG, let id = np.artworkID {
                     self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
@@ -395,8 +390,11 @@ final class AppModel: ObservableObject {
                 // 아트가 오기 전까지, 바로 앞 곡과 같은 앨범이면 그 아트를 그대로 둔다(빈 그림이 깜빡이지 않게)
                 if np.artworkJPEG == nil, let old = self.nowPlaying, let d = old.artworkJPEG,
                    !np.album.isEmpty, old.album == np.album, old.artist == np.artist { np.artworkJPEG = d }
+                // 큰 그림이 올 때까지는 곡 정보에 함께 온 작은 그림을 보여 준다
+                if np.artworkJPEG == nil { np.artworkJPEG = np.artworkPreview }
+                np.artworkPreview = nil
                 self.nowPlaying = np
-                if !artPending { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
+                if !artPending || np.artworkJPEG != nil { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)
                 if self.awaitingPlayback, np.title != self.awaitingFromTitle {
                     self.awaitingPlayback = false
@@ -704,6 +702,26 @@ final class AppModel: ObservableObject {
         multipeer.send(Packet(command: CommandMessage(command: .requestArtwork, artworkID: id)))
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.pendingArtwork.remove(id)
+        }
+    }
+
+    /// 지금 곡의 큰 그림이 올 때까지 2.5초마다 다시 요청한다(최대 8번). 곡이 바뀌면 그만둔다.
+    private func requestArtworkUntilArrived(_ id: String) {
+        guard artworkWaitID != id else { return }
+        artworkWaitID = id
+        requestArtwork(id)
+        retryArtwork(id, startedAt: Date(), left: 8)
+    }
+
+    private func retryArtwork(_ id: String, startedAt: Date, left: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard let self, self.artworkWaitID == id else { return }
+            guard self.nowPlaying?.artworkID == id, !self.remoteArtwork.contains(id) else { self.artworkWaitID = nil; return }
+            AppLog.shared.add("앨범아트", "\(Int(Date().timeIntervalSince(startedAt)))초째 큰 그림이 오지 않음 (\(self.multipeer.transportName))")
+            guard left > 1 else { self.artworkWaitID = nil; return }
+            self.pendingArtwork.remove(id)
+            self.requestArtwork(id)
+            self.retryArtwork(id, startedAt: startedAt, left: left - 1)
         }
     }
 
