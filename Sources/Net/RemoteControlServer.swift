@@ -1222,8 +1222,17 @@ final class RemoteControlServer: ObservableObject {
         guard let track = player.currentTrack else { lastArtworkTrackID = nil; return }
         guard track.id != lastArtworkTrackID, let message = currentArtworkMessage() else { return }
         lastArtworkTrackID = track.id
+        var messages = [message]
+        // 다음 두 곡과 직전 곡의 표지가 이미 있으면 함께 보내 둔다 — 곡을 넘기면 기다리지 않고 바로 뜬다
+        if let i = player.currentIndex {
+            for j in [i + 1, i + 2, i - 1] where player.queue.indices.contains(j) {
+                let next = player.queue[j]
+                guard next.id != track.id, let data = artwork.jpeg(for: next) else { continue }
+                messages.append(RemoteArtwork(trackID: next.id, jpegBase64: data.base64EncodedString()))
+            }
+        }
         for client in clients.values where client.isAuthenticated {
-            client.link.send(.artwork(message))
+            for m in messages { client.link.send(.artwork(m)) }
         }
     }
 

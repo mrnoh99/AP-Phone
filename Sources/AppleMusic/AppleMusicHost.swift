@@ -70,6 +70,9 @@ final class AppleMusicHost: ObservableObject {
     private let catalogByTrack = BoundedCache<String, CatalogInfo>(capacity: 200)
     private let artworkByTrack = BoundedCache<String, Data>(capacity: 40)
     private var lastRealArtwork: Data?
+    /// 앨범별 아트. 같은 앨범의 다음 곡은 새로 찾지 않고 이것을 바로 쓴다.
+    private let artworkByAlbum = BoundedCache<String, Data>(capacity: 20)
+    private var prefetchToken = UUID()
 
     init() {
         wire()
@@ -149,6 +152,7 @@ final class AppleMusicHost: ObservableObject {
         nowPlaying = nil
         catalogByTrack.removeAll()
         artworkByTrack.removeAll()
+        artworkByAlbum.removeAll()
         music.invalidateAndRefresh()
     }
 
@@ -412,6 +416,7 @@ final class AppleMusicHost: ObservableObject {
             if enriched.isPlaying, !self.lastOutputWasPlaying || key != self.lastOutputTrackKey {
                 self.scheduleOutputRefresh()
             }
+            if key != self.lastOutputTrackKey { self.scheduleArtworkPrefetch() }
             self.lastOutputTrackKey = key
             self.lastOutputWasPlaying = enriched.isPlaying
             DispatchQueue.main.async {
@@ -428,6 +433,7 @@ final class AppleMusicHost: ObservableObject {
             .sink { [weak self] connected in
                 guard let self else { return }
                 if connected {
+                    self.pushedArtwork.removeAll()   // 새로 붙은 쪽은 아직 아무 아트도 받지 않았다
                     // 세션 핸드셰이크 직후 대용량 전송이 연결을 깨뜨리지 않도록 잠시 대기
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                         guard let self, self.multipeer.isConnected else { return }
@@ -598,7 +604,7 @@ final class AppleMusicHost: ObservableObject {
             if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted) }
         case .requestArtwork:
             // 방금 먼저 보낸 아트를 리모컨이 도착 전에 요청한 것이면 같은 이미지를 두 번 보내지 않는다(못 받았으면 2.5초 뒤 다시 요청해 온다)
-            if cmd.artworkID == lastPushedArtworkID, Date().timeIntervalSince(lastPushedArtworkAt) < 2 { break }
+            if let id = cmd.artworkID, let at = pushedArtwork.value(for: id), Date().timeIntervalSince(at) < 2 { break }
             if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
                 multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
             }
@@ -900,6 +906,11 @@ final class AppleMusicHost: ObservableObject {
         if let art = msg.artworkJPEG, !art.isEmpty, !artworkByTrack.contains(key) {
             artworkByTrack.set(art, for: key)
         }
+        // 이 곡의 아트를 아직 모르면 같은 앨범에서 받아 둔 것을 바로 쓴다
+        if !artworkByTrack.contains(key), let ak = ArtworkPrefetchLogic.albumKey(artist: msg.artist, album: msg.album),
+           let art = artworkByAlbum.value(for: ak) {
+            artworkByTrack.set(art, for: key)
+        }
         if let cached = artworkByTrack.value(for: key) { r.artworkJPEG = cached }
         if let art = r.artworkJPEG, !art.isEmpty { lastRealArtwork = art }
         return r
@@ -925,17 +936,71 @@ final class AppleMusicHost: ObservableObject {
             multipeer.send(Packet(nowPlaying: wire))
             // 새 아트는 리모컨이 요청하기를 기다리지 않고 곡 정보 바로 뒤에 먼저 보낸다(왕복 한 번이 줄어 아트가 빨리 뜬다).
             // 리모컨 캐시에 없으면 그쪽이 기존처럼 요청하므로 놓쳐도 복구된다.
-            if id != lastPushedArtworkID {
-                lastPushedArtworkID = id
-                lastPushedArtworkAt = Date()
-                multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: art)))
-            }
+            pushArtworkIfNew(id: id, art)
             return
         }
         multipeer.send(Packet(nowPlaying: wire))
     }
-    private var lastPushedArtworkID: String?
-    private var lastPushedArtworkAt = Date.distantPast
+    /// 최근에 먼저 보낸 아트(해시 → 보낸 시각). 리모컨이 기억하는 개수(30)보다 적게 두어, 여기 있으면 저쪽에도 남아 있다.
+    private let pushedArtwork = BoundedCache<String, Date>(capacity: 20)
+
+    private func pushArtworkIfNew(id: String, _ art: Data) {
+        guard multipeer.isConnected, !pushedArtwork.contains(id) else { return }
+        pushedArtwork.set(Date(), for: id)
+        multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: art)))
+    }
+
+    // MARK: - 다음 곡 아트 미리 준비
+
+    /// 곡이 바뀌고 잠시 뒤(지금 곡의 아트가 먼저 가도록) 다음 두 곡과 직전 곡의 아트를 받아 리모컨에 먼저 보내 둔다.
+    /// 연달아 넘기는 동안에는 마지막 곡 기준으로 한 번만 한다.
+    private func scheduleArtworkPrefetch() {
+        let token = UUID()
+        prefetchToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.prefetchToken == token, self.started, self.fileEngineIsActive?() != true,
+                  let q = self.library.currentAndUpcoming() else { return }
+            for entry in ArtworkPrefetchLogic.targets(upcoming: q.upcoming, history: self.library.history, currentID: q.current.id) {
+                self.prefetchArtwork(for: entry)
+            }
+        }
+    }
+
+    private func prefetchArtwork(for entry: QueueEntry) {
+        let library = self.library
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let info = library.upcomingInfo(itemID: entry.id)
+            DispatchQueue.main.async {
+                guard let self, self.started else { return }
+                let title = info?.title ?? entry.title
+                let artist = info?.artist ?? entry.artist ?? ""
+                let album = info?.album ?? ""
+                guard !title.isEmpty else { return }
+                let key = "\(title)|\(artist)".lowercased()   // trackKey 와 같은 형식
+                let albumKey = ArtworkPrefetchLogic.albumKey(artist: artist, album: album)
+                if let art = self.artworkByTrack.value(for: key) ?? info?.artwork ?? albumKey.flatMap({ self.artworkByAlbum.value(for: $0) }) {
+                    self.storePrefetched(art, key: key)
+                    return
+                }
+                CatalogArtworkFetcher.shared.lookup(title: title, artist: artist, album: album) { [weak self] result in
+                    guard let self, self.started else { return }
+                    if let info = result.info { self.catalogByTrack.set(info, for: key) }
+                    guard let art = result.artwork, !art.isEmpty else { return }
+                    if let albumKey, ArtworkPrefetchLogic.sameAlbum(result.info?.albumTitle, album) {
+                        self.artworkByAlbum.set(art, for: albumKey)
+                    }
+                    self.storePrefetched(self.artworkByTrack.value(for: key) ?? art, key: key)
+                }
+            }
+        }
+    }
+
+    private func storePrefetched(_ art: Data, key: String) {
+        artworkByTrack.set(art, for: key)
+        let id = Self.artworkHash(art)
+        wireArtwork.set(art, for: id)
+        pushArtworkIfNew(id: id, art)
+    }
 
     private static func artworkHash(_ data: Data) -> String {
         SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -976,6 +1041,10 @@ final class AppleMusicHost: ObservableObject {
             if let info = result.info { self.catalogByTrack.set(info, for: k) }
             if !self.artworkByTrack.contains(k), let data = result.artwork, !data.isEmpty {
                 self.artworkByTrack.set(data, for: k)
+            }
+            if let data = result.artwork, !data.isEmpty, let ak = ArtworkPrefetchLogic.albumKey(artist: artist, album: album),
+               ArtworkPrefetchLogic.sameAlbum(result.info?.albumTitle, album) {
+                self.artworkByAlbum.set(self.artworkByTrack.value(for: k) ?? data, for: ak)
             }
             var updated = self.nowPlaying ?? msg
             if let cached = self.artworkByTrack.value(for: k) { updated.artworkJPEG = cached }

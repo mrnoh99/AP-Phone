@@ -19,8 +19,8 @@ final class MusicController: ObservableObject {
     private var pollTimer: Timer?
     private var fastPollTimer: Timer?
 
-    private let artworkPixelSize: CGFloat = 280
-    private let artworkJPEGQuality: CGFloat = 0.62
+    static let artworkPixelSize: CGFloat = 280
+    static let artworkJPEGQuality: CGFloat = 0.62
 
     /// 직전에 실제로 전송한 패킷(동일 내용 중복 전송 방지)
     private var lastSent: NowPlayingMessage?
@@ -292,7 +292,7 @@ final class MusicController: ObservableObject {
 
         var artworkData: Data?
         if let artwork = item?.artwork,
-           let image = artwork.image(at: CGSize(width: artworkPixelSize, height: artworkPixelSize)) {
+           let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)) {
             artworkData = jpegData(from: image)
         }
 
@@ -349,7 +349,7 @@ final class MusicController: ObservableObject {
 
     private func artworkData(from info: [String: Any]) -> Data? {
         if let artwork = info[MPMediaItemPropertyArtwork] as? MPMediaItemArtwork,
-           let image = artwork.image(at: CGSize(width: artworkPixelSize, height: artworkPixelSize)) {
+           let image = artwork.image(at: CGSize(width: Self.artworkPixelSize, height: Self.artworkPixelSize)) {
             return jpegData(from: image)
         }
         let dataKeys = [
@@ -368,7 +368,7 @@ final class MusicController: ObservableObject {
     }
 
     private func jpegData(from image: UIImage) -> Data? {
-        image.jpegData(compressionQuality: artworkJPEGQuality)
+        image.jpegData(compressionQuality: Self.artworkJPEGQuality)
     }
 
     /// Now Playing 딕셔너리에서 재생/일시정지 상태를 읽는다.

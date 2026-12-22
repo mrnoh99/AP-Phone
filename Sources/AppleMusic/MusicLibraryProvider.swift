@@ -355,6 +355,15 @@ final class MusicLibraryProvider {
         return knownItems[pid]
     }
 
+    /// 곧 재생할 곡의 제목·가수·앨범과 (있으면) 기기 안의 아트. 재생할 때와 같은 크기·품질로 만든다. 백그라운드에서 불러도 된다.
+    func upcomingInfo(itemID: String) -> (title: String, artist: String, album: String, artwork: Data?)? {
+        guard MPMediaLibrary.authorizationStatus() == .authorized,
+              let pid = UInt64(itemID), let item = resolveSong(pid) else { return nil }
+        let image = item.artwork?.image(at: CGSize(width: MusicController.artworkPixelSize, height: MusicController.artworkPixelSize))
+        return (item.title ?? "", item.artist ?? "", item.albumTitle ?? "",
+                image?.jpegData(compressionQuality: MusicController.artworkJPEGQuality))
+    }
+
     private func collectionItems(category: LibraryCategory, id: String) -> [MPMediaItem]? {
         let items = collectionItemsUnremembered(category: category, id: id)
         if category == .playlists, let items { remember(items) }   // 플레이리스트 곡만 따로 기억하면 충분하다(나머지는 보관함 곡)

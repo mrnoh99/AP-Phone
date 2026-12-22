@@ -22,7 +22,7 @@ extension AppModel {
         guard activeEngine == .files, let st = fw.state,
               let index = st.currentIndex, st.queue.indices.contains(index) else { return }
         let track = st.queue[index]
-        guard var np = FWMapping.nowPlaying(from: st, artwork: fw.artworkByTrack[track.id],
+        guard var np = FWMapping.nowPlaying(from: st, artwork: fw.artworkByTrack[track.id] ?? fw.placeholderArtwork(for: track, in: st.queue),
                                             catalog: fw.catalogByTrack[track.id]) else { return }
         if Date() < optimisticPlayUntil { np.isPlaying = optimisticPlaying }
         lastNowPlayingAt = Date()

@@ -342,7 +342,7 @@ final class AppModel: ObservableObject {
                 self.pendingArtwork.remove(a.id)
                 guard let d = a.jpeg, !d.isEmpty else { return }
                 self.remoteArtwork.set(d, for: a.id)
-                if var np = self.nowPlaying, np.artworkID == a.id, np.artworkJPEG == nil {
+                if var np = self.nowPlaying, np.artworkID == a.id, np.artworkJPEG != d {
                     np.artworkJPEG = d
                     self.nowPlaying = np
                     self.updateAccent(from: d)
@@ -377,15 +377,17 @@ final class AppModel: ObservableObject {
                         self.requestArtwork(id)
                         // 2.5초가 지나도 아트가 안 오면(요청·응답 유실) 한 번 더 요청한다(같은 곡 정보가 여러 번 와도 예약은 한 번만)
                         if firstRequest { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
-                            guard let self, let cur = self.nowPlaying, cur.artworkID == id, cur.artworkJPEG == nil else { return }
-                            if let d = self.remoteArtwork.value(for: id) {
-                                var np = cur; np.artworkJPEG = d; self.nowPlaying = np; self.updateAccent(from: d)
-                            } else { self.pendingArtwork.remove(id); self.requestArtwork(id) }
+                            guard let self, let cur = self.nowPlaying, cur.artworkID == id,
+                                  !self.remoteArtwork.contains(id) else { return }   // 도착했으면 onArtwork 가 이미 채웠다
+                            self.pendingArtwork.remove(id); self.requestArtwork(id)
                         } }
                     }
                 } else if let d = np.artworkJPEG, let id = np.artworkID {
                     self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
                 }
+                // 아트가 오기 전까지, 바로 앞 곡과 같은 앨범이면 그 아트를 그대로 둔다(빈 그림이 깜빡이지 않게)
+                if np.artworkJPEG == nil, let old = self.nowPlaying, let d = old.artworkJPEG,
+                   !np.album.isEmpty, old.album == np.album, old.artist == np.artist { np.artworkJPEG = d }
                 self.nowPlaying = np
                 if !artPending { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)

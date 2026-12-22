@@ -706,7 +706,11 @@ final class FWPlayerClient: ObservableObject {
             Task { await direct.importListings(sourceID: bundle.sourceID, folders: folders, isLast: isLast) }
         case .artwork(let art):
             guard status == .connected, let data = Data(base64Encoded: art.jpegBase64) else { return }
-            if artworkByTrack.count > 16 { artworkByTrack.removeAll() }
+            if artworkByTrack.count > 16 {
+                // 지금 곡의 표지는 남긴다(다음 곡 표지가 미리 오므로, 모두 비우면 보고 있던 표지가 사라진다)
+                let current = state.flatMap { s in s.currentIndex.flatMap { s.queue.indices.contains($0) ? s.queue[$0].id : nil } }
+                artworkByTrack = artworkByTrack.filter { $0.key == current }
+            }
             artworkByTrack[art.trackID] = data
         case .catalogInfo(let info):
             guard status == .connected else { return }
@@ -870,6 +874,24 @@ final class FWPlayerClient: ObservableObject {
             try? await Task.sleep(nanoseconds: 200_000_000)
             await MainActor.run { self?.thumbFlushTask = nil; self?.flushThumbnails() }
         }
+    }
+
+    /// 이 곡의 표지가 아직 안 왔을 때 먼저 보여 줄 그림: 같은 폴더(같은 앨범) 곡의 표지, 없으면 목록에서 받아 둔 작은 표지.
+    func placeholderArtwork(for track: FWRemoteTrack, in queue: [FWRemoteTrack]) -> Data? {
+        if let mate = queue.first(where: { artworkByTrack[$0.id] != nil && Self.sharesCover($0, track) }) {
+            return artworkByTrack[mate.id]
+        }
+        guard let source = track.sourceID, let path = track.path else { return nil }
+        return thumbByTrack[source + "::" + path]
+    }
+
+    /// 두 곡이 같은 표지를 쓸 것으로 볼 수 있는지: 같은 폴더에 있고, 둘 다 앨범을 알면 앨범도 같다.
+    static func sharesCover(_ a: FWRemoteTrack, _ b: FWRemoteTrack) -> Bool {
+        guard let source = a.sourceID, source == b.sourceID, let pa = a.path, let pb = b.path else { return false }
+        let folder = (pa as NSString).deletingLastPathComponent
+        guard !folder.isEmpty, folder != "/", folder == (pb as NSString).deletingLastPathComponent else { return false }
+        if let x = a.album, let y = b.album, !x.isEmpty, !y.isEmpty { return x == y }
+        return true
     }
 
     static func thumbID(_ t: FWRemoteQueueTrack) -> String { t.sourceID + "::" + t.path }
