@@ -83,6 +83,19 @@ final class CatalogArtStore: ObservableObject {
 
     // MARK: - 조회
 
+    /// 곡 ID 하나의 앨범아트 주소를 원하는 크기로. 목록에서 이미 받아 둔 주소가 있으면 그것을 쓴다.
+    static func artworkURL(storeID: String, known: URL?, pixel wanted: Int) async -> URL? {
+        var url = known
+        if url == nil { url = await fetchMusicKit([storeID])[storeID] }
+        if url == nil { url = await fetchITunes([storeID])[storeID] }
+        return url.map { resized($0, to: wanted) }
+    }
+
+    /// 주소 끝의 크기 표기(160x160bb)를 바꾼다. 표기가 없으면 그대로.
+    static func resized(_ url: URL, to wanted: Int) -> URL {
+        URL(string: url.absoluteString.replacingOccurrences(of: "\(pixel)x\(pixel)", with: "\(wanted)x\(wanted)")) ?? url
+    }
+
     private static func fetchMusicKit(_ ids: [String]) async -> [String: URL] {
         guard MusicAuthorization.currentStatus == .authorized else { return [:] }
         do {

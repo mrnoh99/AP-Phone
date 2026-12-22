@@ -377,6 +377,10 @@ final class AppleMusicHost: ObservableObject {
             self?.sendPosition()
         }
         multipeer.onCommand = { [weak self] cmd in self?.handle(cmd) }
+        multipeer.onArtworkRequest = { [weak self] cmd, local in
+            guard let self, let id = cmd.artworkID else { return }
+            self.answerArtworkRequest(id, fromThisDevice: local)
+        }
         observeAppleMusicQueueEnd()
         library.onManagedQueueExhausted = { [weak self] in
             guard let self else { return }
@@ -433,14 +437,14 @@ final class AppleMusicHost: ObservableObject {
         // 다른 기기가 붙거나 끊기면 먼저 보낸 기록을 지운다(본체 화면이 늘 붙어 있어 isConnected 로는 알 수 없다)
         multipeer.$remoteNames
             .dropFirst()
-            .sink { [weak self] _ in self?.pushedArtwork.removeAll() }
+            .sink { [weak self] _ in self?.forgetSentArtwork() }
             .store(in: &cancellables)
         multipeer.$isConnected
             .removeDuplicates()
             .sink { [weak self] connected in
                 guard let self else { return }
                 if connected {
-                    self.pushedArtwork.removeAll()   // 새로 붙은 쪽은 아직 아무 아트도 받지 않았다
+                    self.forgetSentArtwork()   // 새로 붙은 쪽은 아직 아무 아트도 받지 않았다
                     // 세션 핸드셰이크 직후 대용량 전송이 연결을 깨뜨리지 않도록 잠시 대기
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                         guard let self, self.multipeer.isConnected else { return }
@@ -535,6 +539,7 @@ final class AppleMusicHost: ObservableObject {
             volumeQuietUntil = cmd.quiet == true ? Date().addingTimeInterval(0.4) : .distantPast
             if let v = cmd.volume { volume.setVolume(v) }
         case .syncNowPlaying:
+            previewSent.removeAll()
             music.invalidateAndRefresh()
             sendQueue()
         case .toggleRepeat:
@@ -610,12 +615,7 @@ final class AppleMusicHost: ObservableObject {
         case .setFavorite:
             if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted) }
         case .requestArtwork:
-            // 방금 먼저 보낸 아트를 리모컨이 도착 전에 요청한 것이면 같은 이미지를 또 보내지 않는다. 느린 연결에 같은 그림이 겹쳐 쌓이면 더 막힌다(연결이 바뀌면 기록을 지우므로 바로 다시 보낸다)
-            if let id = cmd.artworkID, let at = pushedArtwork.value(for: id), Date().timeIntervalSince(at) < 8 { break }
-            if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
-                pushedArtwork.set(Date(), for: id)
-                multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
-            }
+            break   // onArtworkRequest 가 처리한다
         case .addToPlaylist:
             if let a = cmd.addToPlaylist {
                 let label = [a.songTitle, a.playlistTitle].compactMap { $0 }.joined(separator: " → ")
@@ -937,30 +937,42 @@ final class AppleMusicHost: ObservableObject {
     private func sendNowPlayingToRemote(_ np: NowPlayingMessage) {
         var wire = np
         if let art = np.artworkJPEG, !art.isEmpty {
-            let (id, sent) = prepareWire(art)
+            let id = prepareWire(art)
             wire.artworkID = id
             wire.artworkJPEG = nil
-            wire.artworkPreview = wirePreview.value(for: id)
+            if !previewSent.contains(id) {
+                wire.artworkPreview = wirePreview.value(for: id)
+                previewSent.set(true, for: id)
+            }
             multipeer.send(Packet(nowPlaying: wire))
-            // 새 아트는 리모컨이 요청하기를 기다리지 않고 곡 정보 바로 뒤에 먼저 보낸다(왕복 한 번이 줄어 아트가 빨리 뜬다).
-            // 리모컨 캐시에 없으면 그쪽이 기존처럼 요청하므로 놓쳐도 복구된다.
-            pushArtworkIfNew(id: id, sent)
             return
         }
         multipeer.send(Packet(nowPlaying: wire))
     }
-    /// 최근에 먼저 보낸 아트(해시 → 보낸 시각). 리모컨이 기억하는 개수(30)보다 적게 두어, 여기 있으면 저쪽에도 남아 있다.
-    private let pushedArtwork = BoundedCache<String, Date>(capacity: 20)
 
-    private func pushArtworkIfNew(id: String, _ art: Data) {
-        guard multipeer.isConnected, !pushedArtwork.contains(id) else { return }
-        pushedArtwork.set(Date(), for: id)
-        multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: art)))
+    /// 다른 기기로 큰 그림을 보낸 시각. 느린 무선에 같은 그림이 겹쳐 쌓이지 않게 한다.
+    private let artworkSentAt = BoundedCache<String, Date>(capacity: 20)
+    /// 다른 기기에 이미 보낸 미리보기(곡 정보가 여러 번 갈 때 매번 싣지 않는다)
+    private let previewSent = BoundedCache<String, Bool>(capacity: 20)
+
+    /// 큰 그림은 요청한 쪽에만 보낸다. 본체 화면이 요청한 그림을 느린 무선으로 리모트까지 보내지 않는다.
+    private func answerArtworkRequest(_ id: String, fromThisDevice: Bool) {
+        guard let d = wireArtwork.value(for: id) else { return }
+        if !fromThisDevice {
+            if let at = artworkSentAt.value(for: id), Date().timeIntervalSince(at) < 8 { return }
+            artworkSentAt.set(Date(), for: id)
+        }
+        multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)), to: fromThisDevice ? .thisDevice : .otherDevices)
+    }
+
+    private func forgetSentArtwork() {
+        artworkSentAt.removeAll()
+        previewSent.removeAll()
     }
 
     // MARK: - 다음 곡 아트 미리 준비
 
-    /// 곡이 바뀌고 잠시 뒤(지금 곡의 아트가 먼저 가도록) 다음 두 곡과 직전 곡의 아트를 받아 리모컨에 먼저 보내 둔다.
+    /// 곡이 바뀌고 잠시 뒤(지금 곡의 아트가 먼저 가도록) 다음 두 곡과 직전 곡의 아트를 받아 둔다(본체 화면에 바로 뜨고, 리모컨에는 작은 그림이 곡 정보와 함께 간다).
     /// 연달아 넘기는 동안에는 마지막 곡 기준으로 한 번만 한다.
     private func scheduleArtworkPrefetch() {
         let token = UUID()
@@ -1005,18 +1017,17 @@ final class AppleMusicHost: ObservableObject {
 
     private func storePrefetched(_ art: Data, key: String) {
         artworkByTrack.set(art, for: key)
-        let (id, sent) = prepareWire(art)
-        pushArtworkIfNew(id: id, sent)
+        prepareWire(art)
     }
 
     /// 보낼 크기로 줄인 그림과 미리보기를 만들어 둔다(같은 그림은 한 번만 만든다).
-    private func prepareWire(_ art: Data) -> (id: String, jpeg: Data) {
+    @discardableResult
+    private func prepareWire(_ art: Data) -> String {
         let id = Self.artworkHash(art)
-        if let d = wireArtwork.value(for: id) { return (id, d) }
-        let d = ArtworkWire.full(art)
-        wireArtwork.set(d, for: id)
+        guard !wireArtwork.contains(id) else { return id }
+        wireArtwork.set(ArtworkWire.full(art), for: id)
         if let p = ArtworkWire.preview(art) { wirePreview.set(p, for: id) }
-        return (id, d)
+        return id
     }
 
     private static func artworkHash(_ data: Data) -> String {

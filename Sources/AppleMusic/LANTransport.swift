@@ -14,7 +14,10 @@ final class LANTransport {
     var onReady: ((String) -> Void)?
     /// 연결이 끊김
     var onClosed: (() -> Void)?
-    var onData: ((Data) -> Void)?
+    /// 두 번째 값: 이 앱 안의 화면(loopback)에서 온 것인지
+    var onData: ((Data, Bool) -> Void)?
+    /// 보낼 상대: 모두 / 이 앱 안의 화면만 / 다른 기기만
+    enum Audience { case everyone, thisDevice, otherDevices }
     /// 진단용 상태 문구 변화 ("광고 중", "PIN 불일치 가능" 등)
     var onStatus: ((String) -> Void)?
 
@@ -348,11 +351,18 @@ final class LANTransport {
     // MARK: - 송수신
 
     /// LAN 연결이 준비돼 있으면 보내고 true, 아니면 false(호출자가 Multipeer 로 폴백).
-    func send(_ data: Data) -> Bool {
+    func send(_ data: Data, to audience: Audience = .everyone) -> Bool {
         if role == .player {
-            guard !readyConns.isEmpty else { return false }
-            for c in conns where readyConns.contains(ObjectIdentifier(c)) { sendFrame(tag: LANFrameCodec.tagData, payload: data, on: c) }
-            return true
+            let targets = conns.filter { c in
+                guard readyConns.contains(ObjectIdentifier(c)) else { return false }
+                switch audience {
+                case .everyone: return true
+                case .thisDevice: return LoopbackGuard.isLoopback(c.endpoint)
+                case .otherDevices: return !LoopbackGuard.isLoopback(c.endpoint)
+                }
+            }
+            for c in targets { sendFrame(tag: LANFrameCodec.tagData, payload: data, on: c) }
+            return !targets.isEmpty
         }
         guard isReady, let conn = connection else { return false }
         sendFrame(tag: LANFrameCodec.tagData, payload: data, on: conn)
@@ -410,7 +420,7 @@ final class LANTransport {
             return true
         case LANFrameCodec.tagData:
             guard connReady(conn) else { return false }
-            onData?(payload)
+            onData?(payload, LoopbackGuard.isLoopback(conn.endpoint))
             return true
         default:
             return false

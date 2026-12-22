@@ -44,6 +44,7 @@
 		27C681BC777DE4779A80400F /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4CA36A0674C2EE388CB7D5D /* AudioPlayer.swift */; };
 		2C3F9695B78F6A94C70C32CC /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = D337F18E925A5EB3809FD0D3 /* Platform.swift */; };
 		2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */; };
+		ABD6BC6B62760BE94EF32020 /* DirectArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69FC56E8FF83EF480BC14AC0 /* DirectArtwork.swift */; };
 		2CFA5314DC85FEF54E5422FE /* SACDLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2ADFE0AD8F91DF470EDD94D /* SACDLibrary.swift */; };
 		2E064569B1E2F9567B4E0784 /* HTTPSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80CC7FF2833E8F5664EF026E /* HTTPSupport.swift */; };
 		2E79470FB3B6DC4ACA2AF1FB /* FWMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = D07032B5143FFD5C872214E2 /* FWMapping.swift */; };
@@ -199,6 +200,7 @@
 		E9A4AC480366D524A543781A /* MusicKitCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55960323AEE216791E9FEC5E /* MusicKitCatalog.swift */; };
 		EE10E1DF3AA8BF33EB7FD990 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C7693B2C45A2A10629EE8A0 /* HistoryView.swift */; };
 		EF39CB9CFA883370FAF7DAA9 /* AppRoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA27F27C673C27DA885B0823 /* AppRoleTests.swift */; };
+		19798A36AC53888987C758E4 /* DirectArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43483ABCE3801FAC71A37013 /* DirectArtworkTests.swift */; };
 		EF5ECD2BFC83750158DDD9CF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3A78760A304DBDF35C1C8581 /* PrivacyInfo.xcprivacy */; };
 		F0ACC8D0DFC42360A4628DD6 /* FavoriteLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1776C9615F2F6965811B51CE /* FavoriteLogic.swift */; };
 		F1D72A54D86F739CD48E1C47 /* PendingHandout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B6C83636EFF6FF7F523AC4 /* PendingHandout.swift */; };
@@ -277,6 +279,7 @@
 		2CF8C32FBC2BE120C915B8E8 /* NowPlayingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingBar.swift; sourceTree = "<group>"; };
 		2D0C4AF496508559707F1C2B /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWLink.swift; sourceTree = "<group>"; };
+		69FC56E8FF83EF480BC14AC0 /* DirectArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectArtwork.swift; sourceTree = "<group>"; };
 		2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLoopback.swift; sourceTree = "<group>"; };
 		2F85DC8D0DCB73EC08AD18FC /* AppModel+Placement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Placement.swift"; sourceTree = "<group>"; };
 		2F960A56D582EF480CE794F5 /* LANFrameCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANFrameCodec.swift; sourceTree = "<group>"; };
@@ -417,6 +420,7 @@
 		C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkQualityTests.swift; sourceTree = "<group>"; };
 		CA21AD11407760BA6F91D77B /* MacNowPlayingRunner.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MacNowPlayingRunner.h; sourceTree = "<group>"; };
 		CA27F27C673C27DA885B0823 /* AppRoleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRoleTests.swift; sourceTree = "<group>"; };
+		43483ABCE3801FAC71A37013 /* DirectArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectArtworkTests.swift; sourceTree = "<group>"; };
 		CA98829813D34C9C98CD2D3C /* SMBServerConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBServerConfig.swift; sourceTree = "<group>"; };
 		CB08CBFBF4787F36412195DD /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		CC9B9A26D36E4F295AE5DF28 /* QueueHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueHistoryStore.swift; sourceTree = "<group>"; };
@@ -647,6 +651,7 @@
 			isa = PBXGroup;
 			children = (
 				CA27F27C673C27DA885B0823 /* AppRoleTests.swift */,
+				43483ABCE3801FAC71A37013 /* DirectArtworkTests.swift */,
 				E376973BE545459FB197C5D9 /* ArtworkLogicTests.swift */,
 				62B85C34A5F67E892CA6C2FF /* ArtworkPrefetchTests.swift */,
 				79BA1606540481735169C872 /* ArtworkWireTests.swift */,
@@ -781,6 +786,7 @@
 				05C3D7798E4094D768060839 /* FileLocationLogic.swift */,
 				673A9BE52A9740840ED825F9 /* FilesViews.swift */,
 				2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */,
+				69FC56E8FF83EF480BC14AC0 /* DirectArtwork.swift */,
 				D07032B5143FFD5C872214E2 /* FWMapping.swift */,
 				76B7C2F1F6EC90E09ACE00CC /* FWPlayerClient.swift */,
 				1D0492F1D1628D0C20B5D692 /* FWProtocol.swift */,
@@ -1001,6 +1007,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				EF39CB9CFA883370FAF7DAA9 /* AppRoleTests.swift in Sources */,
+				19798A36AC53888987C758E4 /* DirectArtworkTests.swift in Sources */,
 				010009DBAC3CA1B919C99947 /* ArtworkLogicTests.swift in Sources */,
 				53FC180B6A0ADE6569B410E1 /* ArtworkPrefetchTests.swift in Sources */,
 				2669D45EE12C0E6A7437C019 /* ArtworkWireTests.swift in Sources */,
@@ -1178,6 +1185,7 @@
 				95E17A012B185996A1082404 /* DiagnosticsView.swift in Sources */,
 				B8A37C2A47356AAF3E0FC296 /* DirectBrowsing.swift in Sources */,
 				2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */,
+				ABD6BC6B62760BE94EF32020 /* DirectArtwork.swift in Sources */,
 				2E79470FB3B6DC4ACA2AF1FB /* FWMapping.swift in Sources */,
 				9FF73C3B86EFC3CD6AAD723D /* FWPlayerClient.swift in Sources */,
 				87342791D976810089A20D88 /* FWProtocol.swift in Sources */,
@@ -1355,7 +1363,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 198;
+				CURRENT_PROJECT_VERSION = 199;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1435,7 +1443,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 198;
+				CURRENT_PROJECT_VERSION = 199;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -45,6 +45,7 @@ final class FWPlayerClient: ObservableObject {
         didSet {
             if status == .connected || status == .awaitingPIN || status == .idle { unattachedSince = nil }
             else if unattachedSince == nil { unattachedSince = Date() }
+            if status == .connected { pauseBrowserSoon() } else { resumeBrowser() }
         }
     }
     /// 못 붙은 상태가 시작된 때. 방금 끊긴 것과 오래 못 붙는 것을 구별한다.
@@ -167,7 +168,7 @@ final class FWPlayerClient: ObservableObject {
 
     /// Bonjour 찾기. 실패하면(예: DNS-SD 가 일시적으로 NoMemory 를 돌려줌) 멈추지 않고 잠시 뒤 다시 시작한다.
     private func startBrowser() {
-        guard started, browser == nil else { return }
+        guard started, browser == nil, !browserPaused else { return }
         let params = NWParameters()
         // 원래 FWPlayerRemote 와 같게 P2P(AWDL) 경로도 찾는다: Mac 의 AllPlayer 처럼 네트워크가 다른 기기도 찾아야 한다.
         // 같은 공유기에서는 지난번 IPv4 주소로 먼저 붙으므로(connect) 느려지지 않는다. 연결 자체의 매개변수는 그대로다.
@@ -187,6 +188,27 @@ final class FWPlayerClient: ObservableObject {
         browser.start(queue: browserQueue)
         self.browser = browser
         AppLog.shared.add("AllPlayer", "AllPlayer 찾기 시작")
+    }
+
+    /// 연결된 뒤에는 찾기를 멈춘다. P2P(AWDL) 찾기를 계속 켜 두면 와이파이 전송이 자주 멈춘다. 끊기면 다시 찾는다.
+    private var browserPaused = false
+
+    private func pauseBrowserSoon() {
+        guard !LocalLoopback.isOn else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            guard let self, self.started, self.status == .connected, !self.browserPaused else { return }
+            self.browserPaused = true
+            self.browserRestartTask?.cancel()
+            self.browserRestartTask = nil
+            self.browser?.cancel()
+            self.browser = nil
+        }
+    }
+
+    private func resumeBrowser() {
+        guard browserPaused else { return }
+        browserPaused = false
+        startBrowser()
     }
 
     private func browserStateChanged(_ state: NWBrowser.State) {
@@ -256,6 +278,7 @@ final class FWPlayerClient: ObservableObject {
             return
         }
         AppLog.shared.add("AllPlayer", "다시 찾기")
+        browserPaused = false
         browser?.cancel()
         browser = nil
         browserRestartTask?.cancel()

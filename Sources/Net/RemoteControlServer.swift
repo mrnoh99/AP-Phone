@@ -267,7 +267,7 @@ final class RemoteControlServer: ObservableObject {
             // Ethernet on a multi-homed Mac) plus peer-to-peer, so a remote on
             // any of them can find and reach the player.
             let localOnly = !UserDefaults.standard.bool(forKey: "apphone.advertise")   // AP-Phone: 본체가 아니면 같은 앱 안의 화면만 접속
-            params.includePeerToPeer = !localOnly
+            params.includePeerToPeer = false   // 리모트는 같은 네트워크로만 붙는다. AWDL 을 켜 두면 와이파이 전송이 자주 멈춘다
             let listener = try NWListener(using: params)
             if !localOnly { listener.service = NWListener.Service(name: bonjourName, type: fwRemoteServiceType) }
             listener.stateUpdateHandler = { [weak self, weak listener] state in

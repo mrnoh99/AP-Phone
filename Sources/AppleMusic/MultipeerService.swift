@@ -36,6 +36,8 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 초대를 보냈거나 핸드셰이크 중인 피어 (중복 초대·탐색 재시작으로 인한 크래시 방지)
     private var pendingPeers = Set<MCPeerID>()
 
+    /// 앨범아트 요청(두 번째 값: 이 앱 안의 화면이 요청했는지) — 큰 그림은 요청한 쪽에만 보낸다
+    var onArtworkRequest: ((CommandMessage, Bool) -> Void)?
     var onCommand: ((CommandMessage) -> Void)?
     var onNowPlaying: ((NowPlayingMessage) -> Void)?
     var onPosition: ((PlaybackPosition) -> Void)?
@@ -92,7 +94,7 @@ final class MultipeerService: NSObject, ObservableObject {
                 if self?.isConnected == false { self?.setStatusOnMain("상대 기기 검색 중…", failed: false) }
             }
         }
-        lan.onData = { [weak self] data in self?.handleIncoming(data) }
+        lan.onData = { [weak self] data, local in self?.handleIncoming(data, fromThisDevice: local) }
         lan.onStatus = { [weak self] text in self?.runOnMain { self?.lanStatus = text } }
     }
 
@@ -212,7 +214,7 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 곡 1만 개 목록처럼 큰 패킷을 메인 스레드에서 해석하면 화면이 멈춘 것처럼 보인다.
     private let decodeQueue = DispatchQueue(label: "ptp.decode", qos: .userInitiated)
 
-    private func handleIncoming(_ data: Data) {
+    private func handleIncoming(_ data: Data, fromThisDevice: Bool = false) {
         decodeQueue.async { [weak self] in
             guard let self else { return }
             let start = CFAbsoluteTimeGetCurrent()
@@ -221,17 +223,19 @@ final class MultipeerService: NSObject, ObservableObject {
                 let ms = Int((CFAbsoluteTimeGetCurrent() - start) * 1000)
                 AppLog.shared.add("수신", "큰 패킷 \(packet.kind) \(data.count / 1024)KB · 해석 \(ms)ms")
             }
-            self.dispatch(packet, bytes: data.count)
+            self.dispatch(packet, bytes: data.count, fromThisDevice: fromThisDevice)
         }
     }
 
-    private func dispatch(_ packet: Packet, bytes: Int) {
+    private func dispatch(_ packet: Packet, bytes: Int, fromThisDevice: Bool) {
         runOnMain {
             Self.record(&self.inStats, kind: packet.kind, bytes: bytes)
             if let b = packet.build, b != self.peerBuild { self.peerBuild = b }
             if let t = packet.ping { self.send(Packet(pong: t, build: AppInfo.build), reliable: false) }
             if let t = packet.pong { self.handlePong(t) }
-            if let cmd = packet.command { self.onCommand?(cmd) }
+            if let cmd = packet.command {
+                if cmd.command == .requestArtwork { self.onArtworkRequest?(cmd, fromThisDevice) } else { self.onCommand?(cmd) }
+            }
             if let np = packet.nowPlaying { self.onNowPlaying?(np) }
             if let pos = packet.position { self.onPosition?(pos) }
             if let lib = packet.library { self.onLibrary?(lib) }
@@ -247,12 +251,13 @@ final class MultipeerService: NSObject, ObservableObject {
 
     /// reliable == false 는 '최신값만 의미 있는' 작은 패킷(진행 위치·볼륨 중간값·핑)용.
     /// 유실돼도 곧 다음 값이 오므로, 재전송 대기로 뒤따르는 명령이 막히지 않는다.
-    func send(_ packet: Packet, reliable: Bool = true) {
+    func send(_ packet: Packet, reliable: Bool = true, to audience: LANTransport.Audience = .everyone) {
         runOnMain {
             guard let data = try? JSONEncoder().encode(packet) else { return }
             // 1순위: LAN 직접 연결 (TCP 라 reliable 여부와 무관하게 순서대로 전달됨)
-            let sentByLAN = self.lan.send(data)
+            let sentByLAN = self.lan.send(data, to: audience)
             if sentByLAN { Self.record(&self.outStats, kind: packet.kind, bytes: data.count) }
+            if audience == .thisDevice { return }
             // 본체: 이 앱 안의 화면이 늘 LAN 으로 붙어 있으므로, LAN 으로 받지 못하는 리모트에는 Multipeer 로도 보낸다
             let all = self.session.connectedPeers
             let peers = sentByLAN

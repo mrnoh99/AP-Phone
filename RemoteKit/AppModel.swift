@@ -136,6 +136,10 @@ final class AppModel: ObservableObject {
     var enqueueToastToken: UUID?
     /// 리모컨: 받아 둔 앨범아트 (해시 → JPEG). 같은 곡의 반복 전송을 없앤다.
     private let remoteArtwork = BoundedCache<String, Data>(capacity: 30)
+    /// 곡 정보에 함께 온 작은 그림(해시 → JPEG). 본체는 같은 그림을 한 번만 싣는다.
+    private let remotePreview = BoundedCache<String, Data>(capacity: 30)
+    private let directArtwork = DirectArtwork()
+    private var directPrefetchToken = UUID()
     private var pendingArtwork: Set<String> = []
     /// 지금 도착을 기다리는 앨범아트
     private var artworkWaitID: String?
@@ -384,11 +388,14 @@ final class AppModel: ObservableObject {
                 self.lastNowPlayingAt = Date()
                 // 앨범아트는 해시로 온다: 캐시에 있으면 즉시 채우고, 없으면 따로 요청(도착하면 채움)
                 var artPending = false
-                if np.artworkJPEG == nil, let id = np.artworkID {
-                    if let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
-                    else {
+                if let id = np.artworkID, let p = np.artworkPreview { self.remotePreview.set(p, for: id) }
+                if np.artworkJPEG == nil {
+                    if let id = np.artworkID, let d = self.remoteArtwork.value(for: id) { np.artworkJPEG = d }
+                    else if !LocalLoopback.isOn, let d = self.directArtwork.value(storeID: np.storeID, title: np.title, artist: np.artist) {
+                        np.artworkJPEG = d
+                    } else {
                         artPending = true
-                        self.requestArtworkUntilArrived(id)
+                        self.obtainArtwork(for: np)
                     }
                 } else if let d = np.artworkJPEG, let id = np.artworkID {
                     self.remoteArtwork.set(d, for: id)   // 이전 빌드 플레이어처럼 이미지가 같이 온 경우
@@ -397,8 +404,9 @@ final class AppModel: ObservableObject {
                 if np.artworkJPEG == nil, let old = self.nowPlaying, let d = old.artworkJPEG,
                    !np.album.isEmpty, old.album == np.album, old.artist == np.artist { np.artworkJPEG = d }
                 // 큰 그림이 올 때까지는 곡 정보에 함께 온 작은 그림을 보여 준다
-                if np.artworkJPEG == nil { np.artworkJPEG = np.artworkPreview }
+                if np.artworkJPEG == nil { np.artworkJPEG = np.artworkPreview ?? np.artworkID.flatMap { self.remotePreview.value(for: $0) } }
                 np.artworkPreview = nil
+                if np.title != self.nowPlaying?.title { self.scheduleDirectPrefetch() }
                 self.nowPlaying = np
                 if !artPending || np.artworkJPEG != nil { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)
@@ -708,6 +716,65 @@ final class AppModel: ObservableObject {
         multipeer.send(Packet(command: CommandMessage(command: .requestArtwork, artworkID: id)))
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.pendingArtwork.remove(id)
+        }
+    }
+
+    /// 지금 곡의 큰 그림을 구한다. 본체 안의 화면이면 바로 엔진에 요청하고,
+    /// 다른 기기의 리모트면 Apple 에서 직접 받아 본다. 못 받거나 4초가 지나면 본체에 요청한다.
+    private func obtainArtwork(for np: NowPlayingMessage) {
+        let id = np.artworkID
+        if LocalLoopback.isOn {
+            if let id { requestArtworkUntilArrived(id) }
+            return
+        }
+        guard !np.title.isEmpty, np.title != "재생 중인 곡 없음", !PlaceholderTitle.isPlaceholder(np.title) else { return }
+        let start = directArtwork.fetch(storeID: np.storeID, title: np.title, artist: np.artist, album: np.album,
+                                        knownURL: np.storeID.flatMap { catalogArt.url(for: $0) }) { [weak self] data in
+            guard let self, var cur = self.nowPlaying, cur.title == np.title, cur.artist == np.artist, self.activeEngine == .appleMusic else { return }
+            guard let data else { self.requestHostArtworkIfMissing(); return }
+            self.artworkWaitID = nil
+            if let id = cur.artworkID, self.remoteArtwork.contains(id) { return }   // 본체 그림이 먼저 왔다
+            cur.artworkJPEG = data
+            self.nowPlaying = cur
+            self.updateAccent(from: data)
+        }
+        switch start {
+        case .started, .running:   // 받는 중(미리 받기 포함)이어도 실패할 수 있으니 4초 뒤 한 번 확인한다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                guard let self, self.nowPlaying?.title == np.title else { return }
+                self.requestHostArtworkIfMissing()
+            }
+        case .recentlyFailed: if let id { requestArtworkUntilArrived(id) }
+        }
+    }
+
+    private func requestHostArtworkIfMissing() {
+        guard let cur = nowPlaying, activeEngine == .appleMusic, let id = cur.artworkID, artworkWaitID != id, !remoteArtwork.contains(id),
+              directArtwork.value(storeID: cur.storeID, title: cur.title, artist: cur.artist) == nil else { return }
+        AppLog.shared.add("앨범아트", "Apple 에서 직접 받지 못해 본체에 요청 — \(cur.title)")
+        requestArtworkUntilArrived(id)
+    }
+
+    /// 곡이 바뀌고 1초 뒤, 다음 곡들의 그림을 미리 받아 둔다(대기열에 곡 ID 가 있는 것만).
+    private func scheduleDirectPrefetch() {
+        guard !LocalLoopback.isOn else { return }
+        let token = UUID()
+        directPrefetchToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.directPrefetchToken == token else { return }
+            for e in self.appQueue.prefix(3) {
+                guard let sid = e.storeID, self.directArtwork.value(storeID: sid, title: e.title, artist: e.artist ?? "") == nil else { continue }
+                self.directArtwork.fetch(storeID: sid, title: e.title, artist: e.artist ?? "", album: "",
+                                         knownURL: self.catalogArt.url(for: sid)) { [weak self] data in
+                    // 받는 사이 이 곡으로 넘어왔으면 바로 보여 준다
+                    guard let self, let data, var cur = self.nowPlaying, self.activeEngine == .appleMusic,
+                          cur.title == e.title, cur.storeID == sid else { return }
+                    self.artworkWaitID = nil
+                    cur.artworkJPEG = data
+                    self.nowPlaying = cur
+                    self.updateAccent(from: data)
+                }
+            }
         }
     }
 
