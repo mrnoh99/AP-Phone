@@ -101,6 +101,20 @@ final class QueueLogicTests: XCTestCase {
         XCTAssertTrue(QueueLogic.isForeign(entries: q, cur: .init(itemID: "zzz", storeID: nil), age: 60))
     }
 
+    /// '이전 곡' 직후: 떠난 곡 b 의 뒤늦은 알림은 순서가 어떻든 재생한 곡에 쌓이지 않는다
+    func testLeavingEcho() {
+        let now = Date(), b = QueueLogic.Current(itemID: "b", storeID: nil)
+        func echo(_ id: String?, after s: TimeInterval) -> Bool {
+            QueueLogic.isLeavingEcho(.init(itemID: id, storeID: nil), leaving: b, until: now.addingTimeInterval(5), now: now.addingTimeInterval(s))
+        }
+        XCTAssertTrue(echo("b", after: 0.2))
+        XCTAssertTrue(echo(nil, after: 0.3))
+        XCTAssertFalse(echo("a", after: 0.5))
+        XCTAssertTrue(echo("b", after: 0.8))
+        XCTAssertFalse(echo("b", after: 6))
+        XCTAssertFalse(QueueLogic.isLeavingEcho(b, leaving: nil, until: .distantPast, now: now))
+    }
+
     func testSameTrackByEitherID() {
         let a = QueueLogic.Current(itemID: "0", storeID: "9")
         XCTAssertTrue(a.isSame(as: .init(itemID: "5", storeID: "9")))

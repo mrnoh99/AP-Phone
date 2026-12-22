@@ -1132,8 +1132,11 @@ final class MusicLibraryProvider {
 
     private func leave(_ cur: QueueLogic.Current) {
         lastNow = nil
-        leaving = (cur, Date().addingTimeInterval(5))
+        leaving = cur.isKnown ? (cur, Date().addingTimeInterval(5)) : nil
     }
+
+    /// 사용자가 '다음 곡'을 눌렀다: 막 떠났던 곡으로 다시 가는 것일 수 있으니 그 곡도 보통 때처럼 기록한다.
+    func noteUserSkip() { leaving = nil }
     private var historySaveWork: DispatchWorkItem?
 
     /// 곡이 자주 바뀌어도 저장은 1초에 한 번 이하로
@@ -1156,10 +1159,8 @@ final class MusicLibraryProvider {
         // 곡을 불러오는 중이거나 재생 중인 곡이 없을 때는 기록하지 않는다
         guard !title.isEmpty, title != "재생 중인 곡 없음", !PlaceholderTitle.isPlaceholder(title) else { return }
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
-        if let l = leaving {
-            if Date() < l.until, cur.isSame(as: l.cur) { return }
-            leaving = nil
-        }
+        // 넘어가는 동안에는 떠난 곡이 번호 없이 제목만 오거나, 새 곡 뒤에 한 번 더 오기도 한다. 그래서 다른 곡이 왔다고 바로 풀지 않고 5초 동안 거른다
+        if QueueLogic.isLeavingEcho(cur, leaving: leaving?.cur, until: leaving?.until ?? .distantPast, now: Date()) { return }
         let entry: QueueEntry
         if let known = managedQueue.first(where: { cur.matches($0.id) }) {
             entry = known

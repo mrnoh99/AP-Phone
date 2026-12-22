@@ -545,6 +545,7 @@ final class AppleMusicHost: ObservableObject {
             } else {
                 let at = Date()
                 skipRequestedAt = at
+                library.noteUserSkip()
                 music.next()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                     guard let self, self.skipRequestedAt == at else { return }

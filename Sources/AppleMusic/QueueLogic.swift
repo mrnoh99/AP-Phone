@@ -102,6 +102,12 @@ enum QueueLogic {
         return SteppedBack(entries: [previous] + rest, history: Array(history.dropLast()))
     }
 
+    /// 막 떠난 곡이 뒤늦게 다시 알려 온 것인지(재생한 곡에 쌓으면 안 된다). 곡 번호가 없는 알림은 무슨 곡인지 몰라 함께 거른다.
+    static func isLeavingEcho(_ cur: Current, leaving: Current?, until: Date, now: Date) -> Bool {
+        guard let leaving, now < until else { return false }
+        return !cur.isKnown || cur.isSame(as: leaving)
+    }
+
     enum StepBackWay: Equatable { case rebuild, insert }
 
     /// 이전 곡으로 갈 때 시스템 큐를 새로 만들어도 되는지(rebuild), 지금 곡 옆에 끼워 넣어야 하는지(insert).
