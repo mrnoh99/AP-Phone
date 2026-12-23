@@ -30,9 +30,9 @@ enum FLACError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notFLAC: return "This isn't a FLAC file."
-        case .unsupported(let why): return "Unsupported FLAC: \(why)."
-        case .corrupt(let why): return "Damaged FLAC: \(why)."
+        case .notFLAC: return "FLAC 파일이 아닙니다."
+        case .unsupported(let why): return "지원하지 않는 FLAC 입니다(\(why))."
+        case .corrupt(let why): return "손상된 FLAC 입니다(\(why))."
         }
     }
 }
@@ -172,7 +172,7 @@ final class FLACDecoder: @unchecked Sendable {
         var last = false
         while !last {
             let head = [UInt8](try source.read(at: position, length: 4))
-            guard head.count == 4 else { throw FLACError.corrupt("metadata ends too early") }
+            guard head.count == 4 else { throw FLACError.corrupt("곡 정보가 도중에 끝남") }
             last = head[0] & 0x80 != 0
             let type = Int(head[0] & 0x7F)
             let length = Int(head[1]) << 16 | Int(head[2]) << 8 | Int(head[3])
@@ -180,7 +180,7 @@ final class FLACDecoder: @unchecked Sendable {
             switch type {
             case 0:
                 let b = [UInt8](try source.read(at: body, length: 34))
-                guard b.count == 34 else { throw FLACError.corrupt("short STREAMINFO") }
+                guard b.count == 34 else { throw FLACError.corrupt("STREAMINFO 가 짧음") }
                 let packed = b[10..<18].reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
                 streamInfo = FLACStreamInfo(
                     minBlockSize: Int(b[0]) << 8 | Int(b[1]),
@@ -211,10 +211,10 @@ final class FLACDecoder: @unchecked Sendable {
             }
             position = body + UInt64(length)
         }
-        guard let streamInfo else { throw FLACError.corrupt("no STREAMINFO") }
-        guard streamInfo.sampleRate > 0, streamInfo.maxBlockSize > 0 else { throw FLACError.corrupt("bad STREAMINFO") }
-        guard streamInfo.channels <= 2 else { throw FLACError.unsupported("more than two channels") }
-        guard streamInfo.bitsPerSample <= 24 else { throw FLACError.unsupported("\(streamInfo.bitsPerSample)-bit audio") }
+        guard let streamInfo else { throw FLACError.corrupt("STREAMINFO 가 없음") }
+        guard streamInfo.sampleRate > 0, streamInfo.maxBlockSize > 0 else { throw FLACError.corrupt("STREAMINFO 값이 잘못됨") }
+        guard streamInfo.channels <= 2 else { throw FLACError.unsupported("3채널 이상") }
+        guard streamInfo.bitsPerSample <= 24 else { throw FLACError.unsupported("\(streamInfo.bitsPerSample)비트") }
 
         info = streamInfo
         tags = comments

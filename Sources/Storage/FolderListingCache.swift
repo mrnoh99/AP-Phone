@@ -38,7 +38,20 @@ enum FolderAudio {
 /// Browsing stays instant after a one-time pre-scan across app restarts.
 actor FolderListingCache {
     private let fileURL: URL
-    private var entries: [String: [FileItem]]
+    /// 읽은 목록(아직 안 읽었으면 nil). 목록이 크면 해석에 시간이 걸리므로, 앱을 켜는 화면에서가 아니라 처음 쓸 때 읽는다.
+    private var loaded: [String: [FileItem]]?
+    private var entries: [String: [FileItem]] {
+        if let loaded { return loaded }
+        let read = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([String: [FileItem]].self, from: $0) } ?? [:]
+        loaded = read
+        return read
+    }
+
+    /// 목록을 제자리에서 바꾼다(먼저 저장된 것을 읽는다).
+    private func update(_ change: (inout [String: [FileItem]]) -> Void) {
+        if loaded == nil { _ = entries }
+        change(&loaded!)
+    }
 
     init(subdirectory: String, sourceID: String) {
         let base = (try? FileManager.default.url(
@@ -57,13 +70,6 @@ actor FolderListingCache {
         }
         self.fileURL = dir.appendingPathComponent("\(sourceID)-v4-\(String(fingerprint, radix: 16)).json")
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(sourceID)-v3.json"))
-
-        if let data = try? Data(contentsOf: fileURL),
-           let loaded = try? JSONDecoder().decode([String: [FileItem]].self, from: data) {
-            self.entries = loaded
-        } else {
-            self.entries = [:]
-        }
     }
 
     func listing(path: String) -> [FileItem]? { entries[path] }
@@ -75,7 +81,7 @@ actor FolderListingCache {
 
     /// 다른 기기에서 받은 목록을 합친다. 이미 있는 폴더는 이 기기가 직접 읽은 것이므로 덮어쓰지 않는다.
     func merge(_ incoming: [String: [FileItem]], persist: Bool) {
-        for (path, items) in incoming where entries[path] == nil { entries[path] = items }
+        update { for (path, items) in incoming where $0[path] == nil { $0[path] = items } }
         if persist { flush() }
     }
 
@@ -160,12 +166,12 @@ actor FolderListingCache {
     }
 
     func store(path: String, items: [FileItem], persist: Bool = true) {
-        entries[path] = items
+        update { $0[path] = items }
         if persist { flush() }
     }
 
     func clear() {
-        entries.removeAll()
+        loaded = [:]
         subtreeHasAudio.removeAll()
         playabilityIndexed = false
         try? FileManager.default.removeItem(at: fileURL)

@@ -20,6 +20,24 @@ final class ListingBundleTests: XCTestCase {
         await cache.clear()
     }
 
+    /// 저장된 목록은 처음 쓸 때 읽는다: 읽기 전에 새 폴더를 저장하거나 합쳐도 저장돼 있던 것을 잃지 않는다
+    func testStoredListingSurvivesReloadAndEarlyWrites() async {
+        let id = "test-" + UUID().uuidString
+        let first = FolderListingCache(subdirectory: "ListingBundleTests", sourceID: id)
+        await first.store(path: "a", items: [item("a/1.flac")], persist: true)
+        let second = FolderListingCache(subdirectory: "ListingBundleTests", sourceID: id)
+        await second.store(path: "b", items: [item("b/2.flac")], persist: true)
+        let third = FolderListingCache(subdirectory: "ListingBundleTests", sourceID: id)
+        await third.merge(["a": [item("a/other.flac")]], persist: false)
+        let a = await third.listing(path: "a")
+        let b = await third.listing(path: "b")
+        XCTAssertEqual(a?.map(\.path), ["a/1.flac"])
+        XCTAssertEqual(b?.map(\.path), ["b/2.flac"])
+        await third.clear()
+        let empty = await third.isEmpty
+        XCTAssertTrue(empty)
+    }
+
     func testBundleRoundTripsAsJSON() throws {
         let listing = RemoteListing(sourceID: "smb:X", path: "a", items: [RemoteFileItem(path: "a/1.flac", name: "1.flac", kind: .audio, size: 5)], error: nil)
         let msg = RemoteMessage.listingBundle(RemoteListingBundle(sourceID: "smb:X", part: 1, total: 3, folders: [listing]))

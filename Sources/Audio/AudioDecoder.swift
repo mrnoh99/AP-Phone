@@ -58,9 +58,9 @@ enum AudioDecoderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .dsdUnsupported(let reason): return reason
-        case .openFailed: return "Couldn't open the audio file for decoding."
-        case .decodeFailed: return "Couldn't decode the audio file."
-        case .unsupported: return "No decoder is available for this format."
+        case .openFailed: return "음악 파일을 열지 못했습니다."
+        case .decodeFailed: return "음악 파일을 해석하지 못했습니다."
+        case .unsupported: return "이 형식은 재생할 수 없습니다."
         }
     }
 }

@@ -31,11 +31,11 @@ enum SACDError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notAnSACD: return "This isn't a (decrypted) SACD image."
+        case .notAnSACD: return "암호가 풀린 SACD 이미지가 아닙니다."
         case .unsupported(let reason): return reason
-        case .readFailed: return "Couldn't read the SACD image."
-        case .noSuchTrack(let n): return "The SACD image has no track \(n)."
-        case .decodeFailed(let reason): return "Couldn't decode the SACD audio (\(reason))."
+        case .readFailed: return "SACD 이미지를 읽지 못했습니다."
+        case .noSuchTrack(let n): return "SACD 이미지에 \(n)번 곡이 없습니다."
+        case .decodeFailed(let reason): return "SACD 음악을 해석하지 못했습니다(\(reason))."
         }
     }
 }
@@ -249,7 +249,7 @@ enum SACDISO {
         let master = try source.readSectors(masterTOCSector, count: 10)
         guard master.count >= 10 * sectorSize, id(master, 0) == "SACDMTOC" else { throw SACDError.notAnSACD }
         guard master[8] <= 1, master[9] <= 20 else {
-            throw SACDError.unsupported("Unsupported Scarlet Book version \(master[8]).\(master[9]).")
+            throw SACDError.unsupported("지원하지 않는 SACD 버전입니다(\(master[8]).\(master[9])).")
         }
 
         let area1Toc1 = be32(master, 64), area1Toc2 = be32(master, 68), area1Size = be16(master, 84)
@@ -296,7 +296,7 @@ enum SACDISO {
         let tocID = id(data, 0)
         guard tocID == "TWOCHTOC" || tocID == "MULCHTOC" else { return nil }
         guard data[8] <= 1, data[9] <= 20 else {
-            throw SACDError.unsupported("Unsupported Scarlet Book version \(data[8]).\(data[9]).")
+            throw SACDError.unsupported("지원하지 않는 SACD 버전입니다(\(data[8]).\(data[9])).")
         }
         let tocSectors = be16(data, 10)
         let frameFormat = Int(data[21] & 0x0F)
@@ -536,13 +536,13 @@ final class SACDTrackReader: DSDStreamReader, @unchecked Sendable {
         self.source = source
         let disc = try SACDISO.open(source)
         guard let area = disc.stereo else {
-            throw SACDError.unsupported("This SACD has no stereo area (multichannel isn't supported).")
+            throw SACDError.unsupported("이 SACD 에는 스테레오 영역이 없습니다(멀티채널은 지원하지 않음).")
         }
         guard let track = area.tracks.first(where: { $0.number == trackNumber }) else {
             throw SACDError.noSuchTrack(trackNumber)
         }
         guard area.frameFormat == 0 || area.frameFormat == 2 || area.frameFormat == 3 else {
-            throw SACDError.unsupported("Unknown SACD frame format \(area.frameFormat).")
+            throw SACDError.unsupported("알 수 없는 SACD 형식입니다(\(area.frameFormat)).")
         }
         self.area = area
         self.track = track
@@ -562,12 +562,12 @@ final class SACDTrackReader: DSDStreamReader, @unchecked Sendable {
     private func decode(frame: [UInt8], isDST: Bool) throws -> [UInt8] {
         let expected = SACDISO.frameBytesPerChannel * 2
         if !isDST {
-            guard frame.count == expected else { throw SACDError.decodeFailed("short DSD frame") }
+            guard frame.count == expected else { throw SACDError.decodeFailed("DSD 프레임이 짧음") }
             return frame
         }
         #if canImport(CDST) || FWDST_BRIDGED
         if dstDecoder == nil {
-            guard let decoder = fwdst_create(Int32(area.channels)) else { throw SACDError.decodeFailed("DST decoder") }
+            guard let decoder = fwdst_create(Int32(area.channels)) else { throw SACDError.decodeFailed("DST 해독기를 만들지 못함") }
             dstDecoder = decoder
         }
         var out = [UInt8](repeating: 0, count: expected)
@@ -582,7 +582,7 @@ final class SACDTrackReader: DSDStreamReader, @unchecked Sendable {
         }
         return out
         #else
-        throw SACDError.unsupported("DST decoding isn't available in this build.")
+        throw SACDError.unsupported("이 빌드에서는 DST 압축을 풀 수 없습니다.")
         #endif
     }
 

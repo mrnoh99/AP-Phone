@@ -270,9 +270,9 @@ enum DSDLiveError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .rateMismatch(let hardware, let wanted):
-            return "The output runs at \(Int(hardware)) Hz, not the \(Int(wanted)) Hz DoP needs."
-        case .engine(let reason): return "Audio engine: \(reason)"
-        case .hardwareFaster(let rate): return "The output actually runs at \(Int(rate)) Hz."
+            return "출력이 \(Int(hardware)) Hz 로 동작합니다. DoP 에는 \(Int(wanted)) Hz 가 필요합니다."
+        case .engine(let reason): return "오디오 엔진 오류: \(reason)"
+        case .hardwareFaster(let rate): return "출력이 실제로는 \(Int(rate)) Hz 로 동작합니다."
         }
     }
 }

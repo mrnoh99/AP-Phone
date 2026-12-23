@@ -68,6 +68,7 @@ struct RemoteControlView: View {
                         .padding(.top, 8)
                         .contentShape(Rectangle())
                 }
+                .accessibilityLabel("재생 화면 닫기")
                 .buttonStyle(.plain)
                 if app.isClassical {
                     Text("Classical")
@@ -542,7 +543,7 @@ struct RemoteControlView: View {
             if net.startFailed, let url = URL(string: UIApplication.openSettingsURLString) {
                 Link("설정", destination: url).font(.caption)
             }
-            Button { net.rescan() } label: { Image(systemName: "arrow.clockwise") }.font(.caption)
+            Button { net.rescan() } label: { Image(systemName: "arrow.clockwise") }.font(.caption).accessibilityLabel("다시 찾기")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 12)

@@ -766,8 +766,10 @@ final class FWPlayerClient: ObservableObject {
                 }
                 pendingPIN = nil
                 // 잠금("Too many wrong PINs")은 PIN 이 틀린 것이 아니므로 저장된 PIN 을 지우지 않는다
-                if let id = playerName, result.message?.contains("Too many") != true { FWPINStore.remove(for: id) }
-                authError = result.message ?? "PIN 이 맞지 않습니다."
+                let locked = result.message?.contains("Too many") == true
+                if let id = playerName, !locked { FWPINStore.remove(for: id) }
+                authError = locked ? "PIN 을 여러 번 틀려 잠겼습니다. 1분쯤 뒤에 다시 하세요."
+                                   : "PIN 이 맞지 않습니다. 본체의 설정 > 역할에 표시된 PIN 을 확인하세요."
                 needsPINEntry = true
                 status = .awaitingPIN
                 AppLog.shared.add("AllPlayer", "PIN 거부 — \(authError ?? "")")

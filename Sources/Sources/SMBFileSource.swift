@@ -458,7 +458,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         }
         let disc = try SACDISO.open(toc)
         guard let area = disc.stereo else {
-            throw SACDError.unsupported("This SACD has no stereo area (multichannel isn't supported).")
+            throw SACDError.unsupported("이 SACD 에는 스테레오 영역이 없습니다(멀티채널은 지원하지 않음).")
         }
         guard let track = area.tracks.first(where: { $0.number == number }) else {
             throw SACDError.noSuchTrack(number)
@@ -524,13 +524,13 @@ private func smbClientUserFacingMessage(for error: Error) -> String {
     if let err = error as? ErrorResponse {
         switch NTStatus(err.header.status) {
         case .logonFailure:
-            return "Login failed. Check username and password, enable guest access on the server if using Guest, or try DOMAIN\\username for Windows/Synology accounts."
+            return "로그인하지 못했습니다. 사용자 이름과 비밀번호를 확인하세요. 게스트로 쓰려면 서버에서 게스트 접속을 켜고, Windows·Synology 계정은 도메인\\사용자 이름으로도 해 보세요."
         case .badNetworkName:
-            return "Share not found. Use the share name only (e.g. Music), not a path."
+            return "공유 폴더를 찾지 못했습니다. 경로가 아니라 공유 이름만 넣으세요(예: Music)."
         case .accessDenied:
-            return "Access denied. The account may not have permission for this share."
+            return "접근이 거부됐습니다. 이 계정에 공유 폴더 권한이 없을 수 있습니다."
         case .objectNameNotFound:
-            return "Folder not found on the server. It may have been moved or removed."
+            return "서버에서 찾지 못했습니다. 옮겼거나 지웠을 수 있습니다."
         default:
             break
         }

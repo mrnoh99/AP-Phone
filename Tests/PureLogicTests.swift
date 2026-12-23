@@ -148,6 +148,36 @@ final class OrderAndNamingTests: XCTestCase {
     }
 }
 
+/// 열리지 않는 곡을 만났을 때의 다음 행동
+final class UnplayableStepTests: XCTestCase {
+    private func step(_ index: Int, of count: Int, skips: Int = 0, skipping: Bool = true, all: Bool = false,
+                      one: Bool = false, chain: Bool = false) -> UnplayableStep {
+        UnplayableStep.after(index: index, count: count, skips: skips, skipping: skipping, repeatsAll: all, repeatsOne: one,
+                             chainPending: chain)
+    }
+
+    func testLastTrackMovesOnToTheChain() {
+        XCTAssertEqual(step(2, of: 3, chain: true), .chain)
+        XCTAssertEqual(step(0, of: 1, chain: true), .chain)              // 섞은 대기열은 한 곡짜리 구간이 흔하다
+        XCTAssertEqual(step(2, of: 3, skips: 2, chain: true), .chain)    // 구간 전체가 안 열려도 다음 구간은 재생한다
+        XCTAssertEqual(step(0, of: 3, chain: true), .track(1))
+    }
+
+    func testWithoutChain() {
+        XCTAssertEqual(step(0, of: 3), .track(1))
+        XCTAssertEqual(step(2, of: 3), .stop)
+        XCTAssertEqual(step(2, of: 3, all: true), .track(0))
+        XCTAssertEqual(step(1, of: 3, skips: 2, all: true), .stop)       // 한 바퀴가 다 안 열리면 멈춘다
+        XCTAssertEqual(step(0, of: 1, all: true), .stop)
+    }
+
+    func testRepeatAndSettingAreRespected() {
+        XCTAssertEqual(step(2, of: 3, all: true, chain: true), .track(0))
+        XCTAssertEqual(step(2, of: 3, one: true, chain: true), .stop)
+        XCTAssertEqual(step(0, of: 3, skipping: false, chain: true), .stop)
+    }
+}
+
 final class ManagedQueueStoreTests: XCTestCase {
     func testRoundTripAndEmptyRemoves() {
         let d = UserDefaults(suiteName: "ManagedQueueStoreTests")!

@@ -221,6 +221,7 @@ struct MiniPlayerBar: View {
                 Button { app.sendPlayPause() } label: {
                     Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3)
                 }
+                .accessibilityLabel(isPlaying ? "일시정지" : "재생")
                 .buttonStyle(.plain).foregroundStyle(.white)
                 if sizeClass == .regular {
                     Button { app.showQueuePanel.toggle() } label: {
@@ -235,6 +236,7 @@ struct MiniPlayerBar: View {
                     Button { app.sendCommand(.next) } label: {
                         Image(systemName: "forward.fill").font(.title3)
                     }
+                    .accessibilityLabel("다음 곡")
                     .buttonStyle(.plain).foregroundStyle(.white)
                     .padding(.leading, 6)
                 }

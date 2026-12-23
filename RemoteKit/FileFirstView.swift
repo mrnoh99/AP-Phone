@@ -182,17 +182,23 @@ struct FileFirstSheet: View {
             if row.result.status == "ambiguous" {
                 Menu {
                     Button("Apple Music 으로") { chosen[row.id] = nil; touched.insert(row.id) }
-                    ForEach(row.result.candidates, id: \.path) { c in
-                        Button(c.path) { chosen[row.id] = c; touched.insert(row.id) }
+                    // 외장하드와 NAS 에 같은 경로가 있을 수 있으므로 어느 쪽인지 함께 보이고, 순번으로 구별한다
+                    ForEach(Array(row.result.candidates.enumerated()), id: \.offset) { _, c in
+                        Button(place(c) + c.path) { chosen[row.id] = c; touched.insert(row.id) }
                     }
                 } label: {
-                    Text(chosen[row.id].map { "선택: \($0.name)" } ?? "후보 \(row.result.candidates.count)개 — 눌러서 고르기")
+                    Text(chosen[row.id].map { "선택: \(place($0))\($0.name)" } ?? "후보 \(row.result.candidates.count)개 — 눌러서 고르기")
                         .font(.caption)
                 }
             } else if row.result.status == "found", let c = row.result.candidates.first {
-                Text(c.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(place(c) + c.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
+    }
+
+    /// 파일이 있는 곳의 이름("외장하드 · ")
+    private func place(_ c: FWRemoteMatchCandidate) -> String {
+        fw.library?.sources.first { $0.id == c.sourceID }.map { $0.displayName + " · " } ?? ""
     }
 
     @ViewBuilder

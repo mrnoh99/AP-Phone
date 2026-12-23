@@ -101,7 +101,7 @@ struct DSDDoPDecoder: AudioDecoder {
             catch {
                 // e.g. no access to the folder, or a file that isn't on the device yet (iCloud).
                 throw AudioDecoderError.dsdUnsupported(
-                    "Couldn't open \(sourceURL.lastPathComponent): \(error.localizedDescription)")
+                    "\(sourceURL.lastPathComponent) 을(를) 열지 못했습니다: \(error.localizedDescription)")
             }
             return try makeReader(stream: source, fileExtension: ext)
         case "iso":
@@ -135,7 +135,7 @@ struct DSDDoPDecoder: AudioDecoder {
 
     static func plan(for reader: DSDStreamReader, mode: DSDOutputMode) throws -> Plan {
         guard reader.channels == 2 else {
-            throw AudioDecoderError.dsdUnsupported("Only stereo DSD files are supported.")
+            throw AudioDecoderError.dsdUnsupported("스테레오 DSD 만 재생할 수 있습니다.")
         }
         // 44.1 kHz family (2.8224 MHz × m) or 48 kHz family (3.072 MHz × m).
         let rate = reader.dsdRate
@@ -144,7 +144,7 @@ struct DSDDoPDecoder: AudioDecoder {
         let multiple = family44 ? rate / 2_822_400 : (family48 ? rate / 3_072_000 : 0)
         // DSD64 … DSD1024. Only DSD64/128 can go out as DoP; the rest is converted to PCM.
         guard [1, 2, 4, 8, 16].contains(multiple) else {
-            throw AudioDecoderError.dsdUnsupported("Unsupported DSD sampling rate (\(rate) Hz).")
+            throw AudioDecoderError.dsdUnsupported("지원하지 않는 DSD 샘플레이트입니다(\(rate) Hz).")
         }
         let useDoP = mode == .dop && multiple <= 2
         return Plan(dsdRate: rate, multiple: multiple, useDoP: useDoP,
@@ -398,13 +398,13 @@ private func readExactly(_ handle: ByteStreamHandle, at offset: UInt64, count: I
     do {
         try handle.seek(toOffset: offset)
         guard let data = try handle.read(upToCount: count), data.count == count else {
-            throw AudioDecoderError.dsdUnsupported("The file ends too early to read its header (is the copy complete?).")
+            throw AudioDecoderError.dsdUnsupported("파일이 도중에 끝나 있습니다(복사가 덜 됐는지 확인하세요).")
         }
         return [UInt8](data)
     } catch let error as AudioDecoderError {
         throw error
     } catch {
-        throw AudioDecoderError.dsdUnsupported("Couldn't read the file (\(error.localizedDescription)).")
+        throw AudioDecoderError.dsdUnsupported("파일을 읽지 못했습니다(\(error.localizedDescription)).")
     }
 }
 
@@ -459,8 +459,8 @@ private final class DSFReader: DSDStreamReader, @unchecked Sendable {
     init(handle: ByteStreamHandle) throws {
         self.handle = handle
         let head = try readExactly(handle, at: 0, count: 28)
-        func fail(_ why: String) -> AudioDecoderError { .dsdUnsupported("DSF file: \(why).") }
-        guard fourCC(head, 0) == "DSD " else { throw fail("it doesn't start with a DSD header") }
+        func fail(_ why: String) -> AudioDecoderError { .dsdUnsupported("DSF 파일 오류(\(why)).") }
+        guard fourCC(head, 0) == "DSD " else { throw fail("DSD 머리말로 시작하지 않음") }
         let fileSize = try handle.seekToEnd()
 
         var fmt: [UInt8]?
@@ -471,14 +471,14 @@ private final class DSFReader: DSDStreamReader, @unchecked Sendable {
             let chunkHead = try readExactly(handle, at: offset, count: 12)
             let id = fourCC(chunkHead, 0)
             let size = le64(chunkHead, 4)
-            guard size >= 12 else { throw fail("bad size \(size) for the '\(id)' chunk") }
+            guard size >= 12 else { throw fail("'\(id)' 크기 \(size) 가 잘못됨") }
             // (A data chunk larger than the file — a copy that isn't complete — is
             // played as far as it goes, so only other chunks must fit.)
             guard id == "data" || size <= fileSize else {
-                throw fail("the '\(id)' chunk is larger than the file (is the copy complete?)")
+                throw fail("'\(id)' 가 파일보다 큼 — 복사가 덜 됐는지 확인")
             }
             if id == "fmt " {
-                guard size >= 52 else { throw fail("the 'fmt ' chunk is too short (\(size) bytes)") }
+                guard size >= 52 else { throw fail("'fmt ' 가 너무 짧음, \(size)바이트") }
                 fmt = try readExactly(handle, at: offset + 12, count: 40)
             } else if id == "data" {
                 dataStart = offset + 12
@@ -487,17 +487,17 @@ private final class DSFReader: DSDStreamReader, @unchecked Sendable {
             }
             offset += size
         }
-        guard let fmt, dataStart > 0 else { throw fail("no 'fmt ' or 'data' chunk found (is the copy complete?)") }
+        guard let fmt, dataStart > 0 else { throw fail("'fmt ' 나 'data' 가 없음 — 복사가 덜 됐는지 확인") }
 
         // fmt body: version, formatID, channelType, channelNum, freq, bits, samples(8), blockSize, reserved
         guard le32(fmt, 4) == 0 else {                      // 0 = DSD raw
-            throw fail("unsupported format ID \(le32(fmt, 4))")
+            throw fail("지원하지 않는 형식 번호 \(le32(fmt, 4))")
         }
         let channelCount = Int(le32(fmt, 12))
         let block = Int(le32(fmt, 32))
         let sampleCount = le64(fmt, 24)
         guard channelCount > 0, block > 0, block % 2 == 0 else {
-            throw fail("unsupported layout (\(channelCount) channels, block size \(block))")
+            throw fail("지원하지 않는 배치, \(channelCount)채널·블록 \(block)")
         }
 
         channels = channelCount
@@ -507,7 +507,7 @@ private final class DSFReader: DSDStreamReader, @unchecked Sendable {
         dataOffset = dataStart
         groupsRemaining = Int(dataLength) / (block * channelCount)
         groupsTotal = groupsRemaining
-        guard groupsRemaining > 0 else { throw fail("no audio data in it (is the copy complete?)") }
+        guard groupsRemaining > 0 else { throw fail("음악 데이터가 없음 — 복사가 덜 됐는지 확인") }
         bytesPerChannelTotal = Int(truncatingIfNeeded: (sampleCount &+ 7) / 8)
         self.dataStart = dataStart
         bytesPerChannelRemaining = Int(truncatingIfNeeded: (sampleCount &+ 7) / 8)
@@ -631,7 +631,7 @@ private final class DFFReader: DSDStreamReader, @unchecked Sendable {
             offset = body + size + (size % 2)
         }
         guard !compressed else {
-            throw AudioDecoderError.dsdUnsupported("Compressed DSD (DST) isn't supported.")
+            throw AudioDecoderError.dsdUnsupported("압축된 DSD(DST)는 재생할 수 없습니다.")
         }
         guard dsdRate > 0, channels > 0, dataOffset > 0 else { throw AudioDecoderError.openFailed }
     }

@@ -520,7 +520,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// below-maximum system volume corrupts the markers too.
     func doPPlaybackProblem(assumingDoP: Bool = false) -> String? {
         guard isDoPPlayback || assumingDoP else { return nil }
-        if assumingDoP, !dsdOverDoP { return "DoP is turned off in Settings (DSD is converted to PCM)." }
+        if assumingDoP, !dsdOverDoP { return "설정에서 DoP 가 꺼져 있습니다(DSD 를 PCM 으로 바꿔 재생)." }
         #if targetEnvironment(macCatalyst)
         if MacOutputDevice.isUSBOutput() != true {
             return Self.doPRouteMessage
@@ -532,12 +532,12 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         #endif
         if let volume = systemVolume, volume < 0.999 {
-            return "DSD (DoP) needs the system volume at maximum — otherwise it plays as loud noise. Raise the volume to 100% and try again."
+            return "DSD(DoP)는 기기 볼륨이 최대여야 합니다. 아니면 큰 잡음으로 들립니다. 볼륨을 100%로 올린 뒤 다시 재생하세요."
         }
         return nil
     }
 
-    private static let doPRouteMessage = "DSD (DoP) can only be played to a USB DAC. On a speaker, headphones, Bluetooth or AirPlay it would play as loud noise — connect your DAC (input set to USB-DAC) and try again."
+    private static let doPRouteMessage = "DSD(DoP)는 USB DAC 로만 재생할 수 있습니다. 스피커·헤드폰·블루투스·AirPlay 로는 큰 잡음이 납니다. DAC 를 연결하고 입력을 USB 로 맞춘 뒤 다시 재생하세요."
 
 
     func pausePlayback() {
@@ -1077,7 +1077,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                     self.loadAndPlay(index: index)
                     return
                 }
-                self.failedToLoad((error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
+                self.failedToLoad(SMBFileSource.userFacingMessage(for: error),
                                   trackIndex: index)
             }
         }
@@ -1095,21 +1095,27 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func failedToLoad(_ message: String, trackIndex: Int) {
         isLoading = false
         DiagnosticsLog.log("error", message)
-        let title = queue.indices.contains(trackIndex) ? queue[trackIndex].title : "track"
+        let title = queue.indices.contains(trackIndex) ? queue[trackIndex].title : "곡"
         if queue.indices.contains(trackIndex), onTrackUnplayable?(queue[trackIndex]) == true { return }
-        let next: Int? = trackIndex + 1 < queue.count ? trackIndex + 1 : (repeatMode == .all ? 0 : nil)
-        guard skipUnplayable, queue.count > 1, consecutiveSkips < queue.count - 1, let next, next != trackIndex else {
+        switch UnplayableStep.after(index: trackIndex, count: queue.count, skips: consecutiveSkips, skipping: skipUnplayable,
+                                    repeatsAll: repeatMode == .all, repeatsOne: repeatMode == .one,
+                                    chainPending: chainPendingProvider?() == true) {
+        case .track(let next):
+            consecutiveSkips += 1
+            DiagnosticsLog.log("skip", "skipping \"\(title)\"; next is #\(next + 1)")
+            showSkipNotice("열 수 없는 곡을 건너뜀: \(title)")
+            loadAndPlay(index: next)
+        case .chain:
+            consecutiveSkips = 0
+            DiagnosticsLog.log("skip", "skipping \"\(title)\"; moving on to the chained run")
+            showSkipNotice("열 수 없는 곡을 건너뜀: \(title)")
+            isPlaying = false
+            onQueueFinished?()
+        case .stop:
             let streak = consecutiveSkips
             consecutiveSkips = 0
-            errorMessage = streak > 0
-                ? "\(streak + 1) tracks in a row couldn't be played, so playback stopped. Last: \(message)"
-                : message
-            return
+            errorMessage = streak > 0 ? "\(streak + 1)곡을 잇달아 열 수 없어 재생을 멈췄습니다. 마지막 이유: \(message)" : message
         }
-        consecutiveSkips += 1
-        DiagnosticsLog.log("skip", "skipping \"\(title)\"; next is #\(next + 1)")
-        showSkipNotice("Skipped “\(title)” — couldn't be opened")
-        loadAndPlay(index: next)
     }
 
     private func showSkipNotice(_ text: String) {
@@ -1292,8 +1298,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         } catch {
             playable.cleanup()
             registry.source(for: sourceID)?.releaseTemporaryURL(sourceURL)
-            failedToLoad("Couldn't play \(track.title): \(error.localizedDescription)"
-                         + (lastStreamFailure.map { " (Streaming failed: \($0))" } ?? ""),
+            failedToLoad("'\(track.title)' 을(를) 재생하지 못했습니다: \(error.localizedDescription)"
+                         + (lastStreamFailure.map { " (바로 재생 실패: \($0))" } ?? ""),
                          trackIndex: queueIndexOfPlaying(track.id) ?? currentIndex ?? 0)
         }
     }
@@ -1463,7 +1469,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             playable.cleanup()
             self.activeResource = nil
             self.registry.source(for: sourceID)?.releaseTemporaryURL(sourceURL)
-            self.errorMessage = "The audio output didn't start. \(self.outputDiagnostics()) Reconnect the DAC (or switch the output) and try again."
+            self.errorMessage = "소리 출력이 시작되지 않았습니다. \(self.outputDiagnostics()) DAC 를 다시 연결하거나 출력을 바꾼 뒤 다시 재생하세요."
         }
     }
 
@@ -1471,8 +1477,8 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func outputDiagnostics() -> String {
         #if os(iOS) && !targetEnvironment(macCatalyst)
         let session = AVAudioSession.sharedInstance()
-        let route = session.currentRoute.outputs.first.map { "\($0.portName) (\($0.portType.rawValue))" } ?? "no output"
-        return "(Output: \(route), \(Int(session.sampleRate)) Hz.)"
+        let route = session.currentRoute.outputs.first.map { "\($0.portName) (\($0.portType.rawValue))" } ?? "없음"
+        return "(출력: \(route), \(Int(session.sampleRate)) Hz.)"
         #else
         return ""
         #endif
@@ -2019,7 +2025,7 @@ extension AudioPlayer: AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             if !flag {
-                self?.errorMessage = "Playback stopped unexpectedly. \(self?.outputDiagnostics() ?? "")"
+                self?.errorMessage = "재생이 갑자기 멈췄습니다. \(self?.outputDiagnostics() ?? "")"
             }
             self?.advanceAfterPlaybackEnded()
         }
@@ -2027,7 +2033,7 @@ extension AudioPlayer: AVAudioPlayerDelegate {
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         Task { @MainActor [weak self] in
-            self?.errorMessage = error?.localizedDescription ?? "Playback decode error."
+            self?.errorMessage = error?.localizedDescription ?? "이 파일을 해석하지 못했습니다."
             self?.next()
         }
     }
@@ -2177,4 +2183,23 @@ private func openCachedOrStream(source: any FileSource, streaming: ByteStreaming
         return local
     }
     return try await streaming.openByteStream(forPath: path)
+}
+
+/// 곡을 열지 못했을 때 할 일 — 순수 로직(단위 테스트 대상).
+enum UnplayableStep: Equatable {
+    /// 대기열의 이 곡으로 건너뛴다
+    case track(Int)
+    /// 대기열의 마지막 곡이었다: 예약해 둔 다음 구간(Apple Music 등)으로 넘어간다
+    case chain
+    case stop
+
+    /// `skips`: 바로 앞에서 잇달아 건너뛴 곡 수(대기열 전체가 안 열리면 멈춘다)
+    static func after(index: Int, count: Int, skips: Int, skipping: Bool, repeatsAll: Bool, repeatsOne: Bool,
+                      chainPending: Bool) -> UnplayableStep {
+        guard skipping else { return .stop }
+        if index + 1 >= count, chainPending, !repeatsAll, !repeatsOne { return .chain }
+        guard count > 1, skips < count - 1 else { return .stop }
+        if index + 1 < count { return .track(index + 1) }
+        return repeatsAll && index != 0 ? .track(0) : .stop
+    }
 }

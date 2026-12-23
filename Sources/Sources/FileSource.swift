@@ -128,16 +128,16 @@ enum FileSourceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notConnected: return "Not connected to the server."
+        case .notConnected: return "서버에 연결되어 있지 않습니다."
         case .folderUnavailable:
-            return "The folder or drive this track is on isn't available. Reconnect the drive; if it still doesn't open, remove the folder and add it again."
-        case .smbUnavailable: return "SMB support is not available in this build."
-        case .fileNotFound(let path): return "File not found: \(path)"
+            return "이 곡이 있는 폴더나 드라이브가 연결되어 있지 않습니다. 드라이브를 다시 연결하고, 그래도 안 되면 폴더를 지웠다가 다시 추가하세요."
+        case .smbUnavailable: return "이 빌드에서는 SMB 를 쓸 수 없습니다."
+        case .fileNotFound(let path): return "파일을 찾지 못했습니다: \(path)"
         case .accessDenied:
-            return "Access to this location was denied. For a folder you added from Files, remove it and add it again."
-        case .smbFailure(let why): return "Couldn't read the folder from the server: \(why)"
+            return "이 위치에 접근할 수 없습니다. 파일 앱에서 추가한 폴더라면 지웠다가 다시 추가하세요."
+        case .smbFailure(let why): return "서버에서 읽지 못했습니다: \(why)"
         case .serverFailure(let why): return "서버에서 읽지 못했습니다: \(why)"
-        case .timedOut: return "The server didn't respond in time. Check the host/IP, share, and that the server is reachable on this network."
+        case .timedOut: return "서버가 제때 답하지 않습니다. 서버가 켜져 있는지, 같은 네트워크인지, 주소와 공유 이름이 맞는지 확인하세요."
         }
     }
 }

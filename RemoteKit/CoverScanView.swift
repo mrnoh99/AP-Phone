@@ -63,6 +63,7 @@ struct CoverScanView: View {
                         Menu {
                             Button("서버에서 다시 찾기") { deselected = []; fw.startCoverScan(sourceID: source.id) }
                         } label: { Image(systemName: "arrow.clockwise") }
+                            .accessibilityLabel("다시 찾기")
                     }
                 }
             }

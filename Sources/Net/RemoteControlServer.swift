@@ -297,7 +297,7 @@ final class RemoteControlServer: ObservableObject {
             self.listener = listener
         } catch {
             NSLog("[RemoteServer] listener creation failed: \(error)")
-            networkStatus = "Couldn't start: \(error.localizedDescription)"
+            networkStatus = "연결 준비 실패: \(error.localizedDescription)"
             isListening = false
             scheduleListenerRestart()
         }
@@ -318,11 +318,11 @@ final class RemoteControlServer: ObservableObject {
         case .waiting(let error):
             isListening = false
             AppLog.shared.add("파일 연결", "리스너 대기 — \(error.localizedDescription)")
-            networkStatus = "Waiting for network/permission: \(error.localizedDescription)"
+            networkStatus = "네트워크나 로컬 네트워크 권한을 기다리는 중: \(error.localizedDescription)"
             NSLog("[RemoteServer] waiting: \(error)")
         case .failed(let error):
             isListening = false
-            networkStatus = "Network error: \(error.localizedDescription)"
+            networkStatus = "네트워크 오류: \(error.localizedDescription)"
             NSLog("[RemoteServer] failed: \(error)")
             scheduleListenerRestart()
         case .cancelled:
@@ -435,6 +435,12 @@ final class RemoteControlServer: ObservableObject {
             .sink { [weak self] _ in
                 self?.broadcastLibrary()
             }
+            .store(in: &cancellables)
+
+        // 열지 못해 건너뛴 곡을 화면에 알린다
+        player.$skipNotice
+            .compactMap { $0 }
+            .sink { [weak self] text in self?.broadcastNotice(text) }
             .store(in: &cancellables)
 
         playlists.objectWillChange
@@ -1137,13 +1143,13 @@ final class RemoteControlServer: ObservableObject {
         let waiting = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard !Task.isCancelled, let self else { return }
-            for client in self.clients.values where client.isAuthenticated { client.link.send(.notice("하위 폴더의 곡을 읽고 있습니다…")) }
+            self.broadcastNotice("하위 폴더의 곡을 읽고 있습니다…")
         }
         defer { waiting.cancel() }
         do {
             let items = try await source.audioItems(in: path, recursive: recursive)
             if replaces, request != playFolderRequest { return }   // 읽는 사이에 다른 폴더를 재생하라고 했다
-            guard !items.isEmpty else { return }
+            guard !items.isEmpty else { broadcastNotice("이 폴더에 재생할 곡이 없습니다"); return }
             let tracks = items.map { Track(sourceID: sourceID, item: $0) }
             let wire = tracks.map { RemoteChainItem(file: RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)) }
             switch placement {
@@ -1153,8 +1159,13 @@ final class RemoteControlServer: ObservableObject {
             default: player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
             }
         } catch {
-            player.errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            player.errorMessage = SMBFileSource.userFacingMessage(for: error)
         }
+    }
+
+    /// 짧은 안내를 연결된 모든 화면에 띄운다.
+    private func broadcastNotice(_ text: String) {
+        for client in clients.values where client.isAuthenticated { client.link.send(.notice(text)) }
     }
 
     // MARK: - State push
@@ -2027,7 +2038,7 @@ final class RemoteControlServer: ObservableObject {
                     for it in items where it.kind == .audio { candidates.append((smb.id, it.path, it.size)) }
                 }
             }
-            await Task.detached { TrackCache.shared.fillMissingMeta(candidates: candidates) }.value
+            await Task.detached { _ = TrackCache.shared.fillMissingMeta(candidates: candidates) }.value
         }
         var payload = await Self.cachedTracksPayload()
         payload.freeBytes = TrackCache.freeBytes()
@@ -2199,6 +2210,7 @@ extension RemoteControlServer {
         guard let m = fileFallbacks[t.sourceID + "\n" + t.path], activeEngine == .files else { return false }
         fileFallbacks[t.sourceID + "\n" + t.path] = nil
         AppLog.shared.add("대기열", "파일을 열지 못해 Apple Music 으로 대신 재생 — \(m.title)")
+        broadcastNotice("파일을 열지 못해 Apple Music 으로 재생: \(m.title)")
         let rest = takePlaying(includeCurrent: false)
         chain.insert(contentsOf: rest, at: 0)
         startRun([RemoteChainItem(id: UUID().uuidString, music: m)])

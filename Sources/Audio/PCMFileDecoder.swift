@@ -44,7 +44,7 @@ enum PCMFileError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notSupported(let why): return "Unsupported audio file: \(why)."
+        case .notSupported(let why): return "지원하지 않는 파일입니다(\(why))."
         }
     }
 }
@@ -78,12 +78,12 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
         self.source = source
         let size = source.size
         let head = [UInt8](try source.read(at: 0, length: 12))
-        guard head.count == 12 else { throw PCMFileError.notSupported("file too short") }
+        guard head.count == 12 else { throw PCMFileError.notSupported("파일이 너무 짧음") }
         let tag = String(decoding: head[0..<4], as: UTF8.self)
         let form = String(decoding: head[8..<12], as: UTF8.self)
         let isWAV = tag == "RIFF" && form == "WAVE"
         let isAIFF = tag == "FORM" && (form == "AIFF" || form == "AIFC")
-        guard isWAV || isAIFF else { throw PCMFileError.notSupported("not a WAV or AIFF file") }
+        guard isWAV || isAIFF else { throw PCMFileError.notSupported("WAV·AIFF 파일이 아님") }
 
         var rate = 0, channelCount = 0, bits = 0
         var enc: Encoding?
@@ -109,7 +109,7 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
                 switch id {
                 case "fmt ":
                     let f = [UInt8](try source.read(at: body, length: Int(min(length, 40))))
-                    guard f.count >= 16 else { throw PCMFileError.notSupported("short fmt chunk") }
+                    guard f.count >= 16 else { throw PCMFileError.notSupported("fmt 정보가 짧음") }
                     var format = Int(f[0]) | Int(f[1]) << 8
                     channelCount = Int(f[2]) | Int(f[3]) << 8
                     rate = Int(f[4]) | Int(f[5]) << 8 | Int(f[6]) << 16 | Int(f[7]) << 24
@@ -119,7 +119,7 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
                     case (1, 8): enc = .uint8
                     case (1, 16), (1, 24), (1, 32): enc = .intLE
                     case (3, 32): enc = .floatLE
-                    default: throw PCMFileError.notSupported("WAV format \(format) at \(bits) bits")
+                    default: throw PCMFileError.notSupported("WAV 형식 \(format), \(bits)비트")
                     }
                 case "data":
                     dataStart = body
@@ -133,7 +133,7 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
                 switch id {
                 case "COMM":
                     let c = [UInt8](try source.read(at: body, length: Int(min(length, 32))))
-                    guard c.count >= 18 else { throw PCMFileError.notSupported("short COMM chunk") }
+                    guard c.count >= 18 else { throw PCMFileError.notSupported("COMM 정보가 짧음") }
                     channelCount = Int(c[0]) << 8 | Int(c[1])
                     frames = UInt64(c[2]) << 24 | UInt64(c[3]) << 16 | UInt64(c[4]) << 8 | UInt64(c[5])
                     bits = Int(c[6]) << 8 | Int(c[7])
@@ -144,12 +144,12 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
                     case "NONE", "twos": enc = bits == 8 ? .int8 : .intBE
                     case "sowt": enc = bits == 8 ? .int8 : .intLE
                     case "fl32", "FL32": enc = .floatBE
-                    default: throw PCMFileError.notSupported("AIFF-C compression \(compression)")
+                    default: throw PCMFileError.notSupported("AIFF-C 압축 \(compression)")
                     }
-                    if enc == .floatBE, bits != 32 { throw PCMFileError.notSupported("AIFF float at \(bits) bits") }
+                    if enc == .floatBE, bits != 32 { throw PCMFileError.notSupported("AIFF 실수 \(bits)비트") }
                 case "SSND":
                     let s = [UInt8](try source.read(at: body, length: 8))
-                    guard s.count == 8 else { throw PCMFileError.notSupported("short SSND chunk") }
+                    guard s.count == 8 else { throw PCMFileError.notSupported("SSND 정보가 짧음") }
                     let offset = UInt64(s[0]) << 24 | UInt64(s[1]) << 16 | UInt64(s[2]) << 8 | UInt64(s[3])
                     dataStart = body + 8 + offset
                     dataBytes = length > 8 + offset ? min(length - 8 - offset, available) : 0
@@ -164,9 +164,9 @@ final class PCMFileDecoder: StreamedPCMDecoder, @unchecked Sendable {
             position = body + length + (length & 1)          // chunks are padded to an even size
         }
 
-        guard let enc, let dataStart, rate > 0 else { throw PCMFileError.notSupported("no audio data") }
-        guard (1...2).contains(channelCount) else { throw PCMFileError.notSupported("\(channelCount) channels") }
-        guard [8, 16, 24, 32].contains(bits) else { throw PCMFileError.notSupported("\(bits)-bit audio") }
+        guard let enc, let dataStart, rate > 0 else { throw PCMFileError.notSupported("음악 데이터가 없음") }
+        guard (1...2).contains(channelCount) else { throw PCMFileError.notSupported("\(channelCount)채널") }
+        guard [8, 16, 24, 32].contains(bits) else { throw PCMFileError.notSupported("\(bits)비트") }
 
         self.encoding = enc
         self.sampleRate = rate

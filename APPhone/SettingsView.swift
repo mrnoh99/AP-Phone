@@ -235,7 +235,7 @@ struct SettingsView: View {
                             Spacer()
                             if s.kind == .localFolder {
                                 Button { renaming = (s.id, s.displayName); renameText = s.displayName } label: {
-                                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                                    Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("이름 바꾸기")
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -253,18 +253,18 @@ struct SettingsView: View {
                             }
                             if let smb = (s as? SMBFileSource)?.config {
                                 Button { editingSMB = smb } label: {
-                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary)
+                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary).accessibilityLabel("서버 정보 고치기")
                                 }
                                 .buttonStyle(.borderless)
                             } else if let media = (s as? MediaServerBacked)?.mediaConfig {
                                 Button { editingMedia = media } label: {
-                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary)
+                                    Image(systemName: "square.and.pencil").foregroundStyle(.secondary).accessibilityLabel("서버 정보 고치기")
                                 }
                                 .buttonStyle(.borderless)
                             }
                             if s.kind != .localDocuments {
                                 Button { deleting = (s.id, s.displayName, false) } label: {
-                                    Image(systemName: "trash").foregroundStyle(.red)
+                                    Image(systemName: "trash").foregroundStyle(.red).accessibilityLabel("등록 지우기")
                                 }
                                 .buttonStyle(.borderless)
                             }
@@ -282,11 +282,11 @@ struct SettingsView: View {
                                 Label(m.name, systemImage: "externaldrive.badge.xmark").foregroundStyle(.secondary)
                                 Spacer()
                                 Button { renaming = (m.id, m.name); renameText = m.name } label: {
-                                    Image(systemName: "pencil").foregroundStyle(.secondary)
+                                    Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("이름 바꾸기")
                                 }
                                 .buttonStyle(.borderless)
                                 Button { deleting = (m.id, m.name, true) } label: {
-                                    Image(systemName: "trash").foregroundStyle(.red)
+                                    Image(systemName: "trash").foregroundStyle(.red).accessibilityLabel("등록 지우기")
                                 }
                                 .buttonStyle(.borderless)
                             }
