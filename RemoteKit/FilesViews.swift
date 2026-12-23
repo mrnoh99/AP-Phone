@@ -121,7 +121,7 @@ private struct FilesRootScreen: View {
                 }
             }
 
-            if fw.isConnected {
+            if fw.isConnected || fw.library != nil {   // 잠깐 끊겨도 보던 목록은 그대로 둔다
                 if let down = fw.library?.unreachableSources, !down.isEmpty {
                     Section {
                         Label("서버 \(down.count)개에 닿지 않음 · 받아 둔 곡만 재생됩니다", systemImage: "wifi.slash")
@@ -361,9 +361,7 @@ private struct FilesFolderScreen: View {
 
     var body: some View {
         Group {
-            if !fw.isConnected {
-                LibraryPlaceholder(icon: "externaldrive", text: "AllPlayer 와 연결되면 폴더가 보입니다. (\(fw.status.text))")
-            } else if let listing = fw.listing(sourceID: sourceID, path: path) {
+            if let listing = fw.listing(sourceID: sourceID, path: path) {   // 잠깐 끊겨도 보던 목록은 그대로 둔다
                 if let error = listing.error, !error.isEmpty {
                     LibraryPlaceholder(icon: "exclamationmark.triangle", text: error)
                 } else if listing.items.isEmpty {
@@ -371,6 +369,8 @@ private struct FilesFolderScreen: View {
                 } else {
                     list(listing)
                 }
+            } else if !fw.isConnected {
+                LibraryPlaceholder(icon: "externaldrive", text: "AllPlayer 와 연결되면 폴더가 보입니다. (\(fw.status.text))")
             } else {
                 VStack(spacing: 10) {
                     ProgressView()
@@ -440,7 +440,7 @@ private struct FilesFolderScreen: View {
         .task(id: "\(fw.isConnected)|\(path)") {
             guard fw.isConnected else { return }
             for attempt in 0..<4 {
-                if fw.listing(sourceID: sourceID, path: path) != nil { return }
+                if fw.hasFreshListing(sourceID: sourceID, path: path) { return }
                 fw.browse(sourceID: sourceID, path: path)
                 try? await Task.sleep(nanoseconds: UInt64(2 + attempt) * 1_000_000_000)
             }
@@ -1261,22 +1261,28 @@ struct FilesQueueView: View {
         let played = hasCurrent ? Array(0..<cur) : []
         if !played.isEmpty {
             out.append(QueueSelectSection(id: "played", title: "재생한 곡 (\(played.count)곡)",
-                items: played.map { QueueSelectItem(id: "f-\($0)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
+                items: played.map { QueueSelectItem(id: "f-\($0)|\(queue[$0].id)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
         }
         // 지금 재생 중인 곡은 고르지 못한다(지우면 재생이 끊긴다)
         let from = hasCurrent ? cur + 1 : 0
         if from < queue.count {
             out.append(QueueSelectSection(id: "upcoming", title: "재생 대기열 (\(queue.count - from)곡)",
-                items: (from..<queue.count).map { QueueSelectItem(id: "f-\($0)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
+                items: (from..<queue.count).map { QueueSelectItem(id: "f-\($0)|\(queue[$0].id)", title: queue[$0].title, subtitle: queue[$0].artistLine ?? queue[$0].album) }))
         }
         if let p = app.pendingSelectSection { out.append(p) }
         return out
     }
 
     private func deleteSelected() {
-        let indices = selected.compactMap { $0.hasPrefix("f-") ? Int($0.dropFirst(2)) : nil }
-            .filter { queue.indices.contains($0) && !(hasCurrent && $0 == cur) }.sorted()
-        if !indices.isEmpty { fw.removeFromQueue(at: indices) }
+        // 고른 곡 = 번호와 곡 id. 고르는 동안 대기열이 바뀌었어도 본체가 id 로 같은 곡을 찾는다.
+        let picked = selected.compactMap { s -> (index: Int, id: String)? in
+            guard s.hasPrefix("f-"), let bar = s.firstIndex(of: "|"), let i = Int(s[..<bar].dropFirst(2)) else { return nil }
+            let id = String(s[s.index(after: bar)...])
+            if hasCurrent, i == cur, queue[cur].id == id { return nil }   // 재생 중인 곡은 남긴다
+            return (index: i, id: id)
+        }.sorted { $0.index < $1.index }
+        let indices = picked.map(\.index)
+        if !indices.isEmpty { fw.removeFromQueue(at: indices, ids: picked.map(\.id)) }
         let pids = Set(selected.compactMap { $0.hasPrefix("p-") ? String($0.dropFirst(2)) : nil })
         app.removePending(ids: pids)
         app.showToast("\(indices.count + pids.count)곡을 대기열에서 뺐습니다")
@@ -1343,10 +1349,10 @@ struct FilesQueueView: View {
         let qt = FWMapping.queueTrack(from: t)
         return FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album,
                            duration: t.duration, dim: true,
-                           onTap: { fw.playIndex(index) }) {
+                           onTap: { fw.playIndex(index, id: t.id) }) {
             SongPlaybackItems(
-                playNow: { fw.playIndex(index) },
-                playFromHere: { fw.playIndex(index) },
+                playNow: { fw.playIndex(index, id: t.id) },
+                playFromHere: { fw.playIndex(index, id: t.id) },
                 playNext: qt.map { q in { app.queueFiles([q], next: true, label: t.title) } },
                 addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
                 nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
@@ -1380,15 +1386,15 @@ struct FilesQueueView: View {
             FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: [t.artistLine ?? t.album, isCurrent ? nil : readyText(t)].compactMap { $0 }.joined(separator: " · "),
                         duration: t.duration, art: artwork(for: t, isCurrent: isCurrent), isCurrent: isCurrent,
                         edit: FileRowEdit(
-                            moveUp: { fw.moveQueue(from: [index], to: index - 1) },
-                            moveDown: { fw.moveQueue(from: [index], to: index + 2) },
+                            moveUp: { fw.moveQueue(from: index, id: t.id, to: index - 1) },
+                            moveDown: { fw.moveQueue(from: index, id: t.id, to: index + 2) },
                             canMoveUp: !isCurrent && index > cur + 1,
                             canMoveDown: !isCurrent && !isLast,
-                            remove: isCurrent ? nil : { fw.removeFromQueue(at: [index]) }),
-                        onTap: { fw.playIndex(index) }) {
+                            remove: isCurrent ? nil : { fw.removeFromQueue(at: [index], ids: [t.id]) }),
+                        onTap: { fw.playIndex(index, id: t.id) }) {
                 SongPlaybackItems(
-                    playNow: { fw.playIndex(index) },
-                    playFromHere: { fw.playIndex(index) },
+                    playNow: { fw.playIndex(index, id: t.id) },
+                    playFromHere: { fw.playIndex(index, id: t.id) },
                     playNext: qt.map { q in { app.queueFiles([q], next: true, label: t.title) } },
                     addToQueue: qt.map { q in { app.queueFiles([q], next: false, label: t.title) } },
                     nextFromHere: { app.queueFiles(fromHere(index), next: true, label: "여기부터 \(fromHere(index).count)곡") },
@@ -1399,7 +1405,7 @@ struct FilesQueueView: View {
                 }
             }
             if !isCurrent {
-                handle(index: index)
+                handle(index: index, id: t.id)
             } else {
                 Color.clear.frame(width: 48, height: 48)
             }
@@ -1416,13 +1422,13 @@ struct FilesQueueView: View {
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: !isCurrent) {
             if !isCurrent {
-                Button(role: .destructive) { fw.removeFromQueue(at: [index]) } label: { Label("제거", systemImage: "trash") }
+                Button(role: .destructive) { fw.removeFromQueue(at: [index], ids: [t.id]) } label: { Label("제거", systemImage: "trash") }
             }
         }
     }
 
     /// 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 현재 곡 위(이미 들은 곡 쪽)로는 옮기지 않는다.
-    private func handle(index: Int) -> some View {
+    private func handle(index: Int, id: String) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(.body)
             .foregroundStyle(drag?.index == index ? app.themeAccent : Color.secondary)
@@ -1437,7 +1443,7 @@ struct FilesQueueView: View {
                         let to = target(from: index, translation: v.translation.height)
                         guard to != index else { return }
                         // FWPlayer 의 moveQueue 는 '이 번호 앞으로' 이므로 아래로 갈 때는 한 칸 더한다
-                        fw.moveQueue(from: [index], to: to > index ? to + 1 : to)
+                        fw.moveQueue(from: index, id: id, to: to > index ? to + 1 : to)
                         Haptics.selection()
                     }
             )

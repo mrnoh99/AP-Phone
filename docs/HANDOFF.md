@@ -185,6 +185,10 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 
 - **'이전 곡' 두 번이 여전히 떠난 곡으로 되돌아가던 것(빌드 204)**: 넘어가는 순간 떠난 곡이 번호 없이 제목만 올 때 보호(`leaving`)가 풀렸다. `QueueLogic.isLeavingEcho` 로 5초 동안 거른다.
 - **빌드 203 기기 기록(2026-12-22)**: 약 55초 동안 곡을 십여 번 넘겨 LAN 끊김·곡 정보 재요청 0번.
+- **파일 재생 연결을 가볍게(빌드 205, 기기 미확인)**: 리모트가 연결되면 `hello(lightState:)` 를 보내고, 그런 리모트에는 상태에 대기열·재생 기록을 넣지 않는다(지금 곡 `currentTrack` 과 대기열 번호 `queueRevision` 만). 대기열은 `queueChange`, 보관함은 `libraryChange` 로 **바뀐 부분만** 보낸다(`RemoteSplice`). 40곡이 넘는 대기열 변경은 상태를 먼저 보내 곡 정보가 늦지 않게 한다. 리모트는 `FWQueueMirror` 로 맞춘다. `hello` 가 없는 예전 리모트·Muse 중계기에는 예전처럼 전부 보내고, 예전 본체는 `hello` 를 버리므로 프로토콜 번호는 그대로 26이다. FWPlayer·FWPlayerRemote 저장소의 프로토콜 파일에는 아직 없다.
+  - 받는 중인 바이트도 살아 있는 연결로 센다(`FWLink.onActivity`). 같은 본체에 다시 붙는 동안 곡·대기열·폴더·표지를 지우지 않는다(다른 본체로 바꾸면 비운다).
+  - 대기열의 재생·삭제·이동 명령은 번호와 곡 id 를 함께 보내고, 본체가 id 로 자리를 다시 찾는다(`QueueIndex.position(s)`).
+  - 시험: `Tests/FileChannelTests.swift`.
 
 ## 7. 검증 상태
 

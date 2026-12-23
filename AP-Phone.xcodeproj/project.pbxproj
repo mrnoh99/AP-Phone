@@ -46,6 +46,7 @@
 		27C681BC777DE4779A80400F /* AudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4CA36A0674C2EE388CB7D5D /* AudioPlayer.swift */; };
 		2C3F9695B78F6A94C70C32CC /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = D337F18E925A5EB3809FD0D3 /* Platform.swift */; };
 		2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */; };
+		D785CE9E39E8B0FF8B7A551B /* FWQueueMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B246685094E5101276F65A9 /* FWQueueMirror.swift */; };
 		2CFA5314DC85FEF54E5422FE /* SACDLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2ADFE0AD8F91DF470EDD94D /* SACDLibrary.swift */; };
 		2E064569B1E2F9567B4E0784 /* HTTPSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80CC7FF2833E8F5664EF026E /* HTTPSupport.swift */; };
 		2E79470FB3B6DC4ACA2AF1FB /* FWMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = D07032B5143FFD5C872214E2 /* FWMapping.swift */; };
@@ -154,6 +155,7 @@
 		AFA09E1E02F985A080B85826 /* AlbumLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BC639C192DCCF1E691927E /* AlbumLogic.swift */; };
 		B1033A3D981E722CCAB8C1B2 /* NetworkQualityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C83D6A752313099BACC587F8 /* NetworkQualityTests.swift */; };
 		B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */; };
+		2B8CEBC0CA7DBDA977D85347 /* FileChannelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC80AC3C6E24312D8778F52F /* FileChannelTests.swift */; };
 		B2F32B7E79765A807666A401 /* AppleMusicHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EB02A0497F186AA68E64951 /* AppleMusicHost.swift */; };
 		B33041D79F2E24F47D85E301 /* AppModel+Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8249726B18C57C7817D0348 /* AppModel+Remote.swift */; };
 		B3DC824F52587A04C4ADC374 /* SACD30nKit in Frameworks */ = {isa = PBXBuildFile; productRef = 8CC1E72DCBA1C4531904007E /* SACD30nKit */; };
@@ -279,6 +281,7 @@
 		2CF8C32FBC2BE120C915B8E8 /* NowPlayingBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingBar.swift; sourceTree = "<group>"; };
 		2D0C4AF496508559707F1C2B /* Messages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Messages.swift; sourceTree = "<group>"; };
 		2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWLink.swift; sourceTree = "<group>"; };
+		6B246685094E5101276F65A9 /* FWQueueMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWQueueMirror.swift; sourceTree = "<group>"; };
 		2E9E3BF732768AF74A33F222 /* LocalLoopback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLoopback.swift; sourceTree = "<group>"; };
 		2F85DC8D0DCB73EC08AD18FC /* AppModel+Placement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Placement.swift"; sourceTree = "<group>"; };
 		2F960A56D582EF480CE794F5 /* LANFrameCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANFrameCodec.swift; sourceTree = "<group>"; };
@@ -428,6 +431,7 @@
 		CF73FB31F6491AC09D98E9D3 /* QueueLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueLogic.swift; sourceTree = "<group>"; };
 		D07032B5143FFD5C872214E2 /* FWMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FWMapping.swift; sourceTree = "<group>"; };
 		D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListingBundleTests.swift; sourceTree = "<group>"; };
+		EC80AC3C6E24312D8778F52F /* FileChannelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileChannelTests.swift; sourceTree = "<group>"; };
 		D28CA10B6A772A09F31D1A04 /* SMBServerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBServerStore.swift; sourceTree = "<group>"; };
 		D2ADFE0AD8F91DF470EDD94D /* SACDLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SACDLibrary.swift; sourceTree = "<group>"; };
 		D337F18E925A5EB3809FD0D3 /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
@@ -663,6 +667,7 @@
 				C6878DB6C3C944D3330E8BF7 /* HybridByteSourceTests.swift */,
 				82D4D6ED337084E1198AA97F /* LANCandidateOrderTests.swift */,
 				D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */,
+				EC80AC3C6E24312D8778F52F /* FileChannelTests.swift */,
 				64DA523989E14B7E4FFFE020 /* LoopbackGuardTests.swift */,
 				78CB74B9CF548722C0B3F87D /* LoudnessNormalizerTests.swift */,
 				6588C9E74E75EF1E4BC7728F /* MediaServerTests.swift */,
@@ -787,6 +792,7 @@
 				05C3D7798E4094D768060839 /* FileLocationLogic.swift */,
 				673A9BE52A9740840ED825F9 /* FilesViews.swift */,
 				2DC4E75C90B405B6D1BAEA9D /* FWLink.swift */,
+				6B246685094E5101276F65A9 /* FWQueueMirror.swift */,
 				D07032B5143FFD5C872214E2 /* FWMapping.swift */,
 				76B7C2F1F6EC90E09ACE00CC /* FWPlayerClient.swift */,
 				1D0492F1D1628D0C20B5D692 /* FWProtocol.swift */,
@@ -1019,6 +1025,7 @@
 				AC354B203D26C7EF610014F7 /* HybridByteSourceTests.swift in Sources */,
 				FE7E42A829CB32B8CD0D67B5 /* LANCandidateOrderTests.swift in Sources */,
 				B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */,
+				2B8CEBC0CA7DBDA977D85347 /* FileChannelTests.swift in Sources */,
 				05B65AEB0FFFB6B35A4638DE /* LoopbackGuardTests.swift in Sources */,
 				489DD9EC4A4D227B1588CAB1 /* LoudnessNormalizerTests.swift in Sources */,
 				543346E6E942796314F4DD04 /* MediaServerTests.swift in Sources */,
@@ -1186,6 +1193,7 @@
 				00A9B4495F2D2D35F17DAA26 /* DirectArtwork.swift in Sources */,
 				B8A37C2A47356AAF3E0FC296 /* DirectBrowsing.swift in Sources */,
 				2CD534A8B9AACEDB596CB121 /* FWLink.swift in Sources */,
+				D785CE9E39E8B0FF8B7A551B /* FWQueueMirror.swift in Sources */,
 				2E79470FB3B6DC4ACA2AF1FB /* FWMapping.swift in Sources */,
 				9FF73C3B86EFC3CD6AAD723D /* FWPlayerClient.swift in Sources */,
 				87342791D976810089A20D88 /* FWProtocol.swift in Sources */,
@@ -1363,7 +1371,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 204;
+				CURRENT_PROJECT_VERSION = 205;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1443,7 +1451,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 204;
+				CURRENT_PROJECT_VERSION = 205;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

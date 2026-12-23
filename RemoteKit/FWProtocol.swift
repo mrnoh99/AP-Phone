@@ -92,6 +92,10 @@ struct FWPlaybackState: Codable, Hashable {
     var pauseReason: String? = nil
     /// 지금 소리가 나가는 장치(예: "USB 오디오 · 장치 이름"). 곡이 없어도 항상 보낸다. 없을 수 있다.
     var outputDevice: String? = nil
+    /// Only for a remote that said `hello(lightState:)`: `queue` and `history` are left empty, and these say which
+    /// queue (see `queueChange`) `currentIndex` counts in and which track that is.
+    var queueRevision: Int? = nil
+    var currentTrack: FWRemoteTrack? = nil
 }
 
 extension FWPlaybackState {
@@ -116,6 +120,8 @@ extension FWPlaybackState {
         outputInfo = try c.decodeIfPresent(String.self, forKey: .outputInfo)
         pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason)
         outputDevice = try c.decodeIfPresent(String.self, forKey: .outputDevice)
+        queueRevision = try c.decodeIfPresent(Int.self, forKey: .queueRevision)
+        currentTrack = try c.decodeIfPresent(FWRemoteTrack.self, forKey: .currentTrack)
     }
 }
 
@@ -341,6 +347,9 @@ struct FWRemoteSearchResults: Codable, Hashable {
 enum FWRemoteCommand: Codable, Hashable {
     /// Must be sent first with the PIN shown on the player screen.
     case authenticate(pin: String)
+    /// Sent as soon as the connection is up, before pairing: this remote takes the lists as edits
+    /// (`queueChange`, `libraryChange`). Also starts them over from the beginning. Older players drop it.
+    case hello(lightState: Bool)
     // Transport.
     case requestState
     case togglePlayPause
@@ -349,7 +358,8 @@ enum FWRemoteCommand: Codable, Hashable {
     case next
     case previous
     case seek(time: TimeInterval)
-    case playIndex(index: Int)
+    /// `id` is that track's id: the player finds it again if the queue has moved on since.
+    case playIndex(index: Int, id: String? = nil)
     case stop
     /// Give up on a track that is still loading (e.g. the music server can't be reached),
     /// keeping the queue and the selected track.
@@ -423,11 +433,13 @@ enum FWRemoteCommand: Codable, Hashable {
     /// Insert `tracks` right after the current track so they play next.
     case playNext(tracks: [FWRemoteQueueTrack])
     /// Remove tracks at the given zero-based indices from the current queue.
-    case removeFromQueue(at: [Int])
+    /// `ids` are those tracks' ids, so the right ones go even if the queue has moved on since.
+    case removeFromQueue(at: [Int], ids: [String]? = nil)
     /// Remove every track from the queue.
     case clearQueue
     /// Move the tracks at `from` (zero-based) to before index `to`.
-    case moveQueue(from: [Int], to: Int)
+    /// `ids`: the ids of the moved tracks; `before`: of the track now at `to` (nil with `ids` set: the end).
+    case moveQueue(from: [Int], to: Int, ids: [String]? = nil, before: String? = nil)
     /// Play every audio file under a folder, optionally including subfolders.
     /// placement: nil 은 예전처럼 교체, "now"(맨 앞·듣던 곡은 뒤로) / "next"(지금 곡 다음) / "later"(맨 뒤). 대기열은 지우지 않는다.
     case playFolder(sourceID: String, path: String, recursive: Bool, placement: String? = nil)
@@ -571,7 +583,11 @@ enum FWRemoteMessage: Codable {
     case pairingRequired(FWPairingRequired)
     case authResult(FWAuthResult)
     case state(FWPlaybackState)
+    /// The queue's edits since the last one, for a remote that said `hello(lightState:)`.
+    case queueChange(FWRemoteQueueChange)
     case library(FWRemoteLibrary)
+    /// The library's changes since the last one, for a remote that said `hello(lightState:)`.
+    case libraryChange(FWRemoteLibraryChange)
     case listing(FWRemoteListing)
     /// 저장된 폴더 목록 묶음의 한 조각. 조각이 0개(`total` 0)면 보낼 목록이 없다는 뜻.
     case listingBundle(FWRemoteListingBundle)
@@ -628,4 +644,127 @@ struct FWRemoteFileMatches: Codable, Hashable {
     /// 본체가 저장해 둔 폴더 수(0 이면 폴더 목록이 없어 찾을 수 없다)
     var indexedFolders: Int
     var results: [FWRemoteMatchResult]
+}
+
+// MARK: - Sending only what changed
+//
+// A remote that sends `hello(lightState: true)` gets `state` without the queue and the history,
+// and lists only as edits of what it was sent before on the same connection. Remotes that don't
+// (older apps, the Muse bridge) keep getting everything in `state` and `library`.
+
+/// One edit of a list: at `at`, take out `removed` items and put `inserted` in their place.
+struct FWRemoteSplice<Element: Codable & Hashable>: Codable, Hashable {
+    var at: Int
+    var removed: Int
+    var inserted: [Element]
+
+    /// The edits, applied in order, that turn `old` into `new`. Everything outside the changed
+    /// stretch is left alone, and one item that only moved is sent as one item.
+    static func changes(from old: [Element], to new: [Element]) -> [FWRemoteSplice] {
+        if old == new { return [] }
+        let shorter = min(old.count, new.count)
+        var head = 0
+        while head < shorter, old[head] == new[head] { head += 1 }
+        var tail = 0
+        while tail < shorter - head, old[old.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
+        let before = old[head..<(old.count - tail)]
+        let after = new[head..<(new.count - tail)]
+        if before.count == after.count, before.count > 2, let first = after.first, let last = after.last {
+            let end = head + before.count - 1
+            // The last one went to the front (a replayed song in Played) …
+            if after.dropFirst().elementsEqual(before.dropLast()) {
+                return [FWRemoteSplice(at: end, removed: 1, inserted: []), FWRemoteSplice(at: head, removed: 0, inserted: [first])]
+            }
+            // … or the first one to the end.
+            if after.dropLast().elementsEqual(before.dropFirst()) {
+                return [FWRemoteSplice(at: head, removed: 1, inserted: []), FWRemoteSplice(at: end, removed: 0, inserted: [last])]
+            }
+        }
+        return [FWRemoteSplice(at: head, removed: before.count, inserted: Array(after))]
+    }
+
+    /// `list` with the edits applied, or nil when one doesn't fit it.
+    static func apply(_ splices: [FWRemoteSplice], to list: [Element]) -> [Element]? {
+        var out = list
+        for s in splices {
+            guard s.at >= 0, s.removed >= 0, s.at <= out.count, s.removed <= out.count - s.at else { return nil }
+            out.replaceSubrange(s.at..<(s.at + s.removed), with: s.inserted)
+        }
+        return out
+    }
+}
+
+/// The queue went from revision `base` (0: an empty list) to `revision`.
+struct FWRemoteQueueChange: Codable, Hashable {
+    var base: Int
+    var revision: Int
+    var splices: [FWRemoteSplice<FWRemoteTrack>]
+
+    /// How many tracks it carries (whether it is small enough to go ahead of the state).
+    var trackCount: Int { splices.reduce(0) { $0 + $1.inserted.count } }
+}
+
+/// What changed in one playlist: `info` (everything but the tracks) when that changed, and the edits of its tracks.
+struct FWRemotePlaylistChange: Codable, Hashable {
+    var id: String
+    var info: FWRemotePlaylist?
+    var splices: [FWRemoteSplice<FWRemoteQueueTrack>]
+}
+
+/// What changed in the library since the last one sent on this connection. A nil field didn't change.
+struct FWRemoteLibraryChange: Codable, Hashable {
+    /// Everything but the playlists and the recently deleted ones.
+    var info: FWRemoteLibrary?
+    var trashed: [FWRemotePlaylist]?
+    /// The ids of all playlists in order, when that changed.
+    var order: [String]?
+    var playlists: [FWRemotePlaylistChange]
+
+    var isEmpty: Bool { info == nil && trashed == nil && order == nil && playlists.isEmpty }
+
+    private static func bare(_ library: FWRemoteLibrary) -> FWRemoteLibrary {
+        var out = library
+        out.playlists = []
+        out.trashedPlaylists = nil
+        return out
+    }
+
+    private static func bare(_ playlist: FWRemotePlaylist) -> FWRemotePlaylist {
+        var out = playlist
+        out.tracks = []
+        return out
+    }
+
+    init(from old: FWRemoteLibrary, to new: FWRemoteLibrary) {
+        let info = Self.bare(new)
+        self.info = info == Self.bare(old) ? nil : info
+        trashed = (new.trashedPlaylists ?? []) == (old.trashedPlaylists ?? []) ? nil : (new.trashedPlaylists ?? [])
+        let ids = new.playlists.map(\.id)
+        order = ids == old.playlists.map(\.id) ? nil : ids
+        let known = Dictionary(old.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        playlists = new.playlists.compactMap { p in
+            let before = known[p.id]
+            let info = Self.bare(p)
+            let change = FWRemotePlaylistChange(
+                id: p.id, info: before.map { Self.bare($0) } == info ? nil : info,
+                splices: FWRemoteSplice.changes(from: before?.tracks ?? [], to: p.tracks))
+            return change.info == nil && change.splices.isEmpty ? nil : change
+        }
+    }
+
+    /// `library` with the changes applied, or nil when they don't fit it.
+    func applied(to library: FWRemoteLibrary) -> FWRemoteLibrary? {
+        var out = info ?? library
+        out.trashedPlaylists = trashed ?? library.trashedPlaylists
+        var known = Dictionary(library.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for change in playlists {
+            guard var p = change.info ?? known[change.id],
+                  let tracks = FWRemoteSplice.apply(change.splices, to: known[change.id]?.tracks ?? []) else { return nil }
+            p.tracks = tracks
+            known[change.id] = p
+        }
+        let ids = order ?? library.playlists.map(\.id)
+        out.playlists = ids.compactMap { known[$0] }
+        return out.playlists.count == ids.count ? out : nil
+    }
 }

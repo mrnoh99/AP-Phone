@@ -88,6 +88,10 @@ struct PlaybackState: Codable, Hashable {
     var pauseReason: String? = nil
     /// 지금 소리가 나가는 장치(예: "USB 오디오 · 장치 이름"). 곡이 없어도 항상 보낸다. 없을 수 있다.
     var outputDevice: String? = nil
+    /// Only for a remote that said `hello(lightState:)`: `queue` and `history` are left empty, and these say which
+    /// queue (see `queueChange`) `currentIndex` counts in and which track that is.
+    var queueRevision: Int? = nil
+    var currentTrack: RemoteTrack? = nil
 }
 
 extension PlaybackState {
@@ -112,6 +116,8 @@ extension PlaybackState {
         outputInfo = try c.decodeIfPresent(String.self, forKey: .outputInfo)
         pauseReason = try c.decodeIfPresent(String.self, forKey: .pauseReason)
         outputDevice = try c.decodeIfPresent(String.self, forKey: .outputDevice)
+        queueRevision = try c.decodeIfPresent(Int.self, forKey: .queueRevision)
+        currentTrack = try c.decodeIfPresent(RemoteTrack.self, forKey: .currentTrack)
     }
 }
 
@@ -337,6 +343,9 @@ struct RemoteSearchResults: Codable, Hashable {
 enum RemoteCommand: Codable, Hashable {
     /// Must be sent first with the PIN shown on the player screen.
     case authenticate(pin: String)
+    /// Sent as soon as the connection is up, before pairing: this remote takes the lists as edits
+    /// (`queueChange`, `libraryChange`). Also starts them over from the beginning. Older players drop it.
+    case hello(lightState: Bool)
     // Transport.
     case requestState
     case togglePlayPause
@@ -345,7 +354,8 @@ enum RemoteCommand: Codable, Hashable {
     case next
     case previous
     case seek(time: TimeInterval)
-    case playIndex(index: Int)
+    /// `id` is that track's id: the player finds it again if the queue has moved on since.
+    case playIndex(index: Int, id: String? = nil)
     case stop
     /// Give up on a track that is still loading (e.g. the music server can't be reached),
     /// keeping the queue and the selected track.
@@ -422,11 +432,13 @@ enum RemoteCommand: Codable, Hashable {
     /// Insert `tracks` right after the current track so they play next.
     case playNext(tracks: [RemoteQueueTrack])
     /// Remove tracks at the given zero-based indices from the current queue.
-    case removeFromQueue(at: [Int])
+    /// `ids` are those tracks' ids, so the right ones go even if the queue has moved on since.
+    case removeFromQueue(at: [Int], ids: [String]? = nil)
     /// Remove every track from the queue.
     case clearQueue
     /// Move the tracks at `from` (zero-based) to before index `to`.
-    case moveQueue(from: [Int], to: Int)
+    /// `ids`: the ids of the moved tracks; `before`: of the track now at `to` (nil with `ids` set: the end).
+    case moveQueue(from: [Int], to: Int, ids: [String]? = nil, before: String? = nil)
     /// Play every audio file under a folder, optionally including subfolders.
     /// `placement` decides what happens to the current queue: nil replaces it (old remotes), "now" puts the folder
     /// at the front and pushes the current track and the rest after it, "next" inserts after the current track,
@@ -577,7 +589,11 @@ enum RemoteMessage: Codable {
     case pairingRequired(PairingRequired)
     case authResult(AuthResult)
     case state(PlaybackState)
+    /// The queue's edits since the last one, for a remote that said `hello(lightState:)`.
+    case queueChange(RemoteQueueChange)
     case library(RemoteLibrary)
+    /// The library's changes since the last one, for a remote that said `hello(lightState:)`.
+    case libraryChange(RemoteLibraryChange)
     case listing(RemoteListing)
     /// 저장된 폴더 목록 묶음의 한 조각. 조각이 0개(`total` 0)면 보낼 목록이 없다는 뜻.
     case listingBundle(RemoteListingBundle)
@@ -634,4 +650,127 @@ struct RemoteFileMatches: Codable, Hashable {
     /// 본체가 저장해 둔 폴더 수(0 이면 폴더 목록이 없어 찾을 수 없다)
     var indexedFolders: Int
     var results: [RemoteMatchResult]
+}
+
+// MARK: - Sending only what changed
+//
+// A remote that sends `hello(lightState: true)` gets `state` without the queue and the history,
+// and lists only as edits of what it was sent before on the same connection. Remotes that don't
+// (older apps, the Muse bridge) keep getting everything in `state` and `library`.
+
+/// One edit of a list: at `at`, take out `removed` items and put `inserted` in their place.
+struct RemoteSplice<Element: Codable & Hashable>: Codable, Hashable {
+    var at: Int
+    var removed: Int
+    var inserted: [Element]
+
+    /// The edits, applied in order, that turn `old` into `new`. Everything outside the changed
+    /// stretch is left alone, and one item that only moved is sent as one item.
+    static func changes(from old: [Element], to new: [Element]) -> [RemoteSplice] {
+        if old == new { return [] }
+        let shorter = min(old.count, new.count)
+        var head = 0
+        while head < shorter, old[head] == new[head] { head += 1 }
+        var tail = 0
+        while tail < shorter - head, old[old.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
+        let before = old[head..<(old.count - tail)]
+        let after = new[head..<(new.count - tail)]
+        if before.count == after.count, before.count > 2, let first = after.first, let last = after.last {
+            let end = head + before.count - 1
+            // The last one went to the front (a replayed song in Played) …
+            if after.dropFirst().elementsEqual(before.dropLast()) {
+                return [RemoteSplice(at: end, removed: 1, inserted: []), RemoteSplice(at: head, removed: 0, inserted: [first])]
+            }
+            // … or the first one to the end.
+            if after.dropLast().elementsEqual(before.dropFirst()) {
+                return [RemoteSplice(at: head, removed: 1, inserted: []), RemoteSplice(at: end, removed: 0, inserted: [last])]
+            }
+        }
+        return [RemoteSplice(at: head, removed: before.count, inserted: Array(after))]
+    }
+
+    /// `list` with the edits applied, or nil when one doesn't fit it.
+    static func apply(_ splices: [RemoteSplice], to list: [Element]) -> [Element]? {
+        var out = list
+        for s in splices {
+            guard s.at >= 0, s.removed >= 0, s.at <= out.count, s.removed <= out.count - s.at else { return nil }
+            out.replaceSubrange(s.at..<(s.at + s.removed), with: s.inserted)
+        }
+        return out
+    }
+}
+
+/// The queue went from revision `base` (0: an empty list) to `revision`.
+struct RemoteQueueChange: Codable, Hashable {
+    var base: Int
+    var revision: Int
+    var splices: [RemoteSplice<RemoteTrack>]
+
+    /// How many tracks it carries (whether it is small enough to go ahead of the state).
+    var trackCount: Int { splices.reduce(0) { $0 + $1.inserted.count } }
+}
+
+/// What changed in one playlist: `info` (everything but the tracks) when that changed, and the edits of its tracks.
+struct RemotePlaylistChange: Codable, Hashable {
+    var id: String
+    var info: RemotePlaylist?
+    var splices: [RemoteSplice<RemoteQueueTrack>]
+}
+
+/// What changed in the library since the last one sent on this connection. A nil field didn't change.
+struct RemoteLibraryChange: Codable, Hashable {
+    /// Everything but the playlists and the recently deleted ones.
+    var info: RemoteLibrary?
+    var trashed: [RemotePlaylist]?
+    /// The ids of all playlists in order, when that changed.
+    var order: [String]?
+    var playlists: [RemotePlaylistChange]
+
+    var isEmpty: Bool { info == nil && trashed == nil && order == nil && playlists.isEmpty }
+
+    private static func bare(_ library: RemoteLibrary) -> RemoteLibrary {
+        var out = library
+        out.playlists = []
+        out.trashedPlaylists = nil
+        return out
+    }
+
+    private static func bare(_ playlist: RemotePlaylist) -> RemotePlaylist {
+        var out = playlist
+        out.tracks = []
+        return out
+    }
+
+    init(from old: RemoteLibrary, to new: RemoteLibrary) {
+        let info = Self.bare(new)
+        self.info = info == Self.bare(old) ? nil : info
+        trashed = (new.trashedPlaylists ?? []) == (old.trashedPlaylists ?? []) ? nil : (new.trashedPlaylists ?? [])
+        let ids = new.playlists.map(\.id)
+        order = ids == old.playlists.map(\.id) ? nil : ids
+        let known = Dictionary(old.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        playlists = new.playlists.compactMap { p in
+            let before = known[p.id]
+            let info = Self.bare(p)
+            let change = RemotePlaylistChange(
+                id: p.id, info: before.map { Self.bare($0) } == info ? nil : info,
+                splices: RemoteSplice.changes(from: before?.tracks ?? [], to: p.tracks))
+            return change.info == nil && change.splices.isEmpty ? nil : change
+        }
+    }
+
+    /// `library` with the changes applied, or nil when they don't fit it.
+    func applied(to library: RemoteLibrary) -> RemoteLibrary? {
+        var out = info ?? library
+        out.trashedPlaylists = trashed ?? library.trashedPlaylists
+        var known = Dictionary(library.playlists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for change in playlists {
+            guard var p = change.info ?? known[change.id],
+                  let tracks = RemoteSplice.apply(change.splices, to: known[change.id]?.tracks ?? []) else { return nil }
+            p.tracks = tracks
+            known[change.id] = p
+        }
+        let ids = order ?? library.playlists.map(\.id)
+        out.playlists = ids.compactMap { known[$0] }
+        return out.playlists.count == ids.count ? out : nil
+    }
 }

@@ -22,6 +22,19 @@ final class RemoteLink {
     static let defaultMaxFrameLength = 64 << 20
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    private let sendLock = NSLock()
+    private var unsent = 0
+
+    /// Whether something sent earlier is still waiting to go out (a slow network).
+    var hasBacklog: Bool {
+        sendLock.lock(); defer { sendLock.unlock() }
+        return unsent > 0
+    }
+
+    private func countUnsent(_ change: Int) {
+        sendLock.lock(); defer { sendLock.unlock() }
+        unsent += change
+    }
 
     /// Called on the main actor for every decoded inbound message.
     var onMessage: (@MainActor (RemoteMessage) -> Void)?
@@ -62,7 +75,8 @@ final class RemoteLink {
         frame.append(UInt8((length >> 8) & 0xFF))
         frame.append(UInt8(length & 0xFF))
         frame.append(payload)
-        connection.send(content: frame, completion: .contentProcessed { _ in })
+        countUnsent(1)
+        connection.send(content: frame, completion: .contentProcessed { [weak self] _ in self?.countUnsent(-1) })
     }
 
     // MARK: - Receiving

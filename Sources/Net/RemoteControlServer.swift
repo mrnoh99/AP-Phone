@@ -35,6 +35,14 @@ final class RemoteControlServer: ObservableObject {
     /// itself). Meaningful changes still go out immediately.
     private var lastSentState: PlaybackState?
     private var lastTimeSync = Date.distantPast
+    /// 예전 리모트에 마지막으로 보낸 재생 기록(새 리모트에는 기록을 보내지 않는다)
+    private var lastSentHistory: [Track] = []
+    /// 대기열을 보낼 모양으로 바꿔 둔 것. 대기열이 바뀔 때만 다시 만들고 번호를 올린다.
+    private var queueSource: [Track] = []
+    private var queueWire: [RemoteTrack] = []
+    private var queueRevision = 1
+    /// 이만큼까지의 대기열 변경은 상태보다 먼저 보낸다. 더 크면 곡 정보가 늦지 않게 상태를 먼저 보낸다.
+    private static let smallQueueChange = 40
 
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: Client] = [:] {
@@ -130,6 +138,11 @@ final class RemoteControlServer: ObservableObject {
         let link: RemoteLink
         var isAuthenticated = false
         var connectedAt = Date()
+        /// 바뀐 것만 받는 리모트(`hello`). 이 연결로 마지막에 보낸 대기열과 보관함을 기억해 차이만 보낸다.
+        var lightState = false
+        var sentQueue: [RemoteTrack] = []
+        var sentQueueRevision = 0
+        var sentLibrary: RemoteLibrary?
     }
 
     /// Until a remote pairs it can only send its PIN, so its frames stay small, at most a
@@ -547,6 +560,15 @@ final class RemoteControlServer: ObservableObject {
                 client.link.send(.authResult(AuthResult(success: false, message: "Incorrect PIN.")))
             }
 
+        case .hello(let lightState):
+            // 인증 전에도 받는다(첫 상태부터 가볍게 보내려고). 다시 받으면 처음부터 다시 보낸다.
+            client.lightState = lightState
+            client.sentQueue = []
+            client.sentQueueRevision = 0
+            client.sentLibrary = nil
+            clients[clientID] = client
+            if client.isAuthenticated { pushState(to: client.link) }
+
         default:
             guard client.isAuthenticated else { return }
             clients[clientID] = client
@@ -584,8 +606,12 @@ final class RemoteControlServer: ObservableObject {
         case .seek(let time):
             player.seek(to: time)
 
-        case .playIndex(let index):
-            player.play(at: index)
+        case .playIndex(let index, let id):
+            guard let position = QueueIndex.position(index, id: id, in: player.queue.map(\.id)) else {
+                link.send(.notice("그 곡이 대기열에 없습니다(대기열이 바뀌었습니다)"))
+                return
+            }
+            player.play(at: position)
 
         case .stop:
             player.stop()
@@ -615,7 +641,7 @@ final class RemoteControlServer: ObservableObject {
 
         case .requestLibrary:
             schedulePartialScan()
-            link.send(.library(buildLibrary()))
+            sendLibrary(buildLibrary(), to: ObjectIdentifier(link), asked: true)
 
         case .predownloadFolder(let sourceID, let path):
             guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
@@ -979,8 +1005,8 @@ final class RemoteControlServer: ObservableObject {
                 player.playNext(Track(sourceID: remote.sourceID, path: remote.path, title: remote.title))
             }
 
-        case .removeFromQueue(let indices):
-            guard let offsets = QueueIndex.offsets(indices, within: player.queue.count) else { return }
+        case .removeFromQueue(let indices, let ids):
+            guard let offsets = QueueIndex.positions(indices, ids: ids, in: player.queue.map(\.id)) else { return }
             player.removeFromQueue(at: offsets)
 
         case .clearQueue:
@@ -992,9 +1018,16 @@ final class RemoteControlServer: ObservableObject {
                 player.clearQueue()
             }
 
-        case .moveQueue(let from, let to):
-            guard let offsets = QueueIndex.offsets(from, within: player.queue.count) else { return }
-            player.moveQueue(fromOffsets: offsets, toOffset: to)
+        case .moveQueue(let from, let to, let ids, let before):
+            let now = player.queue.map(\.id)
+            guard let offsets = QueueIndex.positions(from, ids: ids, in: now) else { return }
+            var target = to
+            if ids != nil {
+                guard let before else { player.moveQueue(fromOffsets: offsets, toOffset: now.count); return }
+                guard let position = QueueIndex.position(to, id: before, in: now) else { return }
+                target = position
+            }
+            player.moveQueue(fromOffsets: offsets, toOffset: target)
 
         case .playFolder(let sourceID, let path, let recursive, let placement):
             Task {
@@ -1048,7 +1081,7 @@ final class RemoteControlServer: ObservableObject {
         case .toggleFavorite(let remote):
             playlists.toggleFavorite(Track(sourceID: remote.sourceID, path: remote.path, title: remote.title))
 
-        case .authenticate:
+        case .authenticate, .hello:
             break
         }
     }
@@ -1101,14 +1134,19 @@ final class RemoteControlServer: ObservableObject {
     // MARK: - State push
 
     private func broadcastState() {
+        refreshQueueWire()
         let state = makePlaybackState()
-
         // Collapse pure time ticks: if nothing but currentTime changed, resync at
         // most once a second so browsing/commands aren't starved during playback.
         var meaningfulChanged = true
         if var last = lastSentState {
             last.currentTime = state.currentTime
             meaningfulChanged = (last != state)
+        }
+        // 재생 기록은 예전 리모트에만 보내므로, 그런 리모트가 있을 때만 비교한다
+        if clients.values.contains(where: { $0.isAuthenticated && !$0.lightState }), player.history != lastSentHistory {
+            lastSentHistory = player.history
+            meaningfulChanged = true
         }
         let now = Date()
         if !meaningfulChanged && now.timeIntervalSince(lastTimeSync) < 1.0 {
@@ -1117,13 +1155,68 @@ final class RemoteControlServer: ObservableObject {
         lastSentState = state
         lastTimeSync = now
 
-        for client in clients.values where client.isAuthenticated {
-            client.link.send(.state(state))
+        var full: PlaybackState?
+        for (id, client) in clients where client.isAuthenticated {
+            // 앞서 보낸 것도 아직 못 나간 느린 연결에는 재생 위치만 바뀐 상태를 더 쌓지 않는다
+            if !meaningfulChanged, client.link.hasBacklog { continue }
+            if client.lightState {
+                sendLightState(state, to: id)
+            } else {
+                let withLists = full ?? addingLists(to: state)
+                full = withLists
+                client.link.send(.state(withLists))
+            }
         }
     }
 
+    /// 대기열이 바뀌었으면 보낼 모양을 다시 만든다. 그대로면 비교가 바로 끝나 거의 비용이 없다.
+    private func refreshQueueWire() {
+        guard player.queue != queueSource else { return }
+        queueSource = player.queue
+        queueWire = Self.remoteTracks(queueSource)
+        queueRevision += 1
+    }
+
+    /// 상태만(대기열·기록 없이) 보낸다. 대기열은 이 리모트가 가진 것과 달라졌을 때 바뀐 부분만 따로 보낸다.
+    private func sendLightState(_ state: PlaybackState, to id: ObjectIdentifier) {
+        guard var client = clients[id] else { return }
+        guard client.sentQueueRevision != queueRevision else {
+            client.link.send(.state(state))
+            return
+        }
+        let change = RemoteQueueChange(base: client.sentQueueRevision, revision: queueRevision,
+                                       splices: RemoteSplice.changes(from: client.sentQueue, to: queueWire))
+        client.sentQueue = queueWire
+        client.sentQueueRevision = queueRevision
+        clients[id] = client
+        if change.trackCount <= Self.smallQueueChange {
+            client.link.send(.queueChange(change))
+            client.link.send(.state(state))
+        } else {
+            client.link.send(.state(state))
+            client.link.send(.queueChange(change))
+        }
+    }
+
+    /// 예전 리모트용: 대기열과 재생 기록을 모두 넣은 상태
+    private func addingLists(to state: PlaybackState) -> PlaybackState {
+        var out = state
+        out.queue = queueWire
+        out.history = Self.remoteTracks(player.history)
+        out.queueRevision = nil
+        out.currentTrack = nil
+        return out
+    }
+
     private func pushState(to link: RemoteLink) {
-        link.send(.state(makePlaybackState()))
+        refreshQueueWire()
+        let state = makePlaybackState()
+        let id = ObjectIdentifier(link)
+        if clients[id]?.lightState == true {
+            sendLightState(state, to: id)
+        } else {
+            link.send(.state(addingLists(to: state)))
+        }
         if !lastReadySent.isEmpty { link.send(.queueReady(lastReadySent)) }
     }
 
@@ -1205,9 +1298,23 @@ final class RemoteControlServer: ObservableObject {
     private func broadcastLibrary() {
         schedulePartialScan()
         let library = buildLibrary()
-        for client in clients.values where client.isAuthenticated {
+        for id in clients.filter({ $0.value.isAuthenticated }).map(\.key) {
+            sendLibrary(library, to: id, asked: false)
+        }
+    }
+
+    /// 보관함을 보낸다. 바뀐 것만 받는 리모트에는 지난번과 달라진 플레이리스트의 달라진 곡만 보낸다.
+    private func sendLibrary(_ library: RemoteLibrary, to id: ObjectIdentifier, asked: Bool) {
+        guard let client = clients[id] else { return }
+        guard client.lightState else { client.link.send(.library(library)); return }
+        if let sent = client.sentLibrary {
+            let change = RemoteLibraryChange(from: sent, to: library)
+            if change.isEmpty, !asked { return }
+            client.link.send(.libraryChange(change))
+        } else {
             client.link.send(.library(library))
         }
+        clients[id]?.sentLibrary = library
     }
 
     /// Builds the current track's artwork message, if a cover is cached.
@@ -1277,6 +1384,7 @@ final class RemoteControlServer: ObservableObject {
         return formatter
     }()
 
+    /// 지금 상태(대기열과 기록은 빼고, 어느 대기열의 몇 번째 무슨 곡인지만). `refreshQueueWire()` 다음에 부른다.
     private func makePlaybackState() -> PlaybackState {
         PlaybackState(
             deviceName: deviceName,
@@ -1285,8 +1393,7 @@ final class RemoteControlServer: ObservableObject {
             currentTime: player.currentTime,
             duration: player.duration,
             currentIndex: player.currentIndex,
-            queue: Self.remoteTracks(player.queue),
-            history: Self.remoteTracks(player.history),
+            queue: [],
             errorMessage: player.errorMessage,
             audioFormat: player.currentTrack.flatMap { track in
                 // 형식 배지: "FLAC · 96 kHz". 낮춰 재생하면 "→ 48 kHz (reduced)"를 덧붙인다
@@ -1301,7 +1408,9 @@ final class RemoteControlServer: ObservableObject {
             volume: player.effectiveVolume,
             outputInfo: outputInfoText(),
             pauseReason: player.pauseReason,
-            outputDevice: outputDeviceText()
+            outputDevice: outputDeviceText(),
+            queueRevision: queueRevision,
+            currentTrack: player.currentIndex.flatMap { queueWire.indices.contains($0) ? queueWire[$0] : nil }
         )
     }
 
@@ -1390,7 +1499,7 @@ final class RemoteControlServer: ObservableObject {
                     tracks: playlist.entries.map {
                         RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)
                     },
-                    partialPaths: partialCache[playlist.id].map { Array($0.paths) },
+                    partialPaths: partialCache[playlist.id].map { $0.paths.sorted() },
                     keepCached: keptPlaylistIDs.contains(playlist.id.uuidString) ? true : nil
                 )
             },

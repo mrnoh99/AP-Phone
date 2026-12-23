@@ -15,7 +15,7 @@ public struct PlaybackHandoff {
 extension AppModel {
     /// 본체의 파일 재생 대기열을 그대로 옮길 수 있으면 그 내용을, 아니면 nil
     func makeHandoff() -> PlaybackHandoff? {
-        guard fw.isConnected, let st = fw.state, let idx = st.currentIndex, st.queue.indices.contains(idx) else { return nil }
+        guard fw.isConnected, !fw.isQueueIncomplete, let st = fw.state, let idx = st.currentIndex, st.queue.indices.contains(idx) else { return nil }
         var refs: [DirectTrackRef] = []
         for t in st.queue {
             // 경로를 모르는 곡이 섞여 있으면 순서가 어긋나므로 옮기지 않는다

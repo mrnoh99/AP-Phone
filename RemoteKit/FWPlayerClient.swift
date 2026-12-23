@@ -109,6 +109,16 @@ final class FWPlayerClient: ObservableObject {
     private var staleMonitorTask: Task<Void, Never>?
     private var connectWatchdogTask: Task<Void, Never>?
     private var lastMessageDate = Date()
+    private var lastResync = Date.distantPast
+    /// 본체 대기열의 사본(이 연결)
+    private var queueMirror = FWQueueMirror()
+    /// 화면의 대기열이 아직 본체와 다른가(바뀐 큰 대기열을 받는 중)
+    var isQueueIncomplete: Bool { queueMirror.isWaiting }
+    /// 지금 가진 목록들이 어느 본체의 것인지(찾은 이름, 본체가 알려 준 이름)
+    private var cacheOwner: String?
+    private var cacheDevice: String?
+    /// 이번 연결에서 받은 폴더 목록(다시 연결한 뒤에는 보이는 목록을 한 번 새로 받는다)
+    private var freshListings: Set<String> = []
     private var isBackgrounded = false
     /// 화면이 안 보이는 동안 true — 화면용 상태 갱신을 줄인다(ContentView 가 설정).
     var isBackgroundUI = false
@@ -272,7 +282,7 @@ final class FWPlayerClient: ObservableObject {
             NotificationCenter.default.post(name: .apphoneRestartLocalListener, object: nil)
             reconnectTask?.cancel(); reconnectTask = nil
             endpoint = nil
-            teardown(); resetCachedData()
+            teardown()
             status = .connecting
             startLocal()
             return
@@ -286,8 +296,7 @@ final class FWPlayerClient: ObservableObject {
         browserBackoff = 2
         reconnectTask?.cancel()
         reconnectTask = nil
-        teardown()
-        resetCachedData()
+        teardown()   // 보던 목록은 다른 본체에 붙을 때만 비운다(connect)
         endpoint = nil
         bonjourEndpoint = nil
         directEndpoint = nil
@@ -436,7 +445,9 @@ final class FWPlayerClient: ObservableObject {
         guard let endpoint else { return }
         attempt += 1
         teardown()
-        resetCachedData()
+        // 같은 본체에 다시 붙는 동안에는 보던 화면(곡·대기열·폴더·표지)을 지우지 않는다. 다른 본체면 비운다.
+        if let owner = cacheOwner, let name = currentPlayerName, owner != name { resetCachedData() }
+        resetLinkData()
         status = .connecting
         authError = nil
         needsPINEntry = false
@@ -448,7 +459,11 @@ final class FWPlayerClient: ObservableObject {
             switch state {
             case .ready:
                 AppLog.shared.add("AllPlayer", "TCP 연결됨 — 인사 대기")
-                if let link { self.rememberAddress(of: link) }
+                if let link {
+                    self.rememberAddress(of: link)
+                    // 바뀐 것만 받겠다고 먼저 알린다. 예전 본체는 이 말을 버리고 예전처럼 전부 보낸다.
+                    link.send(.command(.hello(lightState: true)))
+                }
                 self.attempt = 0
                 self.reconnectTask?.cancel()
                 self.reconnectTask = nil
@@ -473,6 +488,8 @@ final class FWPlayerClient: ObservableObject {
             }
         }
         link.onMessage = { [weak self] message in self?.handle(message) }
+        // 큰 목록을 느리게 받는 중이면 다 받기 전이라도 살아 있는 연결이다(끊고 처음부터 다시 받지 않게)
+        link.onActivity = { [weak self] in self?.lastMessageDate = Date() }
         self.link = link
         lastMessageDate = Date()
         link.start()
@@ -600,11 +617,27 @@ final class FWPlayerClient: ObservableObject {
         // 옛 연결의 콜백이 새 연결 상태를 덮어쓰지 않도록 먼저 떼어 낸다
         link?.onStateChange = nil
         link?.onMessage = nil
+        link?.onActivity = nil
         link?.cancel()
         link = nil
     }
 
+    /// 연결마다 새로 시작하는 것(보낸 요청의 기억, 진행 중이던 일). 화면에 보이는 목록은 남긴다.
+    private func resetLinkData() {
+        queueMirror = FWQueueMirror()
+        freshListings = []
+        thumbRequested = []
+        thumbPending = []
+        listingBundleAsked = []
+        predownload = nil
+        predownloadEstimate = nil
+    }
+
+    /// 다른 본체로 바꾸거나 역할을 끝낼 때: 본체에서 받은 것을 모두 비운다.
     private func resetCachedData() {
+        resetLinkData()
+        cacheOwner = nil
+        cacheDevice = nil
         state = nil
         chain = []
         library = nil
@@ -613,12 +646,17 @@ final class FWPlayerClient: ObservableObject {
         catalogByTrack = [:]
         favoriteOverrides = [:]
         thumbByTrack = [:]
-        thumbRequested = []
-        thumbPending = []
-        listingBundleAsked = []
         cachedTracks = nil
-        predownload = nil
-        predownloadEstimate = nil
+    }
+
+    /// 받은 변경이 가진 목록과 맞지 않을 때(생기지 않아야 하는 일): 처음부터 다시 받는다.
+    private func resync(_ what: String) {
+        guard Date().timeIntervalSince(lastResync) > 5 else { return }
+        lastResync = Date()
+        AppLog.shared.add("AllPlayer", "\(what) 변경이 맞지 않아 전체를 다시 받음")
+        queueMirror = FWQueueMirror()
+        send(.hello(lightState: true))
+        send(.requestLibrary)
     }
 
     // MARK: - PIN
@@ -651,6 +689,7 @@ final class FWPlayerClient: ObservableObject {
         switch message {
         case .pairingRequired(let pairing):
             playerName = pairing.deviceName
+            if let device = cacheDevice, device != pairing.deviceName { resetCachedData() }
             authError = nil
             if LocalLoopback.isOn {
                 // 같은 앱 안의 엔진: 저장된 PIN 이 아니라 지금의 본체 PIN 으로 바로 인증(PIN 을 바꿔도 다시 묻지 않는다)
@@ -683,8 +722,11 @@ final class FWPlayerClient: ObservableObject {
                 authError = nil
                 needsPINEntry = false
                 status = .connected
+                cacheOwner = currentPlayerName
+                cacheDevice = playerName
                 AppLog.shared.add("AllPlayer", "연결됨 — \(playerName ?? "")")
                 send(.requestLibrary)
+                if cachedTracks != nil { requestCachedTracks() }
             } else {
                 // 지난번 주소로 바로 붙었는데 PIN 이 거절됐다면, 다른 네트워크에서 그 주소를 쓰는 다른 기기일 수 있다.
                 // 기억해 둔 주소를 버리고 Bonjour 로 찾은 본체에 한 번 다시 붙는다(입력창은 그 뒤에도 거절될 때만).
@@ -707,8 +749,24 @@ final class FWPlayerClient: ObservableObject {
                 status = .awaitingPIN
                 AppLog.shared.add("AllPlayer", "PIN 거부 — \(authError ?? "")")
             }
-        case .state(let s):
+        case .queueChange(let change):
+            switch queueMirror.apply(change) {
+            case .kept: break
+            case .completed(let s): state = s
+            case .broken: resync("대기열")
+            }
+        case .libraryChange(let change):
+            guard status == .connected else { return }
+            guard let lib = library.flatMap({ change.applied(to: $0) }) else { resync("보관함"); return }
+            if lib != library { library = lib }
+            // 방금 누른 즐겨찾기는 본체의 즐겨찾기가 바뀌었거나, 물어본 답이 "그대로"일 때 본체 값으로 돌린다
+            if change.isEmpty || change.playlists.contains(where: { $0.id == fwFavoritesPlaylistID }), !favoriteOverrides.isEmpty {
+                favoriteOverrides = [:]
+            }
+            if change.info != nil { Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() } }
+        case .state(let received):
             guard status == .connected || status == .authenticating else { return }
+            let s = queueMirror.fill(received, shown: state)
             // 백그라운드: 재생 위치만 바뀐 상태 갱신은 버린다. 값을 바꾸면 화면이 2초마다 다시 계산돼 CPU 를 쓰고,
             // iOS 가 백그라운드 CPU 한도 초과로 앱을 종료할 수 있다(AllPlayer 에서 실제로 겪은 문제).
             if isBackgroundUI, var a = state {
@@ -727,6 +785,7 @@ final class FWPlayerClient: ObservableObject {
         case .listing(let listing):
             guard status == .connected else { return }
             listings[Self.key(listing.sourceID, listing.path)] = listing
+            freshListings.insert(Self.key(listing.sourceID, listing.path))
         case .predownloadProgress(let p):
             guard status == .connected else { return }
             let finished = predownload?.running == true && !p.running
@@ -1057,13 +1116,18 @@ final class FWPlayerClient: ObservableObject {
             }
             return
         }
-        listings.removeValue(forKey: key)
+        forgetListing(key)
         send(.browse(sourceID: sourceID, path: path))
     }
 
     private func askHostToBrowse(sourceID: String, path: String) {
-        listings.removeValue(forKey: Self.key(sourceID, path))
+        forgetListing(Self.key(sourceID, path))
         send(.browse(sourceID: sourceID, path: path))
+    }
+
+    /// 새로 받기 전에 지운다. 다시 연결하기 전부터 보이던 목록은 새것이 올 때까지 그대로 둔다.
+    private func forgetListing(_ key: String) {
+        if freshListings.remove(key) != nil { listings.removeValue(forKey: key) }
     }
 
     private func showDirect(_ entries: [DirectEntry], sourceID: String, path: String) {
@@ -1073,6 +1137,7 @@ final class FWPlayerClient: ObservableObject {
         let listing = FWRemoteListing(sourceID: sourceID, path: path, items: items, error: nil)
         let key = Self.key(sourceID, path)
         if listings[key] != listing { listings[key] = listing }
+        freshListings.insert(key)
     }
 
     func setQueue(_ tracks: [FWRemoteQueueTrack], startAt: Int, playlistID: String? = nil) {
@@ -1147,10 +1212,24 @@ final class FWPlayerClient: ObservableObject {
     func playFolder(sourceID: String, path: String, recursive: Bool = true, placement: String? = nil) {
         send(.playFolder(sourceID: sourceID, path: path, recursive: recursive, placement: placement))
     }
-    func removeFromQueue(at indices: [Int]) { send(.removeFromQueue(at: indices)) }
-    func moveQueue(from indices: [Int], to destination: Int) { send(.moveQueue(from: indices, to: destination)) }
+    /// 대기열 명령은 번호와 함께 그 곡의 id 를 보낸다. 그 사이 대기열이 바뀌었어도 본체가 같은 곡을 찾아 처리한다.
+    private func queueID(_ index: Int) -> String? {
+        guard let q = state?.queue, q.indices.contains(index) else { return nil }
+        return q[index].id
+    }
+    /// `ids`: 화면에 보이던 그 곡들의 id(없으면 지금 상태에서 찾는다)
+    func removeFromQueue(at indices: [Int], ids: [String]? = nil) {
+        let found = ids ?? indices.compactMap { queueID($0) }
+        send(.removeFromQueue(at: indices, ids: found.count == indices.count ? found : nil))
+    }
+    func moveQueue(from index: Int, id: String, to destination: Int) {
+        // 맨 끝으로 옮길 때만 `before` 가 없다. 목록을 다 받지 못해 번호를 확인할 수 없으면 보내지 않는다.
+        let count = state?.queue.count ?? 0
+        guard !isQueueIncomplete, (0...count).contains(destination) else { return }
+        send(.moveQueue(from: [index], to: destination, ids: [id], before: queueID(destination)))
+    }
     func clearQueue() { send(.clearQueue) }
-    func playIndex(_ index: Int) { send(.playIndex(index: index)) }
+    func playIndex(_ index: Int, id: String? = nil) { send(.playIndex(index: index, id: id ?? queueID(index))) }
 
     // MARK: - FWPlayer 플레이리스트
 
@@ -1184,6 +1263,11 @@ final class FWPlayerClient: ObservableObject {
 
     func listing(sourceID: String, path: String) -> FWRemoteListing? {
         listings[Self.key(sourceID, path)]
+    }
+
+    /// 이번 연결에서 받은 목록이 있는가(없으면 화면이 새로 요청한다)
+    func hasFreshListing(sourceID: String, path: String) -> Bool {
+        freshListings.contains(Self.key(sourceID, path))
     }
 
     static func key(_ sourceID: String, _ path: String) -> String { sourceID + "\n" + path }

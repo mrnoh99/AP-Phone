@@ -26,6 +26,9 @@ final class FWLink {
     var onMessage: ((FWRemoteMessage) -> Void)?
     /// Called on the main actor whenever the underlying connection changes state.
     var onStateChange: ((NWConnection.State) -> Void)?
+    /// Called on the main queue whenever bytes arrive, even part of a message, so a slow transfer
+    /// can be told from a dead link.
+    var onActivity: (() -> Void)?
 
     init(connection: NWConnection) {
         self.connection = connection
@@ -73,6 +76,7 @@ final class FWLink {
             guard let self else { return }
             if let data, !data.isEmpty {
                 self.buffer.append(data)
+                DispatchQueue.main.async { [weak self] in self?.onActivity?() }
                 guard self.drain() else {
                     self.buffer.removeAll()
                     self.connection.cancel()

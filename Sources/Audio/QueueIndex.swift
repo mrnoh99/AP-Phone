@@ -31,6 +31,29 @@ enum QueueIndex {
         return IndexSet(raw)
     }
 
+    /// Where the track a remote picked at `index` is now: there if it still is, else the nearest copy of it.
+    /// Without an id (older remotes) the position is taken as it is.
+    static func position(_ index: Int, id: String?, in ids: [String]) -> Int? {
+        guard let id else { return ids.indices.contains(index) ? index : nil }
+        if ids.indices.contains(index), ids[index] == id { return index }
+        return ids.indices.filter { ids[$0] == id }.min { abs($0 - index) < abs($1 - index) }
+    }
+
+    /// The same for several tracks. Ones no longer in the queue are left out; nil when none is left.
+    static func positions(_ raw: [Int], ids wanted: [String]?, in ids: [String]) -> IndexSet? {
+        guard let wanted, wanted.count == raw.count else { return offsets(raw, within: ids.count) }
+        var out = IndexSet()
+        var moved: [(index: Int, id: String)] = []
+        for (index, id) in zip(raw, wanted) {
+            if ids.indices.contains(index), ids[index] == id { out.insert(index) } else { moved.append((index, id)) }
+        }
+        for m in moved {
+            let copies = ids.indices.filter { ids[$0] == m.id && !out.contains($0) }
+            if let nearest = copies.min(by: { abs($0 - m.index) < abs($1 - m.index) }) { out.insert(nearest) }
+        }
+        return out.isEmpty ? nil : out
+    }
+
     /// Whether moving `offsets` to `destination` fits a list of `count` items.
     static func canMove(_ offsets: IndexSet, to destination: Int, count: Int) -> Bool {
         !offsets.isEmpty && offsets.allSatisfy { (0..<count).contains($0) } && (0...count).contains(destination)

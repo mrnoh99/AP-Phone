@@ -606,7 +606,7 @@ private struct PlaylistTreeList: View {
 
     /// 최상위 목록에 합쳐 보일 외장하드 플레이리스트(검색어가 있으면 이름으로 거른다)
     private var filePlaylists: [FWRemotePlaylist] {
-        guard parentID == nil, fw.isConnected, let all = fw.library?.playlists else { return [] }
+        guard parentID == nil, let all = fw.library?.playlists else { return [] }
         let q = searchText.trimmingCharacters(in: .whitespaces)
         return q.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(q) }
     }
