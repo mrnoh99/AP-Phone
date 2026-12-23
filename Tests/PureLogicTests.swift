@@ -53,6 +53,21 @@ final class QueueLogicTests: XCTestCase {
         XCTAssertNil(QueueLogic.next(q, cur: .init(itemID: "d", storeID: nil)))
     }
 
+    /// '지금 재생' 뒤에 '다음 곡'을 누르면 듣던 곡이 아니라 원래 다음 곡이 나온다
+    func testPlayNowDoesNotQueueTheCurrentTrackAgain() {
+        let cur = QueueLogic.Current(itemID: "b", storeID: nil)
+        let out = QueueLogic.keepingQueue(new: [e("x"), e("y")], existing: q, cur: cur)
+        XCTAssertEqual(out.map(\.id), ["x", "y", "c", "d"])
+        XCTAssertEqual(QueueLogic.next(out, cur: .init(itemID: "y", storeID: nil))?.id, "c")
+        XCTAssertEqual(QueueLogic.keepingQueue(new: [e("x")], existing: q, cur: .init(itemID: "d", storeID: nil)).map(\.id), ["x"])
+        XCTAssertEqual(QueueLogic.keepingQueue(new: [e("x")], existing: q, cur: .init(itemID: "z", storeID: nil)).map(\.id), ["x"])
+
+        let files = QueueIndex.playingNow(["x", "y"], in: ["a", "b", "c", "d"], current: 1)
+        XCTAssertEqual(files.queue, ["a", "b", "x", "y", "c", "d"])   // 듣던 b 는 재생한 곡으로 남는다
+        XCTAssertEqual(files.start, 2)
+        XCTAssertEqual(QueueIndex.playingNow(["x"], in: ["a"], current: 0).queue, ["a", "x"])
+    }
+
     func testUnknownCurrentGivesEmpty() {
         let cur = QueueLogic.Current(itemID: "zzz", storeID: nil)
         XCTAssertTrue(QueueLogic.upcoming(q, cur: cur).isEmpty)

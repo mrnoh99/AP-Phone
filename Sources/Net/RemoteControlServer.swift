@@ -2356,7 +2356,8 @@ extension RemoteControlServer {
         broadcastChain()
     }
 
-    /// 지금 재생: 새 곡을 맨 앞(지금 곡 자리)에 넣고, 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 민다. 대기열을 지우지 않는다.
+    /// 지금 재생: 새 곡을 바로 재생하고, 아직 재생하지 않은 곡들은 그 뒤에 잇는다. 대기열을 지우지 않는다.
+    /// 듣던 곡은 다시 넣지 않는다 — 넣으면 '다음 곡'을 눌렀을 때 방금 듣던 곡이 또 나온다.
     func chainPlayNow(_ incoming: [RemoteChainItem]) {
         let items = fresh(incoming)
         guard !items.isEmpty else { return }
@@ -2371,20 +2372,16 @@ extension RemoteControlServer {
         if Self.engine(of: first) == activeEngine {
             switch activeEngine {
             case .files:
-                // 지난 곡 기록은 그대로 두고, 새 곡이 지금 곡 자리에 들어가며 듣던 곡·남은 곡이 뒤로 밀린다
-                let cur = min(max(player.currentIndex ?? 0, 0), player.queue.count - 1)
-                let added = run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
-                let newQueue = Array(player.queue[..<cur]) + added + Array(player.queue[cur...])
                 engineHint = (.files, Date())
-                player.play(tracks: newQueue, startAt: cur, fromPlaylist: nil)
+                player.playNow(tracks: run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) })
             case .music:
                 engineHint = (.music, Date())
                 musicPlayNowKeepQueue?(run.compactMap { $0.music })
             }
             chain.insert(contentsOf: tail, at: 0)
         } else {
-            // 다른 엔진: 지금 곡과 남은 곡을 예약 목록 맨 앞으로 옮기고(새 곡들이 끝나면 이어진다), 새 곡을 재생한다
-            let stash = takePlaying(includeCurrent: true)
+            // 다른 엔진: 남은 곡을 예약 목록 맨 앞으로 옮기고(새 곡들이 끝나면 이어진다), 새 곡을 재생한다
+            let stash = takePlaying(includeCurrent: false)
             chain.insert(contentsOf: tail + stash, at: 0)
             startRun(run)
         }

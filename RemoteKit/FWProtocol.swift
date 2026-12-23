@@ -443,7 +443,7 @@ enum FWRemoteCommand: Codable, Hashable {
     /// `ids`: the ids of the moved tracks; `before`: of the track now at `to` (nil with `ids` set: the end).
     case moveQueue(from: [Int], to: Int, ids: [String]? = nil, before: String? = nil)
     /// Play every audio file under a folder, optionally including subfolders.
-    /// placement: nil 은 예전처럼 교체, "now"(맨 앞·듣던 곡은 뒤로) / "next"(지금 곡 다음) / "later"(맨 뒤). 대기열은 지우지 않는다.
+    /// placement: nil 은 예전처럼 교체, "now"(바로 재생·남은 곡은 그 뒤로) / "next"(지금 곡 다음) / "later"(맨 뒤). 대기열은 지우지 않는다.
     case playFolder(sourceID: String, path: String, recursive: Bool, placement: String? = nil)
     /// Create a new playlist named `name` (empty names become "New Playlist"),
     /// optionally seeded with `tracks`.
@@ -472,7 +472,7 @@ enum FWRemoteCommand: Codable, Hashable {
     // 이 폰가 '이어서 재생 예정' 목록을 소유한다(리모컨은 보여 주고 편집 명령만 보낸다). 바뀔 때마다 `FWRemoteMessage.chain` 으로 방송된다.
     // placement: "next"(지금 곡 바로 다음) / "later"(맨 뒤)
     case chainAdd(items: [FWRemoteChainItem], placement: String)
-    /// 지금 재생: 맨 앞에 넣고, 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 민다
+    /// 지금 재생: 바로 재생하고, 아직 재생하지 않은 곡들을 그 뒤에 잇는다(듣던 곡은 다시 넣지 않는다)
     case chainPlayNow(items: [FWRemoteChainItem])
     case chainRemove(ids: [String])
     case chainMove(id: String, toIndex: Int)

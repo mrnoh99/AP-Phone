@@ -362,7 +362,7 @@ struct AppleMusicBrowseView: View {
         }
     }
 
-    /// 앨범: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고(듣던 곡은 그 뒤로 밀림), 없으면 앨범을 통째로 재생한다.
+    /// 앨범: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고(남은 곡은 그 뒤로), 없으면 앨범을 통째로 재생한다.
     private func playAlbum(_ a: Album) {
         let actions = actions
         guard actions.hasPlayingQueue else { playAlbumReplacingQueue(a); return }

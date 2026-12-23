@@ -124,12 +124,12 @@ enum QueueLogic {
         return Array(history[..<index])
     }
 
-    /// 곡 탭 재생(keepQueue): 새 곡들을 맨 앞에 넣고, 기존 대기열은 한 칸씩 뒤로 민다.
-    /// 듣던 곡은 끝나지 않았으므로 새 곡 바로 다음에 다시 이어지게 유지한다(지금 곡부터 끝까지가 그대로 뒤따른다).
+    /// 곡 탭 재생(keepQueue): 새 곡들을 지금 곡 자리에 넣고, 아직 재생하지 않은 곡들을 그 뒤에 그대로 잇는다.
+    /// 듣던 곡은 다시 넣지 않는다('재생한 곡'으로 간다) — 넣으면 '다음 곡'을 눌렀을 때 방금 듣던 곡이 또 나온다.
     /// 지금 곡을 대기열에서 못 찾으면 새 곡들만.
     static func keepingQueue(new: [QueueEntry], existing: [QueueEntry], cur: Current) -> [QueueEntry] {
         guard let idx = index(of: cur, in: existing) else { return new }
-        return new + Array(existing[idx...])
+        return new + Array(existing[(idx + 1)...])
     }
 
     /// 보류된 편집을 곡이 넘어갈 때 적용할 때 쓰는, 기준 곡(anchor) 뒤에 남은 항목.

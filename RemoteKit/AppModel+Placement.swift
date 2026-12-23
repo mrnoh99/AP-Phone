@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 곡·목록을 대기열에 넣는 방법. 한 곡이든 앨범·플레이리스트·폴더 전체든 모두 같은 방식으로 동작한다.
-/// - now: 맨 앞(지금 곡 자리)에 넣고, 듣던 곡과 남은 곡은 그 뒤로 민다
+/// - now: 바로 재생하고, 남은 곡은 그 뒤에 잇는다(듣던 곡은 '재생한 곡'으로 가고 다시 나오지 않는다)
 /// - next: 지금 곡 바로 다음
 /// - later: 맨 뒤
 /// 대기열은 '모두 지우기'/선택 삭제로만 지운다.
@@ -70,7 +70,7 @@ extension AppModel {
         }
     }
 
-    /// 곡들을 지금 재생: 듣던 대기열이 있으면 지우지 않고 맨 앞에 끼워 넣는다(듣던 곡·남은 곡은 뒤로, 다른 엔진이어도 같다).
+    /// 곡들을 지금 재생: 듣던 대기열이 있으면 지우지 않고 맨 앞에 끼워 넣는다(남은 곡은 그 뒤로, 다른 엔진이어도 같다).
     func playEntriesNow(_ entries: [QueueEntry], qualityFirst: Bool = true) {
         guard !entries.isEmpty else { return }
         if qualityFirst, qualityFirstOn, fw.isConnected {

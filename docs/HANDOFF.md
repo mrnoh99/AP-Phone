@@ -200,6 +200,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **섞은 대기열이 열리지 않는 파일에서 멈추던 것(빌드 209, 기기 미확인)**: 파일 구간의 마지막 곡이 안 열리면 예약된 다음 구간(Apple Music 등)으로 넘어간다. 판단은 `UnplayableStep`(AudioPlayer.swift, 단위 테스트). 건너뛴 곡은 `broadcastNotice` 로 모든 화면에 알린다.
 - **오류 안내 한국어화(빌드 209)**: 파일·SMB·디코더 오류 문구. PIN 거절 문구는 본체가 보내는 영어("Too many…")를 예전 리모트가 구별에 쓰므로 그대로 두고, 리모트(`FWPlayerClient`)가 한국어로 바꿔 보인다.
 - **시작 속도(빌드 209, 기기 미확인)**: `FolderListingCache` 가 저장된 폴더 목록을 만들 때가 아니라 처음 쓸 때 읽는다.
+- **'지금 재생'이 듣던 곡을 다시 넣지 않음(빌드 210, 기기 미확인)**: 전에는 듣던 곡을 새 곡 바로 뒤에 다시 넣어, '다음 곡'을 누르면 방금 듣던 곡이 또 나왔다. 이제 듣던 곡은 '재생한 곡'으로 가고 남은 곡만 이어진다(파일 `AudioPlayer.playNow`, Apple Music `QueueLogic.keepingQueue`·`noteReplaced`, 엔진이 바뀔 때 `chainPlayNow`). '이전 곡'은 예전대로 떠난 곡을 바로 뒤에 둔다. 파일 대기열의 마지막 곡에서 '다음 곡'을 누르면 처음으로 돌아가던 것도, 반복이 꺼져 있으면 돌아가지 않고 '대기열의 마지막 곡입니다' 를 알린다.
 
 ## 7. 검증 상태
 

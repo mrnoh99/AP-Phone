@@ -686,8 +686,8 @@ final class AppModel: ObservableObject {
         return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
 
-    /// 곡 행을 탭해 재생: 이미 재생 중인 곡이 있으면 그 곡을 대기열 맨 앞에 넣고, 듣던 곡(끝나지 않음)과 기존 대기열은
-    /// 한 칸씩 뒤로 밀려 그 뒤에 이어진다(대기열이 지워지지 않는다).
+    /// 곡 행을 탭해 재생: 이미 재생 중인 곡이 있으면 고른 곡을 바로 재생하고, 아직 재생하지 않은 곡들은
+    /// 그 뒤에 이어진다(대기열이 지워지지 않는다). 듣던 곡은 다시 나오지 않는다.
     /// 대기열을 아는지는 이 기기(리모컨)가 판단하지 않는다 — 아이폰이 가진 대기열 사본은 앱을 켠 직후나 다시 연결한 직후에는
     /// 비어 있어서, 그걸로 판단하면 대기열을 덮어쓰게 됐다. 순서를 아는지 모르는지는 이 폰가 정한다.
     /// 아무것도 재생 중이 아니면 예전처럼 fromHere(목록에서 그 곡부터 끝까지 재생)를 실행한다.
@@ -700,7 +700,7 @@ final class AppModel: ObservableObject {
     }
 
     /// 재생한 곡 목록의 index 번째 곡부터 가장 최근 곡까지를 대기열 맨 앞에 넣어 다시 재생한다.
-    /// 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다. 옮겨진 곡들은 재생한 곡 목록에서 빠진다.
+    /// 남은 대기열은 그 뒤에 이어진다. 옮겨진 곡들은 재생한 곡 목록에서 빠진다.
     func playFromHistory(at index: Int) {
         guard index >= 0, index < appQueueHistory.count else { return }
         let entries = Array(appQueueHistory[index...])

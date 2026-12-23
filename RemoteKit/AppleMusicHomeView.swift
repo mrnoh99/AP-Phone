@@ -421,7 +421,7 @@ struct AppleMusicHomeView: View {
 
     // MARK: - 재생(이 폰로 전송)
 
-    /// 앨범 카드를 탭해 재생: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고, 듣던 곡과 기존 대기열은 그 뒤로 밀려 이어진다
+    /// 앨범 카드를 탭해 재생: 재생 중인 곡이 있으면 앨범의 곡들을 대기열 맨 앞에 넣고, 남은 대기열은 그 뒤에 이어진다
     /// (대기열을 지우지 않는다). 아무것도 재생 중이 아니거나 곡 목록을 못 받으면 앨범을 통째로 재생한다.
     private func playAlbum(_ a: Album) {
         guard app.hasPlayingQueue else { playAlbumReplacingQueue(a); return }

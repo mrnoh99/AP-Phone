@@ -6,6 +6,11 @@ import Foundation
 /// by id alone always lands on the first copy, which is the wrong one when the second is the
 /// one playing (or about to).
 enum QueueIndex {
+    /// '지금 재생'한 결과: 새 곡들은 지금 곡 바로 뒤, 남은 곡들은 그 뒤. 재생은 새 곡의 첫 곡(start)부터.
+    static func playingNow<T>(_ new: [T], in queue: [T], current: Int) -> (queue: [T], start: Int) {
+        (Array(queue[...current]) + new + Array(queue[(current + 1)...]), current + 1)
+    }
+
     /// The queue position of the track with `id` to use for work on the track that is playing
     /// now: the current position if it holds that track, else the first copy.
     static func ofPlaying(id: String, in ids: [String], current: Int?) -> Int? {

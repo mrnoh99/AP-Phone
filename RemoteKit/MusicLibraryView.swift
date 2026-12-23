@@ -750,7 +750,7 @@ struct LibraryCollectionView: View {
     }
 
     private func playOriginal(itemID: String? = nil, shuffle: Bool? = nil) {
-        // 듣던 대기열이 있으면 지우지 않고 이 목록을 맨 앞에 끼워 넣는다(듣던 곡·남은 곡은 뒤로)
+        // 듣던 대기열이 있으면 지우지 않고 이 목록을 맨 앞에 끼워 넣는다(남은 곡은 뒤로)
         if app.hasPlayingQueue, var entries = loadedEntries() {
             if let itemID, let start = entries.firstIndex(where: { $0.id == itemID }) {
                 entries = Array(entries[start...])

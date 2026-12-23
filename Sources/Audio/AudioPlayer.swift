@@ -584,6 +584,25 @@ final class AudioPlayer: NSObject, ObservableObject {
         noteTransportEvent()
     }
 
+    /// 지금 재생: 새 곡들을 지금 곡 바로 뒤에 넣고 그리로 넘어간다. 듣던 곡은 '재생한 곡'으로 남고 다시 나오지 않으며,
+    /// 아직 재생하지 않은 곡들이 새 곡들 뒤에 그대로 이어진다. 셔플 중에도 이미 재생한 곡을 다시 섞어 넣지 않는다.
+    func playNow(tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        guard let current = currentIndex, queue.indices.contains(current) else {
+            play(tracks: tracks, startAt: 0)
+            return
+        }
+        activePlaylistID = nil
+        let edit = QueueIndex.playingNow(tracks, in: queue, current: current)
+        queue = edit.queue
+        if isShuffled {
+            unshuffledQueue.append(contentsOf: tracks)
+        } else {
+            unshuffledQueue = queue
+        }
+        loadAndPlay(index: edit.start)
+    }
+
     /// Reorders queued tracks (Queue editor), keeping the current track current.
     func moveQueue(fromOffsets source: IndexSet, toOffset destination: Int) {
         // A remote can send stale indices; ignore anything out of range instead of trapping.
@@ -675,6 +694,11 @@ final class AudioPlayer: NSObject, ObservableObject {
               queue.indices.contains(i),
               queue.count > 1 else { return }
 
+        // 반복이 꺼져 있으면 마지막 곡에서 처음으로 돌아가지 않는다(방금 듣던 곡이 또 나온다)
+        if i + 1 >= queue.count, repeatMode == .off {
+            showSkipNotice("대기열의 마지막 곡입니다")
+            return
+        }
         let nextIndex = i + 1 < queue.count ? i + 1 : 0
         if isPlaying {
             loadAndPlay(index: nextIndex)

@@ -443,7 +443,7 @@ enum RemoteCommand: Codable, Hashable {
     case moveQueue(from: [Int], to: Int, ids: [String]? = nil, before: String? = nil)
     /// Play every audio file under a folder, optionally including subfolders.
     /// `placement` decides what happens to the current queue: nil replaces it (old remotes), "now" puts the folder
-    /// at the front and pushes the current track and the rest after it, "next" inserts after the current track,
+    /// right after the current track and starts it (the current track is not queued again), "next" inserts after the current track,
     /// "later" appends. The queue is never cleared except by an explicit clear.
     case playFolder(sourceID: String, path: String, recursive: Bool, placement: String? = nil)
     /// Create a new playlist named `name` (empty names become "New Playlist"),
@@ -473,7 +473,7 @@ enum RemoteCommand: Codable, Hashable {
     // The player owns the "after the current queue" list (the remote only shows it and sends these edits). Every change is
     // broadcast back as `RemoteMessage.chain`. `placement` is "next" (right after the current track) or "later" (the very end).
     case chainAdd(items: [RemoteChainItem], placement: String)
-    /// Play these now: they go to the front, the current track and the rest of its queue are pushed behind them.
+    /// Play these now: they start right away and the upcoming tracks follow them. The current track is not queued again.
     case chainPlayNow(items: [RemoteChainItem])
     case chainRemove(ids: [String])
     /// Move one item so it ends up at `toIndex` in the list.
