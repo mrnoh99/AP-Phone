@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var confirmClearAll = false
     let server: RemoteControlServer
     let peers: MultipeerService
+    let playlists: PlaylistManager
     let onPINChanged: (String) -> Void
     var onLiveSwitch: ((AppRole) -> Void)? = nil
     @EnvironmentObject private var cloud: CloudSync
@@ -57,6 +58,9 @@ struct SettingsView: View {
                     }
                     NavigationLink { settingsPage("iCloud") { cloudSections } } label: {
                         SettingsRow(icon: "icloud.fill", tint: .cyan, title: "iCloud 동기화", subtitle: cloud.isAvailable ? "켜짐" : "꺼짐")
+                    }
+                    NavigationLink { PlaylistBackupView(playlists: playlists, registry: registry) } label: {
+                        SettingsRow(icon: "music.note.list", tint: .purple, title: "플레이리스트 백업", subtitle: "파일로 내보내기 · 되돌리기")
                     }
                 }
                 Section {

@@ -72,6 +72,8 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         guard await listingCache.listing(path: dir) != nil else { return nil }
         return await listingCache.recursiveAudio(in: dir).count
     }
+    /// 하위 폴더까지 목록이 빠짐없이 저장돼 있을 때만 그 곡들(서버에 묻지 않는다)
+    func completeCachedAudio(in dir: String) async -> [FileItem]? { await listingCache.completeAudio(in: dir) }
     /// 저장된 목록에서 이 폴더(하위 포함)의 곡. 이 폴더의 목록을 저장해 두지 않았으면 nil
     func cachedAudioItems(in dir: String) async -> [FileItem]? {
         guard await listingCache.listing(path: dir) != nil else { return nil }
@@ -240,14 +242,25 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     }
 
     func audioItems(in path: String, recursive: Bool = true) async throws -> [FileItem] {
-        let cacheEmpty = await listingCache.isEmpty
-        if !cacheEmpty {
-            if recursive {
-                return await listingCache.recursiveAudio(in: path)
+        guard recursive else { return try await list(path: path).filter { $0.kind == .audio } }
+        if let all = await listingCache.completeAudio(in: path) { return all }
+        #if canImport(SMBClient)
+        defer { Task { [listingCache] in await listingCache.flush() } }   // 읽은 목록은 폴더마다가 아니라 끝에 한 번 저장한다
+        return try await FolderAudio.collect(in: path, cached: { await self.listingCache.listing(path: $0) }, read: { folder in
+            let items: [FileItem]
+            do {
+                if SACDVirtualPath.isImage(folder) { items = try await self.imageTracks(path: folder) }
+                else { items = try await self.listFolder(path: folder) }
+            } catch {
+                guard smbErrorIsObjectNotFound(error) else { throw error }
+                items = []
             }
-            return (await listingCache.listing(path: path) ?? []).filter { $0.kind == .audio }
-        }
-        return try await collectAudioItems(in: path, recursive: recursive)
+            await self.listingCache.store(path: folder, items: items, persist: false)
+            return items
+        })
+        #else
+        throw FileSourceError.smbUnavailable
+        #endif
     }
 
     #if canImport(SMBClient)

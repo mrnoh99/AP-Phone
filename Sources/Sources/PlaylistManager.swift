@@ -247,6 +247,13 @@ final class PlaylistManager: ObservableObject {
         persist()
     }
 
+    /// 백업을 되돌린 결과를 한 번에 반영한다(`PlaylistBackup.swift`).
+    func replaceAll(_ lists: [Playlist]) {
+        guard lists != playlists else { return }
+        playlists = lists
+        persist()
+    }
+
     private func persist() {
         store.save(playlists)
     }

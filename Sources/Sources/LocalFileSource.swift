@@ -152,14 +152,11 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
     }
 
     func audioItems(in path: String, recursive: Bool = true) async throws -> [FileItem] {
-        let cacheEmpty = await listingCache.isEmpty
-        if !cacheEmpty {
-            if recursive {
-                return await listingCache.recursiveAudio(in: path)
-            }
-            return (await listingCache.listing(path: path) ?? []).filter { $0.kind == .audio }
-        }
-        return try await collectAudioItems(in: path, recursive: recursive)
+        guard recursive else { return try await list(path: path).filter { $0.kind == .audio } }
+        if let all = await listingCache.completeAudio(in: path) { return all }
+        // 새로 읽은 목록은 저장하지 않는다(저장하면 나중에 넣은 앨범이 새로고침 전까지 안 보인다)
+        return try await FolderAudio.collect(in: path, cached: { await self.listingCache.listing(path: $0) },
+                                             read: { try await self.listFromDisk(path: $0) })
     }
 
     func subfolderHasPlayableAudio(in path: String) async -> Bool {

@@ -45,7 +45,7 @@ struct APPhoneApp: App {
         RemoteKitHooks.connectedRemotes = { [weak s] in s?.appleMusic.multipeer.remoteNames ?? [] }
         RemoteKitHooks.manageSources = { [weak s] in
             guard let s else { return AnyView(EmptyView()) }
-            return AnyView(SettingsView(server: s.remoteServer, peers: s.appleMusic.multipeer, onPINChanged: { host.setPairingCode($0) },
+            return AnyView(SettingsView(server: s.remoteServer, peers: s.appleMusic.multipeer, playlists: s.playlists, onPINChanged: { host.setPairingCode($0) },
                                     onLiveSwitch: { [weak s] _ in
                                         s?.appleMusic.restartNetworking()
                                         s?.remoteServer.refreshListenerAfterBackground(force: true)

@@ -1,5 +1,39 @@
 import Foundation
 
+/// 폴더(하위 포함)의 곡 모으기.
+enum FolderAudio {
+    /// 저장된 목록이 있는 폴더는 그대로 쓰고, 아직 열어 보지 않은 폴더는 읽어서 채운다.
+    /// (저장된 목록만 쓰면 열어 보지 않은 하위 폴더의 곡이 말없이 빠진다.)
+    /// 못 읽는 하위 폴더는 건너뛴다. 잇달아 두 번 못 읽으면 끊긴 것으로 보고 나머지는 저장된 목록만 쓴다.
+    static func collect(in path: String, cached: (String) async -> [FileItem]?,
+                        read: (String) async throws -> [FileItem]) async throws -> [FileItem] {
+        var audio: [FileItem] = []
+        var stack = [path]
+        var failures = 0
+        while let folder = stack.popLast() {
+            let items: [FileItem]
+            if let known = await cached(folder) {
+                items = known
+            } else {
+                if failures >= 2 || Task.isCancelled { continue }
+                do {
+                    items = try await read(folder)
+                    failures = 0
+                } catch {
+                    if folder == path { throw error }
+                    failures += 1
+                    DiagnosticsLog.log("source", "하위 폴더를 읽지 못해 건너뜀: \(folder)")
+                    continue
+                }
+            }
+            for item in items {
+                if item.kind == .audio { audio.append(item) } else if item.kind == .directory { stack.append(item.path) }
+            }
+        }
+        return audio.sorted { $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending }
+    }
+}
+
 /// On-disk cache of folder listings for SMB servers and local library folders.
 /// Browsing stays instant after a one-time pre-scan across app restarts.
 actor FolderListingCache {
@@ -90,6 +124,16 @@ actor FolderListingCache {
         return audio.sorted {
             $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending
         }
+    }
+
+    /// 이 폴더와 모든 하위 폴더의 목록이 저장돼 있으면 그 곡들, 하나라도 없으면 nil
+    func completeAudio(in path: String) -> [FileItem]? {
+        var stack = [path]
+        while let folder = stack.popLast() {
+            guard let listing = entries[folder] else { return nil }
+            for item in listing where item.kind == .directory { stack.append(item.path) }
+        }
+        return recursiveAudio(in: path)
     }
 
     private var subtreeHasAudio: [String: Bool] = [:]

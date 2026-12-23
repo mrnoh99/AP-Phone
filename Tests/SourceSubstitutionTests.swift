@@ -40,6 +40,33 @@ final class SourceSubstitutionTests: XCTestCase {
         XCTAssertTrue(single.isEmpty)
     }
 
+    /// 위 폴더만 열어 본 상태에서 폴더 전체를 재생해도, 열어 보지 않은 하위 폴더의 곡이 빠지지 않는다
+    func testFolderPlaybackIncludesUnopenedSubfolders() async throws {
+        let src = local(UUID().uuidString, try makeRoot(files: ["A/1.flac", "A/CD2/2.flac", "B/3.flac"]))
+        _ = try await src.list(path: "")
+        _ = try await src.list(path: "A")
+        let songs = try await src.audioItems(in: "A", recursive: true)
+        XCTAssertEqual(songs.map(\.path), ["A/1.flac", "A/CD2/2.flac"])
+        let direct = try await src.audioItems(in: "B", recursive: false)   // 열어 보지 않은 폴더
+        XCTAssertEqual(direct.map(\.path), ["B/3.flac"])
+    }
+
+    func testCollectStopsAskingAfterTwoFailuresButKeepsKnownSongs() async throws {
+        func dir(_ p: String) -> FileItem { FileItem(path: p, name: p, kind: .directory, size: nil, modified: nil) }
+        let known: [String: [FileItem]] = [
+            "": [dir("a"), dir("b"), dir("c"), dir("d")],
+            "a": [FileItem(path: "a/1.flac", name: "1.flac", kind: .audio, size: nil, modified: nil)],
+        ]
+        var asked = 0
+        let songs = try await FolderAudio.collect(in: "", cached: { known[$0] }, read: { _ in asked += 1; throw FileSourceError.timedOut })
+        XCTAssertEqual(songs.map(\.path), ["a/1.flac"])
+        XCTAssertEqual(asked, 2)
+        do {
+            _ = try await FolderAudio.collect(in: "x", cached: { _ in nil }, read: { _ in throw FileSourceError.timedOut })
+            XCTFail("맨 위 폴더를 못 읽으면 오류여야 한다")
+        } catch {}
+    }
+
     func testScanForMatchingStoresSongsAndKeepsOldListWhenDriveIsGone() async throws {
         let root = try makeRoot(files: ["A/1.flac", "A/CD2/2.flac"])
         let src = local(UUID().uuidString, root)

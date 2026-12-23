@@ -1125,10 +1125,24 @@ final class RemoteControlServer: ObservableObject {
         return (built, folders)
     }
 
+    /// 가장 최근의 폴더 재생 요청
+    private var playFolderRequest = 0
+
     private func playFolder(sourceID: String, path: String, recursive: Bool, placement: String?) async {
         guard let source = registry.source(for: sourceID) else { return }
+        let replaces = placement != "next" && placement != "later"
+        if replaces { playFolderRequest += 1 }
+        let request = playFolderRequest
+        // 처음 여는 폴더가 많으면 읽는 데 걸리므로, 기다리는 중임을 알린다
+        let waiting = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            for client in self.clients.values where client.isAuthenticated { client.link.send(.notice("하위 폴더의 곡을 읽고 있습니다…")) }
+        }
+        defer { waiting.cancel() }
         do {
             let items = try await source.audioItems(in: path, recursive: recursive)
+            if replaces, request != playFolderRequest { return }   // 읽는 사이에 다른 폴더를 재생하라고 했다
             guard !items.isEmpty else { return }
             let tracks = items.map { Track(sourceID: sourceID, item: $0) }
             let wire = tracks.map { RemoteChainItem(file: RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)) }
@@ -1745,13 +1759,17 @@ final class RemoteControlServer: ObservableObject {
         var known: [String: Int64] = [:]
         if let folders, !folders.isEmpty, let sourceID {
             // 파일 목록에서 고른 폴더 + 곡
-            guard let smb = registry.source(for: sourceID) as? SMBFileSource, await smb.hasCachedListings() else {
+            guard let smb = registry.source(for: sourceID) as? SMBFileSource else {
                 return RemotePredownloadEstimate(key: key, count: 0, bytes: 0, unknownCount: 0, alreadyCount: 0,
                                                  freeBytes: TrackCache.freeBytes(), unavailable: true)
             }
             for t in tracks ?? [] { wanted.append((t.sourceID, t.path)) }
             for f in folders {
-                for item in (try? await smb.audioItems(in: f, recursive: true)) ?? [] where item.kind == .audio {
+                guard let found = await smb.completeCachedAudio(in: f) else {
+                    return RemotePredownloadEstimate(key: key, count: 0, bytes: 0, unknownCount: 0, alreadyCount: 0,
+                                                     freeBytes: TrackCache.freeBytes(), unavailable: true)
+                }
+                for item in found where item.kind == .audio {
                     wanted.append((sourceID, item.path))
                     if let s = item.size { known[sourceID + "\n" + item.path] = s }
                 }
@@ -1760,7 +1778,7 @@ final class RemoteControlServer: ObservableObject {
             wanted = tracks.map { ($0.sourceID, $0.path) }
         } else if let sourceID, let path, let smb = registry.source(for: sourceID) as? SMBFileSource {
             // 저장된 목록이 없으면 서버 전체를 훑어야 해서 한참 걸린다 — 계산하지 않고 바로 알린다
-            guard await smb.hasCachedListings(), let found = try? await smb.audioItems(in: path, recursive: true) else {
+            guard let found = await smb.completeCachedAudio(in: path) else {
                 return RemotePredownloadEstimate(key: key, count: 0, bytes: 0, unknownCount: 0, alreadyCount: 0,
                                                  freeBytes: TrackCache.freeBytes(), unavailable: true)
             }

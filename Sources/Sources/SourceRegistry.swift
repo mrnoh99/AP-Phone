@@ -280,6 +280,14 @@ final class SourceRegistry: ObservableObject {
         !missingFolders.isEmpty && sources.contains { $0.kind == .localFolder }
     }
 
+    /// 등록된 소스의 번호 → 이름(지금 연결 안 된 폴더 포함, 음악 CD 제외)
+    var sourceNames: [String: String] {
+        var names: [String: String] = [:]
+        for f in missingFolders { names[f.id] = f.name }
+        for s in sources where s.kind != .audioCD { names[s.id] = s.displayName }
+        return names
+    }
+
     // MARK: - Library pre-scan
 
     /// Walks a source's folder tree once, caching listings for fast browsing.
