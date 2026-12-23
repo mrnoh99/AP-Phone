@@ -1144,6 +1144,20 @@ final class MusicLibraryProvider {
         leave(cur)
     }
 
+    /// 파일 재생이 시작돼 듣던 Apple Music 곡이 멈췄다: 다음 Apple Music 곡을 기다리지 않고 바로 '재생한 곡'에 넣는다.
+    @discardableResult
+    func noteInterrupted() -> QueueEntry? {
+        guard let last = lastNow else { return nil }
+        lastNow = nil
+        history = QueueLogic.adding(last, to: history)
+        return last
+    }
+
+    /// 방금 '재생한 곡'에 넣은 곡으로 되돌아간다: 다시 재생하므로 목록에서 뺀다.
+    func takeBackFromHistory(_ id: String) {
+        if history.last?.id == id { history.removeLast() }
+    }
+
     /// 사용자가 '다음 곡'을 눌렀다: 막 떠났던 곡으로 다시 가는 것일 수 있으니 그 곡도 보통 때처럼 기록한다.
     func noteUserSkip() { leaving = nil }
     private var historySaveWork: DispatchWorkItem?

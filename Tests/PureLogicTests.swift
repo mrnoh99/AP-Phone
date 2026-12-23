@@ -68,6 +68,33 @@ final class QueueLogicTests: XCTestCase {
         XCTAssertEqual(QueueIndex.playingNow(["x"], in: ["a"], current: 0).queue, ["a", "x"])
     }
 
+    func testInterruptedSongIsAddedToHistoryOnce() {
+        let h = QueueLogic.adding(e("b"), to: [e("a")])
+        XCTAssertEqual(h.map(\.id), ["a", "b"])
+        XCTAssertEqual(QueueLogic.adding(e("b"), to: h).map(\.id), ["a", "b"])
+        XCTAssertEqual(QueueLogic.pushingHistory(h, last: e("b"), new: e("c")).map(\.id), ["a", "b"])   // 뒤늦게 다시 와도 한 번만
+    }
+
+    func testNextAndPreviousStopAtTheEndsUnlessRepeating() {
+        XCTAssertEqual(QueueIndex.next(after: 0, count: 3, wraps: false), 1)
+        XCTAssertNil(QueueIndex.next(after: 2, count: 3, wraps: false))
+        XCTAssertNil(QueueIndex.next(after: 0, count: 1, wraps: false))
+        XCTAssertEqual(QueueIndex.next(after: 2, count: 3, wraps: true), 0)
+        XCTAssertEqual(QueueIndex.previous(before: 2, count: 3, wraps: false), 1)
+        XCTAssertNil(QueueIndex.previous(before: 0, count: 3, wraps: false))
+        XCTAssertEqual(QueueIndex.previous(before: 0, count: 3, wraps: true), 2)
+        XCTAssertNil(QueueIndex.previous(before: 0, count: 1, wraps: true))
+    }
+
+    /// 셔플 중에 끼워 넣은 곡은 셔플 전 순서에서도 지금 곡 뒤에 놓여, 셔플을 꺼도 남은 곡이 이어진다
+    func testInsertedTrackKeepsItsPlaceInTheUnshuffledOrder() {
+        func t(_ p: String) -> Track { Track(sourceID: "s", path: p, title: p) }
+        let album = ["1", "2", "3", "4"].map(t)
+        XCTAssertEqual(QueueIndex.inserting([t("x")], after: t("2").id, in: album).map(\.path), ["1", "2", "x", "3", "4"])
+        XCTAssertEqual(QueueIndex.inserting([t("x")], after: t("4").id, in: album).map(\.path), ["1", "2", "3", "4", "x"])
+        XCTAssertEqual(QueueIndex.inserting([t("x")], after: nil, in: album).last?.path, "x")
+    }
+
     func testUnknownCurrentGivesEmpty() {
         let cur = QueueLogic.Current(itemID: "zzz", storeID: nil)
         XCTAssertTrue(QueueLogic.upcoming(q, cur: cur).isEmpty)

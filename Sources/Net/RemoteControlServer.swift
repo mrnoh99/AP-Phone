@@ -22,6 +22,11 @@ final class RemoteControlServer: ObservableObject {
     var musicStash: (() -> (current: RemoteChainMusic?, remainder: [RemoteChainMusic]))?
     var musicPlayNowKeepQueue: (([RemoteChainMusic]) -> Void)?
     var musicEnqueue: (([RemoteChainMusic], Bool) -> Void)?
+    /// 파일로 넘어가며 멈춘 Apple Music 곡을 '재생한 곡'에 넣고 돌려준다 / 그 곡으로 되돌아간다
+    var musicInterrupted: (() -> RemoteChainMusic?)?
+    var playInterruptedMusic: ((RemoteChainMusic) -> Void)?
+    /// 지금 파일 대기열 바로 앞에 듣던 Apple Music 곡과, 그때 시작한 첫 파일. 첫 파일에서 '이전 곡'을 누르면 이 곡으로 돌아간다.
+    private var musicBeforeFiles: (song: RemoteChainMusic, firstFile: String)?
     private unowned let registry: SourceRegistry
     private unowned let playlists: PlaylistManager
     private unowned let artwork: ArtworkStore
@@ -2297,14 +2302,33 @@ extension RemoteControlServer {
         AppLog.shared.add("대기열", "구간 시작 — \(Self.engine(of: first) == .files ? "파일" : "Apple Music") \(run.count)곡")
         switch Self.engine(of: first) {
         case .files:
+            let interrupted = activeEngine == .music ? musicInterrupted?() : nil
             engineHint = (.files, Date())
             let tracks = run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+            musicBeforeFiles = nil
+            if let interrupted, let firstTrack = tracks.first { musicBeforeFiles = (song: interrupted, firstFile: firstTrack.id) }
             player.play(tracks: tracks, startAt: 0)
         case .music:
             engineHint = (.music, Date())
             if player.isPlaying || player.isLoading { player.pausePlayback() }
             playMusicRun?(run.compactMap { $0.music })
         }
+    }
+
+    /// 파일 대기열의 첫 곡에서 '이전 곡': 바로 앞에 Apple Music 곡을 듣고 있었으면 그 곡으로 돌아간다.
+    /// 떠나는 파일과 남은 파일은 예약 목록 맨 앞으로 옮겨 그 곡 뒤에 이어지게 한다. 처리했으면 true.
+    func stepBackToMusic() -> Bool {
+        guard activeEngine == .files, player.currentIndex == 0,
+              let before = musicBeforeFiles, player.queue.first?.id == before.firstFile else { return false }
+        musicBeforeFiles = nil
+        let files = takePlaying(includeCurrent: true)
+        chain.insert(contentsOf: files, at: 0)
+        AppLog.shared.add("대기열", "이전 곡으로 — 파일에서 Apple Music 곡으로 돌아감: \(before.song.title)")
+        engineHint = (.music, Date())
+        player.pausePlayback()
+        playInterruptedMusic?(before.song)
+        broadcastChain()
+        return true
     }
 
     private func appendDirect(_ items: [RemoteChainItem], engine: ChainEngine) {

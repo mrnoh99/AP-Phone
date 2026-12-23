@@ -11,6 +11,24 @@ enum QueueIndex {
         (Array(queue[...current]) + new + Array(queue[(current + 1)...]), current + 1)
     }
 
+    /// '다음 곡'의 번호. 마지막 곡에서는 `wraps` 일 때만 처음으로 돌아가고, 아니면 nil(갈 곳이 없음).
+    static func next(after index: Int, count: Int, wraps: Bool) -> Int? {
+        if index + 1 < count { return index + 1 }
+        return wraps && count > 1 ? 0 : nil
+    }
+
+    /// '이전 곡'의 번호. 첫 곡에서는 `wraps` 일 때만 맨 끝으로 간다.
+    static func previous(before index: Int, count: Int, wraps: Bool) -> Int? {
+        if index > 0 { return index - 1 }
+        return wraps && count > 1 ? count - 1 : nil
+    }
+
+    /// 셔플 전 순서에 새 곡을 넣은 결과: 지금 곡 바로 뒤에 넣는다(셔플을 꺼도 남은 곡이 그 뒤에 이어지게). 지금 곡이 없으면 맨 뒤.
+    static func inserting(_ new: [Track], after id: String?, in tracks: [Track]) -> [Track] {
+        guard let id, let at = tracks.firstIndex(where: { $0.id == id }) else { return tracks + new }
+        return Array(tracks[...at]) + new + Array(tracks[(at + 1)...])
+    }
+
     /// The queue position of the track with `id` to use for work on the track that is playing
     /// now: the current position if it holds that track, else the first copy.
     static func ofPlaying(id: String, in ids: [String], current: Int?) -> Int? {

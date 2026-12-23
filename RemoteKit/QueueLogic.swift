@@ -81,9 +81,15 @@ enum QueueLogic {
     /// 곡이 바뀌었을 때 직전 곡(last)을 재생한 곡 목록에 쌓은 결과.
     /// 같은 곡이 이어지거나(last 와 new 가 같음) 이미 마지막으로 기록된 곡이면 그대로 둔다. 오래된 것부터 cap 개만 남긴다.
     static func pushingHistory(_ history: [QueueEntry], last: QueueEntry?, new: QueueEntry, cap: Int = historyCap) -> [QueueEntry] {
-        guard let last, last.id != new.id, history.last?.id != last.id else { return history }
+        guard let last, last.id != new.id else { return history }
+        return adding(last, to: history, cap: cap)
+    }
+
+    /// 듣던 곡을 재생한 곡 목록에 넣은 결과. 이미 마지막으로 기록된 곡이면 그대로 둔다.
+    static func adding(_ entry: QueueEntry, to history: [QueueEntry], cap: Int = historyCap) -> [QueueEntry] {
+        guard history.last?.id != entry.id else { return history }
         var h = history
-        h.append(last)
+        h.append(entry)
         if h.count > cap { h.removeFirst(h.count - cap) }
         return h
     }

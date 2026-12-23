@@ -232,6 +232,15 @@ final class AppleMusicHost: ObservableObject {
         return (QueueEntry(id: id, title: np.title, artist: np.artist.isEmpty ? nil : np.artist, storeID: np.storeID), [])
     }
 
+    /// 파일로 넘어가면서 멈춘 Apple Music 곡(재생한 곡에 넣는다). 없으면 nil.
+    func chainInterrupted() -> RemoteChainMusic? { library.noteInterrupted().map(chainMusic) }
+
+    /// 파일로 넘어가기 직전에 듣던 곡으로 되돌아간다.
+    func playInterrupted(_ song: RemoteChainMusic) {
+        library.takeBackFromHistory(song.id)
+        playChainedMusic([song])
+    }
+
     /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
     /// Mac 에서는 systemMusicPlayer 가 Music 앱의 곡을 못 돌려주는 일이 있어, 화면에 올라온 곡 정보(nowPlaying)도 함께 본다.
     func chainHasCurrent() -> Bool {
@@ -332,6 +341,7 @@ final class AppleMusicHost: ObservableObject {
 
     func fileEngineDidStart() {
         let wasActive = appleMusicActive || macFallbackOn
+        if wasActive { library.noteInterrupted() }
         appleMusicActive = false
         macFallbackOn = false
         if Platform.isMacLike {

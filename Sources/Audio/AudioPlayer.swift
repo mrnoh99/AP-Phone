@@ -89,6 +89,8 @@ final class AudioPlayer: NSObject, ObservableObject {
     var onQueueFinished: (() -> Void)?
     /// 곡을 열지 못했을 때 먼저 부른다. true 를 돌려주면(대신 재생할 곡이 있음) 건너뛰기를 하지 않는다.
     var onTrackUnplayable: ((Track) -> Bool)?
+    /// 대기열의 첫 곡에서 '이전 곡'을 눌렀을 때 부른다. true 를 돌려주면(앞서 듣던 곡으로 돌아감) 이 곡을 처음부터 재생하지 않는다.
+    var onPreviousAtStart: (() -> Bool)?
 
     /// When set, next/previous follow the live playlist order.
     @Published private(set) var activePlaylistID: UUID?
@@ -113,8 +115,7 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     var canGoPrevious: Bool {
         guard let i = currentIndex, queue.indices.contains(i) else { return false }
-        if queue.count > 1 { return true }
-        return currentTime > 3
+        return true   // 첫 곡이면 처음부터 다시 듣거나, 그 앞에 듣던 Apple Music 곡으로 돌아간다
     }
 
     unowned let registry: SourceRegistry
@@ -578,8 +579,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         activePlaylistID = nil
         let insertAt = min((currentIndex ?? -1) + 1, queue.count)
+        unshuffledQueue = QueueIndex.inserting([track], after: currentTrack?.id, in: unshuffledQueue)
         queue.insert(track, at: insertAt)
-        unshuffledQueue.append(track)
         prefetchUpcoming()
         noteTransportEvent()
     }
@@ -594,12 +595,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         activePlaylistID = nil
         let edit = QueueIndex.playingNow(tracks, in: queue, current: current)
+        unshuffledQueue = isShuffled ? QueueIndex.inserting(tracks, after: queue[current].id, in: unshuffledQueue) : edit.queue
         queue = edit.queue
-        if isShuffled {
-            unshuffledQueue.append(contentsOf: tracks)
-        } else {
-            unshuffledQueue = queue
-        }
         loadAndPlay(index: edit.start)
     }
 
@@ -691,15 +688,13 @@ final class AudioPlayer: NSObject, ObservableObject {
             return
         }
         guard let i = resolvedCurrentIndex() ?? currentIndex,
-              queue.indices.contains(i),
-              queue.count > 1 else { return }
+              queue.indices.contains(i) else { return }
 
         // 반복이 꺼져 있으면 마지막 곡에서 처음으로 돌아가지 않는다(방금 듣던 곡이 또 나온다)
-        if i + 1 >= queue.count, repeatMode == .off {
-            showSkipNotice("대기열의 마지막 곡입니다")
+        guard let nextIndex = QueueIndex.next(after: i, count: queue.count, wraps: repeatMode != .off) else {
+            if repeatMode == .off { showSkipNotice("대기열의 마지막 곡입니다") }
             return
         }
-        let nextIndex = i + 1 < queue.count ? i + 1 : 0
         if isPlaying {
             loadAndPlay(index: nextIndex)
         } else {
@@ -712,22 +707,20 @@ final class AudioPlayer: NSObject, ObservableObject {
         guard let i = resolvedCurrentIndex() ?? currentIndex,
               queue.indices.contains(i) else { return }
 
+        // 첫 곡에서는 전체 반복일 때만 맨 끝 곡으로 간다. 아니면 그 앞에 듣던 Apple Music 곡으로, 그것도 없으면 이 곡의 처음으로.
+        let target = QueueIndex.previous(before: i, count: queue.count, wraps: repeatMode == .all)
         if isPlaying {
-            if i == 0 {
-                guard queue.count > 1 else {
-                    if currentTime > 3 { seek(to: 0) }
-                    return
-                }
-                loadAndPlay(index: queue.count - 1)
-            } else if currentTime > 3 {
-                seek(to: 0)
+            if let target, i == 0 || currentTime <= 3 {
+                loadAndPlay(index: target)
+            } else if target == nil, currentTime <= 3, onPreviousAtStart?() == true {
+                return
             } else {
-                loadAndPlay(index: i - 1)
+                seek(to: 0)
             }
-        } else {
-            guard queue.count > 1 else { return }
-            let previousIndex = i == 0 ? queue.count - 1 : i - 1
-            selectTrack(at: previousIndex)
+        } else if let target {
+            selectTrack(at: target)
+        } else if currentTime > 0 {
+            seek(to: 0)
         }
         noteTransportEvent()
     }
