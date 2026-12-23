@@ -62,7 +62,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
   - 연속으로 푸시하면 앞 커밋의 CI 가 자동 취소된다(`cancelled`). 실패가 아니다. 최신 커밋의 결과만 본다.
 - 커밋 메시지 끝에 `Co-Authored-By: Claude ... <noreply@anthropic.com>` 와 `Claude-Session: ...` 를 붙인다. 모델 ID 는 저장소 산출물에 쓰지 않는다.
 - 사용자 안내와 문서는 한국어. 완료 보고는 **"CI 통과"와 "기기에서 확인됨"을 구분**한다.
-- CI(macos-15): Build iOS Simulator Debug/Release, Build Mac Catalyst, Unit tests, `retry` 워크플로(필요할 때만), "Commit generated Xcode project".
+- CI(macos-15): Build iOS Simulator Release, Build Mac Catalyst, Unit tests(iOS Debug 빌드를 겸한다 — 따로 두던 Debug 빌드는 빌드 207 에서 뺌), `retry` 워크플로(필요할 때만), "Commit generated Xcode project".
 - 빌드 도구: XcodeGen(`project.yml`). 타깃 RemoteKit(정적 라이브러리), APPhone(앱), APPhoneTests. Mac Catalyst 가 켜져 있다(RemoteKit·APPhone).
 
 ## 5. 플랫폼별 메모
@@ -142,6 +142,8 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **적용 범위**: `playEntriesNow`/`playEntries` 가 음질 우선을 거치므로 카탈로그 플레이리스트·검색·곡 탭에도 적용. 빌드 206 부터 앨범 전체·보관함 "곡" 화면처럼 id 로 재생하는 경로도 `AppModel.playCollection` 을 거쳐 적용된다(곡 목록을 다 받지 못했으면 원래 방식, "곡" 화면은 고른 곡부터 300곡까지만 찾는다).
 - **곡별 선택 기억·우선순위**(`FileFirstChoices`): 시트에서 바꾼 곡은 기억(제목+아티스트 열쇠), 후보 여럿은 설정(PCM 우선/DSD 우선/고르지 않음)으로 정한다.
 - **폴더 목록 자동 갱신**(`SourceRegistry.autoScanIfNeeded`, 설정 '폴더 목록', 키 `apphone.autoScan` 기본 켬): 앞에 있고 충전 중·Wi-Fi·재생 중 아님일 때 목록이 없으면 전체, 하루 지나면 `rescanSubtree("")` 로 갱신. 상태(폴더 수·마지막 갱신)는 설정에 표시.
+- **외장하드·이 기기 폴더도 찾는다(빌드 207, 기기 미확인)**: `LocalFileSource.scanForMatching` 이 폴더를 훑어 곡 목록을 `LocalIndex` 에 따로 저장하고(둘러보기용 목록은 그대로), `fileMatchIndex()` 가 SMB 목록과 함께 색인한다. 읽는 때는 SMB 와 같다(설정의 ↻, 또는 충전 중·Wi-Fi·재생 중 아님일 때 하루 한 번). 같은 곡이 외장하드와 서버에 다 있으면 외장하드를 쓴다(`File.rank`). 사본 판정은 `FileFirstMatcher.isCopy`: 끝의 "아티스트/앨범/파일" 이 같으면 한 곡.
+- **찾기 속도(빌드 207)**: 낱말 색인(`FileFirstMatcher.Index`)으로 후보만 살펴보고, 찾기 전체를 메인 스레드 밖에서 한다. 전에는 곡마다 파일 전체를 메인 스레드에서 훑어, 곡이 많은 목록을 재생하면 본체 화면과 리모트 명령이 멈출 수 있었다.
 - 폴더 목록 저장은 설정의 '다시 스캔'(iOS 는 자동 스캔 안 함, Catalyst 는 SMB 자동). 기기 미확인.
 
 ### 음량 자동 조절 (ReplayGain)

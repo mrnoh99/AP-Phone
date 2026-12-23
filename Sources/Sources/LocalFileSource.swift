@@ -22,6 +22,7 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
     private let isSecurityScoped: Bool
     private var didStartAccessing = false
     private let listingCache: FolderListingCache
+    private let matchStore: AudioIndexStore
 
     init(id: String,
          displayName: String,
@@ -35,6 +36,7 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
         self.isSecurityScoped = isSecurityScoped
         self.symbolName = kind == .localDocuments ? "folder.fill" : "externaldrive.fill"
         self.listingCache = FolderListingCache(subdirectory: "LocalCache", sourceID: id)
+        self.matchStore = AudioIndexStore(sourceID: id)
         if isSecurityScoped {
             didStartAccessing = rootURL.startAccessingSecurityScopedResource()
         }
@@ -98,6 +100,34 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
         }
         await listingCache.flush()
         await listingCache.computePlayabilityIndex()
+    }
+
+    // MARK: 같은 곡 파일 찾기(음질 우선)용 목록
+
+    func matchFolderCount() async -> Int { await matchStore.entries().count }
+    func matchEntries() async -> [String: [FileItem]] { await matchStore.entries() }
+
+    /// 폴더 전체를 훑어 곡 목록을 따로 저장한다. 둘러보기용 목록(`listingCache`)은 건드리지 않는다 —
+    /// 거기에 넣으면 나중에 외장하드에 넣은 새 앨범이 당겨서 새로고침할 때까지 보이지 않는다.
+    /// 도중에 드라이브가 뽑히면 저장하지 않고 false(전에 저장한 목록이 남는다).
+    func scanForMatching(progress: @MainActor @escaping (Int) -> Void) async -> Bool {
+        var found: [String: [FileItem]] = [:]
+        var stack = [""]
+        var scanned = 0
+        while let path = stack.popLast() {
+            guard let items = try? await listFromDisk(path: path) else {
+                if path.isEmpty || !isReachable { return false }
+                continue   // 읽을 수 없는 폴더 하나는 건너뛴다
+            }
+            let audio = items.filter { $0.kind == .audio }
+            if !audio.isEmpty { found[path] = audio }
+            for item in items where item.kind == .directory && !SACDVirtualPath.isImage(item.path) { stack.append(item.path) }
+            scanned += 1
+            if scanned % 20 == 0 { await progress(scanned) }
+        }
+        guard isReachable else { return false }
+        await matchStore.replace(found)
+        return true
     }
 
     private func url(forPath path: String) -> URL {
@@ -241,6 +271,33 @@ final class LocalFileSource: FileSource, PrewarmableFileSource {
         // that stalls scrolling. Callers that actually open the file handle a
         // missing path gracefully (artwork/metadata simply don't load).
         return url(forPath: path)
+    }
+}
+
+/// 외장하드·폴더의 곡 목록(폴더 → 곡). 처음 쓸 때 디스크에서 읽는다.
+actor AudioIndexStore {
+    private let fileURL: URL
+    private var loaded: [String: [FileItem]]?
+
+    init(sourceID: String) {
+        let base = (try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        fileURL = base.appendingPathComponent("LocalIndex", isDirectory: true).appendingPathComponent("\(sourceID).json")
+    }
+
+    func entries() -> [String: [FileItem]] {
+        if let loaded { return loaded }
+        let read = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode([String: [FileItem]].self, from: $0) } ?? [:]
+        loaded = read
+        return read
+    }
+
+    func replace(_ entries: [String: [FileItem]]) {
+        loaded = entries
+        guard let data = try? JSONEncoder().encode(entries) else { return }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: .atomic)
     }
 }
 

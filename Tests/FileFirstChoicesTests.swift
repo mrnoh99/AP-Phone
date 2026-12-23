@@ -25,4 +25,10 @@ final class FileFirstChoicesTests: XCTestCase {
         XCTAssertEqual(pick?.path, "top/DSD/x/1.dsf")
         XCTAssertNil(FileFirstChoices.resolve(title: "T", artist: "A", result: r, prefer: "pcm", memory: [k: "-"]))
     }
+
+    func testExternalDriveAndServerCopiesAreOneChoice() {
+        let r = FWRemoteMatchResult(status: "ambiguous", candidates: [c("usb", "Adele/21/1.flac"), c("nas", "Music/FLAC/Adele/21/1.flac"),
+                                                                      c("nas", "Music/DSD/Adele/21/1.dsf")])
+        XCTAssertEqual(FileFirstChoices.resolve(title: "T", artist: nil, result: r, prefer: "pcm", memory: [:])?.sourceID, "usb")
+    }
 }

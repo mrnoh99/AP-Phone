@@ -151,8 +151,8 @@ struct SettingsView: View {
                     Toggle(isOn: $qualityFirst) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("음질 우선")
-                            HelpText(short: "같은 곡이 NAS 파일로 있으면 파일로 재생",
-                                     long: "Apple Music 플레이리스트·앨범을 재생할 때 같은 곡이 NAS 파일로 있으면 파일로 재생합니다. 서버에 닿지 않거나 파일이 없으면 Apple Music 으로 재생합니다. 본체와 연결돼 있고, 본체에서 폴더 읽기(다시 스캔)를 해 둔 경우에 동작합니다.")
+                            HelpText(short: "같은 곡이 외장하드·NAS 파일로 있으면 파일로 재생",
+                                     long: "Apple Music 플레이리스트·앨범을 재생할 때 같은 곡이 외장하드나 NAS 파일로 있으면 파일로 재생합니다(둘 다 있으면 외장하드 먼저). 서버에 닿지 않거나 파일이 없으면 Apple Music 으로 재생합니다. 본체와 연결돼 있고, 본체에서 폴더 읽기(다시 스캔)를 해 둔 경우에 동작합니다.")
                         }
                     }
                     if qualityFirst {
@@ -211,14 +211,14 @@ struct SettingsView: View {
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red).font(.footnote) }
                 }
-                if registry.sources.contains(where: { $0.kind == .smb }) {
+                if registry.sources.contains(where: SourceRegistry.canScan) {
                     Section {
-                        ForEach(registry.sources.filter { $0.kind == .smb }, id: \.id) { s in
+                        ForEach(registry.sources.filter(SourceRegistry.canScan), id: \.id) { s in
                             ScanStatusRow(registry: registry, source: s)
                         }
                         Toggle("충전 중·Wi-Fi 일 때 자동으로 갱신", isOn: $autoScan)
                     } header: { Text("폴더 목록(미리 읽어 저장)") } footer: {
-                        Text("저장해 둔 폴더 목록으로 같은 곡 파일을 찾습니다(음질 우선). 목록이 없으면 처음부터 읽고, 하루가 지나면 바뀐 부분만 다시 읽습니다.")
+                        Text("저장해 둔 폴더 목록으로 같은 곡 파일을 찾습니다(음질 우선). 목록이 없으면 처음부터 읽고, 하루가 지나면 다시 읽습니다. 바로 읽으려면 아래 등록된 소스의 ↻ 를 누르세요.")
                     }
                 }
                 Section("등록된 소스") {
@@ -235,7 +235,7 @@ struct SettingsView: View {
                                 }
                                 .buttonStyle(.borderless)
                             }
-                            if s.kind == .smb {
+                            if SourceRegistry.canScan(s) {
                                 if let scan = registry.libraryScans[s.id], scan.isScanning {
                                     ProgressView().controlSize(.small)
                                     Text("\(scan.foldersScanned)폴더").font(.caption).foregroundStyle(.secondary)
@@ -420,7 +420,7 @@ private struct ScanStatusRow: View {
 
     private var statusText: String {
         if scanning { return "읽는 중… \(registry.libraryScans[source.id]?.foldersScanned ?? 0)폴더" }
-        guard folders > 0 else { return "저장된 목록 없음" }
+        guard folders > 0 else { return registry.lastScanDate(source.id) == nil ? "저장된 목록 없음" : "곡 파일 없음" }
         if let d = registry.lastScanDate(source.id) {
             return "폴더 \(folders)개 저장 · 마지막 갱신 " + d.formatted(.relative(presentation: .named))
         }

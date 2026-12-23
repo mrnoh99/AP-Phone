@@ -143,7 +143,7 @@ final class LANTransport {
     /// Bonjour/로컬 네트워크 권한 거부는 DNS 오류 -65570(PolicyDenied) 로 나타난다.
     private static func describe(_ error: NWError) -> String {
         if case .dns(let code) = error, code == -65570 {
-            return "로컬 네트워크 권한이 거부됨 — 설정 › 개인정보 보호 › 로컬 네트워크에서 PhoneToPad 를 켜세요"
+            return "로컬 네트워크 권한이 거부됨 — 설정 › 개인정보 보호 › 로컬 네트워크에서 AllPlayer 를 켜세요"
         }
         return error.localizedDescription
     }

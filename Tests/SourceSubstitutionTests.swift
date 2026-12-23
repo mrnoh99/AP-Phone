@@ -40,6 +40,20 @@ final class SourceSubstitutionTests: XCTestCase {
         XCTAssertTrue(single.isEmpty)
     }
 
+    func testScanForMatchingStoresSongsAndKeepsOldListWhenDriveIsGone() async throws {
+        let root = try makeRoot(files: ["A/1.flac", "A/CD2/2.flac"])
+        let src = local(UUID().uuidString, root)
+        let ok = await src.scanForMatching { _ in }
+        XCTAssertTrue(ok)
+        let stored = await src.matchEntries()
+        XCTAssertEqual(Set(stored.keys), ["A", "A/CD2"])
+        try FileManager.default.removeItem(at: root)
+        let again = await src.scanForMatching { _ in }
+        XCTAssertFalse(again)
+        let count = await src.matchFolderCount()
+        XCTAssertEqual(count, 2)
+    }
+
     func testHasFile() throws {
         let src = local("home", try makeRoot(files: ["A/b.flac"]))
         XCTAssertTrue(src.hasFile(atPath: "A/b.flac"))

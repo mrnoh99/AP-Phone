@@ -9,6 +9,33 @@ enum FileFirstMatcher {
         var name: String
         var nameTokens: Set<String>
         var pathTokens: Set<String>
+        /// 같은 곡이 여러 곳에 있을 때 먼저 쓸 순서: 0 이 기기에 붙은 외장하드·폴더, 1 서버
+        var rank = 1
+    }
+
+    /// 파일 이름의 낱말 → 그 낱말이 든 파일 번호. 곡마다 파일 전체를 훑지 않게 한다.
+    struct Index {
+        let files: [File]
+        private let postings: [String: [Int]]
+
+        init(_ files: [File]) {
+            self.files = files
+            var p: [String: [Int]] = [:]
+            for (i, f) in files.enumerated() {
+                for t in f.nameTokens { p[t, default: []].append(i) }
+            }
+            postings = p
+        }
+
+        /// 이름에 이 낱말이 모두 든 파일. 가장 드문 낱말의 파일만 살펴본다.
+        func files(containing words: [String]) -> [File] {
+            var rarest: [Int]?
+            for w in words {
+                guard let list = postings[w] else { return [] }
+                if rarest == nil || list.count < rarest!.count { rarest = list }
+            }
+            return (rarest ?? []).map { files[$0] }.filter { f in words.allSatisfy { f.nameTokens.contains($0) } }
+        }
     }
 
     struct Candidate: Hashable {
@@ -42,14 +69,14 @@ enum FileFirstMatcher {
     }
 
     /// 저장된 폴더 목록(경로 → 항목)에서 오디오 파일만 모아 비교용 토큰을 붙인다.
-    static func buildIndex(sourceID: String, entries: [String: [FileItem]], into out: inout [File]) {
+    static func buildIndex(sourceID: String, entries: [String: [FileItem]], rank: Int = 1, into out: inout [File]) {
         for (_, items) in entries {
             for item in items where item.kind == .audio {
                 let ext = (item.name as NSString).pathExtension.lowercased()
                 guard audioExt.contains(ext) else { continue }
                 let base = sub(trackNo, (item.name as NSString).deletingPathExtension, "")
                 out.append(File(sourceID: sourceID, path: item.path, name: item.name,
-                                nameTokens: Set(tokens(base)), pathTokens: Set(tokens(item.path))))
+                                nameTokens: Set(tokens(base)), pathTokens: Set(tokens(item.path)), rank: rank))
             }
         }
     }
@@ -61,30 +88,45 @@ enum FileFirstMatcher {
         return parts.dropFirst().joined(separator: "/")
     }
 
+    /// 서로 다른 소스에 있는 같은 곡의 사본인가: 맨 위 폴더만 다르거나, 끝의 "아티스트/앨범/파일"(짧으면 "앨범/파일")이 같다.
+    /// 외장하드는 NAS 보다 위 폴더가 얕거나 깊을 수 있어 뒤쪽을 견준다.
+    static func isCopy(_ a: String, _ b: String) -> Bool {
+        if let x = mirrorKey(a), x == mirrorKey(b) { return true }
+        let p = a.lowercased().split(separator: "/"), q = b.lowercased().split(separator: "/")
+        let n = min(3, p.count, q.count)
+        return n >= 2 && p.suffix(n).elementsEqual(q.suffix(n))
+    }
+
+    static func match(title: String, artist: String?, in files: [File], margin: Double = 0.05,
+                      usable: (File) -> Bool = { _ in true }) -> Result {
+        match(title: title, artist: artist, in: Index(files), margin: margin, usable: usable)
+    }
+
     /// `usable`: 이 파일을 지금 재생할 수 있는가(서버에 닿거나 받아 둔 복사본이 있음). 아니면 후보에서 뺀다.
-    static func match(title: String, artist: String?, in index: [File], margin: Double = 0.05,
+    static func match(title: String, artist: String?, in index: Index, margin: Double = 0.05,
                       usable: (File) -> Bool = { _ in true }) -> Result {
         let tt = tokens(title)
         guard !tt.isEmpty else { return Result(status: .missing, candidates: []) }
         let at = artist.map(tokens) ?? []
         var cands: [(Double, File)] = []
-        for f in index {
-            let cover = Double(tt.filter { f.nameTokens.contains($0) }.count) / Double(tt.count)
-            if cover < 0.99 { continue }
+        for f in index.files(containing: tt) {   // 제목의 낱말이 모두 이름에 있는 파일만
             let a = at.isEmpty ? 1.0 : Double(at.filter { f.pathTokens.contains($0) }.count) / Double(at.count)
             if !at.isEmpty && a < 0.5 { continue }
             guard usable(f) else { continue }
-            cands.append((0.7 * cover + 0.3 * a, f))
+            cands.append((0.7 + 0.3 * a, f))
         }
         guard !cands.isEmpty else { return Result(status: .missing, candidates: []) }
         cands.sort { $0.0 > $1.0 }
         let top = cands[0].0
-        let close = cands.filter { top - $0.0 <= margin }
-        var kept: [(String?, String)] = []
+        // 사본이 여럿이면 이 기기에 붙은 것을 먼저 쓴다(와이파이를 타지 않는다)
+        let close = cands.filter { top - $0.0 <= margin }.sorted {
+            if $0.1.rank != $1.1.rank { return $0.1.rank < $1.1.rank }
+            return $0.0 != $1.0 ? $0.0 > $1.0 : $0.1.path < $1.1.path
+        }
+        var kept: [File] = []
         for c in close {
-            let rest = mirrorKey(c.1.path)
-            if let rest, kept.contains(where: { $0.0 == rest && $0.1 != c.1.sourceID }) { continue }
-            kept.append((rest, c.1.sourceID))
+            if kept.contains(where: { $0.sourceID != c.1.sourceID && isCopy($0.path, c.1.path) }) { continue }
+            kept.append(c.1)
         }
         let shown = close.prefix(5).map { Candidate(sourceID: $0.1.sourceID, path: $0.1.path, name: $0.1.name) }
         return Result(status: kept.count == 1 ? .found : .ambiguous, candidates: Array(shown))

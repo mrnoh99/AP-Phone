@@ -296,8 +296,24 @@ final class SourceRegistry: ObservableObject {
 
     /// 사용자가 직접 누른 '다시 스캔': 플랫폼과 상관없이 캐시를 지우고 전체를 새로 훑는다.
     func rescan(_ source: any FileSource) {
-        guard source.kind == .smb, libraryScans[source.id]?.isScanning != true else { return }
-        runScan(source, force: true)
+        guard Self.canScan(source), libraryScans[source.id]?.isScanning != true else { return }
+        if let local = source as? LocalFileSource { scanForMatching(local) } else { runScan(source, force: true) }
+    }
+
+    /// 폴더 목록을 저장해 둘 수 있는 소스인가(SMB 서버, 외장하드·이 기기의 폴더)
+    nonisolated static func canScan(_ source: any FileSource) -> Bool { source is SMBFileSource || source is LocalFileSource }
+
+    /// 외장하드·폴더의 곡 목록을 저장한다(음질 우선에서 같은 곡 파일을 찾는 데 쓴다).
+    private func scanForMatching(_ source: LocalFileSource) {
+        let id = source.id
+        libraryScans[id] = LibraryScanProgress(isScanning: true, foldersScanned: 0)
+        Task { [weak self] in
+            let ok = await source.scanForMatching { count in self?.libraryScans[id]?.foldersScanned = count }
+            guard let self else { return }
+            if ok { self.markScanned(id) }
+            DiagnosticsLog.log("scan", "'\(source.displayName)' 곡 목록 저장 " + (ok ? "완료" : "실패(드라이브를 읽을 수 없음)"))
+            self.libraryScans[id]?.isScanning = false
+        }
     }
 
     // MARK: 폴더 목록 자동 갱신 · 상태
@@ -317,8 +333,11 @@ final class SourceRegistry: ObservableObject {
 
     /// 저장해 둔 폴더 수(설정 화면의 상태 표시용)
     func cachedFolderCount(_ id: String) async -> Int {
-        guard let smb = source(for: id) as? SMBFileSource else { return 0 }
-        return await smb.cachedFolderCount()
+        switch source(for: id) {
+        case let smb as SMBFileSource: return await smb.cachedFolderCount()
+        case let local as LocalFileSource: return await local.matchFolderCount()
+        default: return 0
+        }
     }
 
     /// 충전 중이고 Wi-Fi 이며 재생 중이 아닐 때, 폴더 목록이 없으면 처음부터 읽고 하루가 지났으면 바뀐 부분을 다시 읽는다.
@@ -326,6 +345,12 @@ final class SourceRegistry: ObservableObject {
     func autoScanIfNeeded(isPlaying: () -> Bool) {
         guard (UserDefaults.standard.object(forKey: Self.autoScanKey) as? Bool) ?? true,
               !isPlaying(), PredownloadPolicy.shared.canAutoScan() else { return }
+        for s in sources.compactMap({ $0 as? LocalFileSource }) where libraryScans[s.id]?.isScanning != true {
+            if let last = lastScanDate(s.id), Date().timeIntervalSince(last) < Self.autoScanInterval { continue }
+            if let t = lastAutoScanAttempt[s.id], Date().timeIntervalSince(t) < 600 { continue }
+            lastAutoScanAttempt[s.id] = Date()
+            scanForMatching(s)
+        }
         for s in sources.compactMap({ $0 as? SMBFileSource }) {
             guard !unreachableSMB.contains(s.id), libraryScans[s.id]?.isScanning != true else { continue }
             let id = s.id

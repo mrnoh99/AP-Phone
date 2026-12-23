@@ -112,8 +112,8 @@ final class MusicLibraryProvider {
         let status = MPMediaLibrary.authorizationStatus()
         guard status == .authorized else {
             let reason = status == .notDetermined
-                ? "아이패드에서 미디어 라이브러리 접근 권한을 허용해 주세요."
-                : "아이패드 설정 › PhoneToPad › 미디어 및 Apple Music 접근을 허용해 주세요."
+                ? "음악을 재생하는 기기에서 미디어 라이브러리 접근 권한을 허용해 주세요."
+                : "음악을 재생하는 기기의 설정 › 앱 › AllPlayer 에서 미디어 및 Apple Music 접근을 허용해 주세요."
             finish(LibraryListMessage(request: request, items: [], totalCount: 0, error: reason))
             return
         }

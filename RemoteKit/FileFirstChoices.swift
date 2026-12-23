@@ -24,6 +24,15 @@ enum FileFirstChoices {
         return parts.count >= 3 ? parts.dropFirst().joined(separator: "/") : path
     }
 
+    /// 같은 곡의 사본인가(본체의 FileFirstMatcher.isCopy 와 같은 규칙). 외장하드와 NAS 는 위 폴더의 깊이가 다를 수 있다.
+    static func isCopy(_ a: FWRemoteMatchCandidate, _ b: FWRemoteMatchCandidate) -> Bool {
+        if mirrorKey(a.path) == mirrorKey(b.path) { return true }
+        guard a.sourceID != b.sourceID else { return false }
+        let p = a.path.lowercased().split(separator: "/"), q = b.path.lowercased().split(separator: "/")
+        let n = min(3, p.count, q.count)
+        return n >= 2 && p.suffix(n).elementsEqual(q.suffix(n))
+    }
+
     private static func isDSD(_ c: FWRemoteMatchCandidate) -> Bool {
         let e = (c.name as NSString).pathExtension.lowercased()
         return e == "dsf" || e == "dff"
@@ -58,8 +67,8 @@ enum FileFirstChoices {
         let pref = prefer ?? Self.prefer
         guard pref != "ask" else { return nil }
         let wanted = result.candidates.filter { pref == "dsd" ? isDSD($0) : !isDSD($0) }
-        // 같은 곡의 거울 서버 사본만 남았으면 하나로 본다
-        guard !wanted.isEmpty, Set(wanted.map { mirrorKey($0.path) }).count == 1 else { return nil }
-        return wanted.first
+        // 같은 곡의 사본(거울 서버·외장하드)만 남았으면 하나로 본다
+        guard let first = wanted.first, wanted.allSatisfy({ isCopy($0, first) }) else { return nil }
+        return first
     }
 }

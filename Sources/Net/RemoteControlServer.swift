@@ -756,15 +756,18 @@ final class RemoteControlServer: ObservableObject {
                 let started = Date()
                 let (index, folders) = await fileMatchIndex()
                 let down = registry.unreachableSMB
-                let results: [RemoteMatchResult] = queries.map { q in
-                    let r = FileFirstMatcher.match(title: q.title, artist: q.artist, in: index) { f in
-                        !down.contains(f.sourceID) || TrackCache.shared.hasCopy(sourceID: f.sourceID, path: f.path)
+                // 곡이 많으면 오래 걸릴 수 있으므로 화면과 명령을 막지 않게 뒤에서 찾는다
+                let results = await Task.detached(priority: .userInitiated) { () -> [RemoteMatchResult] in
+                    queries.map { q in
+                        let r = FileFirstMatcher.match(title: q.title, artist: q.artist, in: index) { f in
+                            !down.contains(f.sourceID) || TrackCache.shared.hasCopy(sourceID: f.sourceID, path: f.path)
+                        }
+                        return RemoteMatchResult(status: r.status.rawValue,
+                                                 candidates: r.candidates.map { RemoteMatchCandidate(sourceID: $0.sourceID, path: $0.path, name: $0.name) })
                     }
-                    return RemoteMatchResult(status: r.status.rawValue,
-                                             candidates: r.candidates.map { RemoteMatchCandidate(sourceID: $0.sourceID, path: $0.path, name: $0.name) })
-                }
+                }.value
                 let n = { (s: String) in results.filter { $0.status == s }.count }
-                DiagnosticsLog.log("match", "파일 찾기: \(queries.count)곡 요청 · 폴더 \(folders)개/파일 \(index.count)개 색인 · 파일 \(n("found"))·여럿 \(n("ambiguous"))·없음 \(n("missing")) · \(String(format: "%.1f", Date().timeIntervalSince(started)))초")
+                DiagnosticsLog.log("match", "파일 찾기: \(queries.count)곡 요청 · 폴더 \(folders)개/파일 \(index.files.count)개 색인 · 파일 \(n("found"))·여럿 \(n("ambiguous"))·없음 \(n("missing")) · \(String(format: "%.1f", Date().timeIntervalSince(started)))초")
                 link.send(.fileMatches(RemoteFileMatches(tag: tag, indexedFolders: folders, results: results)))
             }
 
@@ -1086,28 +1089,37 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
-    private var matchIndex: [FileFirstMatcher.File] = []
+    private var matchIndex = FileFirstMatcher.Index([])
     private var matchIndexFolders = 0
     private var matchIndexKey = ""
 
     /// 저장해 둔 폴더 목록 전체의 비교용 색인. 저장된 폴더 수가 바뀔 때만 다시 만든다.
-    private func fileMatchIndex() async -> ([FileFirstMatcher.File], Int) {
+    /// 외장하드·이 기기 폴더와 SMB 서버를 함께 넣는다(뽑혀 있는 외장하드는 소스 목록에 없어 빠진다).
+    private func fileMatchIndex() async -> (FileFirstMatcher.Index, Int) {
         let smb = registry.sources.compactMap { $0 as? SMBFileSource }
+        let local = registry.sources.compactMap { $0 as? LocalFileSource }
         var key = ""
         // 폴더 수가 같아도 새 곡이 늘 수 있으니 마지막 갱신 시각도 열쇠에 넣는다
         for s in smb { key += "\(s.id):\(await s.cachedFolderCount()):\(registry.lastScanDate(s.id)?.timeIntervalSince1970 ?? 0);" }
+        for s in local { key += "\(s.id):\(await s.matchFolderCount()):\(registry.lastScanDate(s.id)?.timeIntervalSince1970 ?? 0);" }
         if key == matchIndexKey { return (matchIndex, matchIndexFolders) }
-        var all: [(String, [String: [FileItem]])] = []
+        var all: [(id: String, rank: Int, entries: [String: [FileItem]])] = []
         var folders = 0
         for s in smb {
             let e = await s.allCachedListings()
             folders += e.count
-            all.append((s.id, e))
+            all.append((s.id, 1, e))
         }
-        let built = await Task.detached(priority: .userInitiated) { () -> [FileFirstMatcher.File] in
+        for s in local {
+            let e = await s.matchEntries()
+            folders += e.count
+            all.append((s.id, 0, e))
+        }
+        let sources = all
+        let built = await Task.detached(priority: .userInitiated) { () -> FileFirstMatcher.Index in
             var out: [FileFirstMatcher.File] = []
-            for (id, e) in all { FileFirstMatcher.buildIndex(sourceID: id, entries: e, into: &out) }
-            return out
+            for s in sources { FileFirstMatcher.buildIndex(sourceID: s.id, entries: s.entries, rank: s.rank, into: &out) }
+            return FileFirstMatcher.Index(out)
         }.value
         matchIndex = built; matchIndexFolders = folders; matchIndexKey = key
         return (built, folders)

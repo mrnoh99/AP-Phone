@@ -63,7 +63,7 @@ extension AppModel {
         guard (fw.state?.protocolVersion ?? 0) >= 26 else { return (plain, 0, "본체 앱이 오래됨(업데이트 필요)") }
         guard let res = await fw.matchFiles(entries.map { FWRemoteMatchQuery(title: $0.title, artist: $0.artist) }, timeout: 12),
               res.results.count == entries.count else { return (plain, 0, "본체가 12초 안에 답하지 않음") }
-        guard res.indexedFolders > 0 else { return (plain, 0, "저장된 폴더 목록이 없음 — 설정 > 폴더 목록에서 '다시 스캔'") }
+        guard res.indexedFolders > 0 else { return (plain, 0, "저장된 폴더 목록이 없음 — 본체의 설정 > 음악 소스에서 ↻(다시 스캔)") }
         var files = 0
         let mem = UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") as? [String: String] ?? [:]
         let items = zip(entries, res.results).map { e, r -> PendingItem in
@@ -158,7 +158,7 @@ struct FileFirstSheet: View {
     private var summary: String {
         if failed { return "본체에서 답이 없습니다(연결이나 본체 버전을 확인하세요). 모두 Apple Music 으로 재생합니다." }
         if indexCount == 0 {
-            return "본체에 저장해 둔 폴더 목록이 없습니다. 본체의 설정 > 서버 > '다시 스캔'으로 폴더를 한 번 읽어 두면 찾을 수 있어요."
+            return "본체에 저장해 둔 폴더 목록이 없습니다. 본체의 설정 > 음악 소스에서 ↻(다시 스캔)로 폴더를 한 번 읽어 두면 찾을 수 있어요."
         }
         var s = "\(rows.count)곡 중 파일 \(foundCount)곡 찾음"
         if ambiguousCount > 0 { s += " · 후보 여럿 \(ambiguousCount)곡" }

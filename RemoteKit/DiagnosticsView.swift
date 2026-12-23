@@ -65,7 +65,7 @@ struct DiagnosticsView: View {
                 Section("Mac 자동화 권한") {
                     row("Music 앱 제어", MacAutomationStatus.denied ? "거부됨 (-1743)" : "정상 또는 미확인")
                     if MacAutomationStatus.denied {
-                        Text("시스템 설정 › 개인정보 보호 및 보안 › 자동화 에서 PhoneToPad › Music 을 켜세요. 목록에 없으면 터미널에서 `tccutil reset AppleEvents com.mrnoh99.phonetopad` 후 앱을 다시 실행하세요.")
+                        Text("시스템 설정 › 개인정보 보호 및 보안 › 자동화 에서 AllPlayer › Music 을 켜세요. 목록에 없으면 터미널에서 `tccutil reset AppleEvents com.mrnoh99.apphone` 후 앱을 다시 실행하세요.")
                             .font(.footnote).foregroundStyle(.secondary)
                         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
                             Link("자동화 설정 열기", destination: url)

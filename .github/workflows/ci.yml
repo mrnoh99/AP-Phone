@@ -18,8 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: iOS Simulator
-            configuration: Debug
+          # iOS Debug 빌드는 단위 테스트 작업이 같은 것을 빌드하므로 따로 두지 않는다(macOS 러너가 부족해 자주 취소된다)
           - name: iOS Simulator, Release
             configuration: Release
           - name: Mac Catalyst
