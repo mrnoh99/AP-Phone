@@ -484,7 +484,7 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 현재 역할·토큰으로 광고자와 브라우저를 새로 만들어 시작한다.
     private func makeDiscovery() {
         if !UserDefaults.standard.bool(forKey: "apphone.advertise") { return }   // AP-Phone: 다른 기기와 Multipeer 로 만나지 않는다
-        let info = ["token": pairToken, "role": myRole.rawValue]
+        let info = ["token": pairToken, "role": myRole.rawValue, "id": LANTransport.hostID]
         if myRole == .player {
             advertiser = MCNearbyServiceAdvertiser(peer: myPeerID, discoveryInfo: info, serviceType: serviceType)
             advertiser?.delegate = self

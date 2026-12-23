@@ -24,6 +24,7 @@ struct AppleMusicHomeView: View {
     @State private var showPINEdit = false
     @State private var pinEdit = ""
     @State private var showDiag = false
+    @State private var showHostSwitch = false
     @State private var showSettings = false
     @State private var homeSections: [HomeSection] = []
     @State private var searchSections: [HomeSection] = []
@@ -116,6 +117,7 @@ struct AppleMusicHomeView: View {
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+            .sheet(isPresented: $showHostSwitch) { HostSwitchSheet(fw: app.fw) }
             .alert("본체 PIN 다시 입력", isPresented: $showPINEdit) {
                 TextField("4자리 PIN", text: $pinEdit).keyboardType(.numberPad)
                 Button("연결") {
@@ -160,19 +162,7 @@ struct AppleMusicHomeView: View {
                         Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
                         Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
                         if !LocalLoopback.isOn {
-                            if app.fw.players.count > 1 {
-                                Menu {
-                                    ForEach(app.fw.players) { p in
-                                        Button { app.fw.connect(to: p) } label: {
-                                            if p.name == app.fw.playerName {
-                                                Label(p.name, systemImage: "checkmark")
-                                            } else {
-                                                Text(p.name)
-                                            }
-                                        }
-                                    }
-                                } label: { Label("본체 선택", systemImage: "externaldrive.connected.to.line.below") }
-                            }
+                            Button { showHostSwitch = true } label: { Label("본체 바꾸기", systemImage: "externaldrive.connected.to.line.below") }
                             Button { pinEdit = ""; showPINEdit = true } label: { Label("본체 PIN 다시 입력", systemImage: "key") }
                         }
                     } label: {
@@ -457,7 +447,13 @@ struct AppleMusicHomeView: View {
     /// 앨범을 통째로 재생한다(대기열이 새로 만들어진다). 재생 중인 곡이 없을 때 쓴다.
     private func playAlbumReplacingQueue(_ a: Album) {
         if let cid = catalogID(of: a) {
-            app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: "store:\(cid)"))
+            let request = PlayLibraryRequest(category: .albums, collectionID: "store:\(cid)")
+            // 음질 우선이면 수록곡을 먼저 받아 같은 곡 파일을 찾는다(못 받으면 원래 방식)
+            guard app.qualityFirstReady else { app.playLibrary(request); return }
+            Task {
+                let entries = await albumEntries(a)
+                await MainActor.run { app.playCollection(entries) { app.playLibrary(request) } }
+            }
             return
         }
         // 보관함 앨범(카탈로그 ID 를 모를 때): 수록곡의 카탈로그 ID 로 큐를 만들어 재생한다
@@ -480,13 +476,25 @@ struct AppleMusicHomeView: View {
             return
         }
         Task {
-            let albumID = (try? await s.with([.albums]))?.albums?.first?.id.rawValue
+            guard let album = (try? await s.with([.albums]))?.albums?.first else { return }
+            let entries = app.qualityFirstReady ? await albumEntries(album) : []
+            let itemID = "store:\(s.id.rawValue)"
             await MainActor.run {
-                guard let albumID else { return }
-                app.playLibrary(PlayLibraryRequest(category: .albums,
-                                                   collectionID: "store:\(albumID)",
-                                                   itemID: "store:\(s.id.rawValue)"))
+                app.playCollection(entries, from: itemID) {
+                    app.playLibrary(PlayLibraryRequest(category: .albums,
+                                                       collectionID: "store:\(album.id.rawValue)",
+                                                       itemID: itemID))
+                }
             }
+        }
+    }
+
+    /// 앨범 수록곡(카탈로그 ID 가 있는 곡만). 못 받으면 빈 배열.
+    private func albumEntries(_ a: Album) async -> [QueueEntry] {
+        guard let detailed = try? await a.with([.tracks]) else { return [] }
+        return (detailed.tracks ?? []).compactMap { t -> QueueEntry? in
+            guard case .song(let s) = t, let cid = catalogID(of: s) else { return nil }
+            return QueueEntry(id: "store:\(cid)", title: s.title, artist: s.artistName, storeID: cid)
         }
     }
 

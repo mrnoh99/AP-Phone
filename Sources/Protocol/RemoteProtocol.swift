@@ -125,6 +125,8 @@ extension PlaybackState {
 /// PIN shown on the player before any other command is accepted.
 struct PairingRequired: Codable, Hashable {
     var deviceName: String
+    /// 본체의 고정 번호(Apple Music 연결의 광고 이름에 실린 것과 같다). 리모트가 두 연결을 같은 본체로 맞추는 데 쓴다.
+    var hostID: String? = nil
 }
 
 /// Result of a PIN authentication attempt.

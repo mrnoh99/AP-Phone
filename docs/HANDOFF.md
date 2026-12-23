@@ -139,7 +139,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **찾기는 본체에서 한다(프로토콜 26 `matchFiles`/`fileMatches`)**: 본체가 저장해 둔 폴더 목록(SMB 스캔 결과, `Sources/Net/FileFirstMatcher.swift`)으로 맞춘다. 리모트/단독 모두 같은 경로. 처음 버전은 기기 쪽 `fw.listings` 를 썼는데 거의 비어 있어 못 찾았다 — 고침. 서버에 닿지 않는(`unreachableSMB`) 곡은 받아 둔 복사본이 있을 때만 후보가 된다.
 - **음질 우선 자동 모드**(설정 > 재생·음질 > '음질 우선', 키 `apphone.qualityFirst`): 플레이리스트/앨범의 재생·셔플·곡 탭에서 자동으로 위 찾기를 하고, 찾은 곡은 파일로·나머지는 Apple Music 으로 섞어 재생한다(`AppModel.playQualityFirst`). 후보 여럿은 Apple Music 그대로. 본체 응답 없음(6초)·폴더 목록 없음·파일 0곡이면 원래 방식으로 재생. 아직 이 화면 밖(홈의 카탈로그 플레이리스트 등)에는 적용 안 됨.
 - **끊김 대비**: 음질 우선/파일 우선 재생은 파일 곡마다 대신할 Apple Music 곡(`RemoteChainItem.fallback`)을 함께 보낸다. 본체는 파일을 열지 못하면(`AudioPlayer.onTrackUnplayable` → `RemoteControlServer.handleUnplayableFile`) 그 곡을 Apple Music 으로 재생하고 남은 파일 곡은 예약 목록으로 옮긴다.
-- **적용 범위**: `playEntriesNow`/`playEntries` 가 음질 우선을 거치므로 카탈로그 플레이리스트·검색·곡 탭에도 적용(앨범 전체를 id 로 재생하는 경로 `playLibrary(collectionID:)` 는 아직 아님).
+- **적용 범위**: `playEntriesNow`/`playEntries` 가 음질 우선을 거치므로 카탈로그 플레이리스트·검색·곡 탭에도 적용. 빌드 206 부터 앨범 전체·보관함 "곡" 화면처럼 id 로 재생하는 경로도 `AppModel.playCollection` 을 거쳐 적용된다(곡 목록을 다 받지 못했으면 원래 방식, "곡" 화면은 고른 곡부터 300곡까지만 찾는다).
 - **곡별 선택 기억·우선순위**(`FileFirstChoices`): 시트에서 바꾼 곡은 기억(제목+아티스트 열쇠), 후보 여럿은 설정(PCM 우선/DSD 우선/고르지 않음)으로 정한다.
 - **폴더 목록 자동 갱신**(`SourceRegistry.autoScanIfNeeded`, 설정 '폴더 목록', 키 `apphone.autoScan` 기본 켬): 앞에 있고 충전 중·Wi-Fi·재생 중 아님일 때 목록이 없으면 전체, 하루 지나면 `rescanSubtree("")` 로 갱신. 상태(폴더 수·마지막 갱신)는 설정에 표시.
 - 폴더 목록 저장은 설정의 '다시 스캔'(iOS 는 자동 스캔 안 함, Catalyst 는 SMB 자동). 기기 미확인.
@@ -186,6 +186,9 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **'이전 곡' 두 번이 여전히 떠난 곡으로 되돌아가던 것(빌드 204)**: 넘어가는 순간 떠난 곡이 번호 없이 제목만 올 때 보호(`leaving`)가 풀렸다. `QueueLogic.isLeavingEcho` 로 5초 동안 거른다.
 - **빌드 203 기기 기록(2026-12-22)**: 약 55초 동안 곡을 십여 번 넘겨 LAN 끊김·곡 정보 재요청 0번.
 - **파일 재생 연결을 가볍게(빌드 205, 기기 미확인)**: 리모트가 연결되면 `hello(lightState:)` 를 보내고, 그런 리모트에는 상태에 대기열·재생 기록을 넣지 않는다(지금 곡 `currentTrack` 과 대기열 번호 `queueRevision` 만). 대기열은 `queueChange`, 보관함은 `libraryChange` 로 **바뀐 부분만** 보낸다(`RemoteSplice`). 40곡이 넘는 대기열 변경은 상태를 먼저 보내 곡 정보가 늦지 않게 한다. 리모트는 `FWQueueMirror` 로 맞춘다. `hello` 가 없는 예전 리모트·Muse 중계기에는 예전처럼 전부 보내고, 예전 본체는 `hello` 를 버리므로 프로토콜 번호는 그대로 26이다. FWPlayer·FWPlayerRemote 저장소의 프로토콜 파일에는 아직 없다.
+- **두 연결을 같은 본체로(빌드 206, 기기 미확인)**: Apple Music 연결은 PIN 만 같으면 어느 본체에나 붙어, PIN 이 같은 본체가 두 대면 파일과 곡 정보를 서로 다른 본체에서 받을 수 있었다. 본체는 고정 번호(`LANTransport.hostID`)를 LAN 광고 이름·Multipeer 정보·파일 연결의 첫 인사(`PairingRequired.hostID`)에 싣고, 리모트는 파일 연결이 알려 준 번호의 본체에만 붙는다(`HostMatch`, `MultipeerService.setHost`). 번호를 모르는 예전 본체와는 예전처럼 동작한다.
+- **연결 중 본체 바꾸기(빌드 206, 기기 미확인)**: 홈 오른쪽 위 안테나 메뉴와 재생 화면의 출력 메뉴 > "본체 바꾸기"(`HostSwitchSheet`). 연결 중에는 찾기를 쉬게 하므로 이 화면이 떠 있는 동안만 다시 찾는다. 바꾸면 앞 본체의 Apple Music 목록·대기열을 비운다(`forgetHostData`).
+- **곡 메뉴는 한 틀로(빌드 206)**: Apple Music 곡(`TrackActions`)·파일 곡(`FileSongRow`)·이어서 재생 예정(`PendingRow`)·받아 둔 곡이 모두 `SongMenu`(`SongMenuItems.swift`)를 쓴다. 항목의 문구·아이콘·순서는 여기서만 고친다.
   - 받는 중인 바이트도 살아 있는 연결로 센다(`FWLink.onActivity`). 같은 본체에 다시 붙는 동안 곡·대기열·폴더·표지를 지우지 않는다(다른 본체로 바꾸면 비운다).
   - 대기열의 재생·삭제·이동 명령은 번호와 곡 id 를 함께 보내고, 본체가 id 로 자리를 다시 찾는다(`QueueIndex.position(s)`).
   - 시험: `Tests/FileChannelTests.swift`.

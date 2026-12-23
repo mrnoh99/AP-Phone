@@ -38,6 +38,15 @@ final class LANTransport {
     private var failedAt: [NWEndpoint: Date] = [:]
     private var reconnectScheduled = false
     private var watchdog: Timer?
+    /// 붙을 본체의 번호(HostMatch). `confirmed` 면 그 본체에만 붙는다
+    var wantedHostID: String?
+    var hostConfirmed = false
+    /// 지금 붙어 있거나 붙는 중인 본체의 번호. 연결이 없으면 바깥이 nil, 번호를 모르면 안쪽이 nil
+    var attachedHostID: String?? { connection.map { Self.hostID(of: $0.endpoint) } }
+    private static func hostID(of endpoint: NWEndpoint) -> String? {
+        guard case .service(let name, _, _, _) = endpoint else { return nil }
+        return HostMatch.id(ofService: name)
+    }
     private var generation = 0     // start/stop 마다 올려, 이전 세대의 늦은 콜백을 무시한다
 
     private func setStatus(_ text: String) {
@@ -261,7 +270,9 @@ final class LANTransport {
             guard case .bonjour(let txt) = r.metadata, txt.dictionary["t"] == codec.token else { return nil }
             return r.endpoint
         }
-        guard let target = LANCandidateOrder.next(found, failedAt: failedAt) else { return }
+        let mine = HostMatch.candidates(found, wanted: wantedHostID, confirmed: hostConfirmed) { Self.hostID(of: $0) }
+        if mine.isEmpty, !found.isEmpty { setStatus("PIN 이 같은 다른 본체만 보임 — 쓰는 본체를 기다리는 중") }
+        guard let target = LANCandidateOrder.next(mine, failedAt: failedAt) else { return }
         let conn = NWConnection(to: target, using: Self.makeParameters())
         adopt(conn)
         conn.start(queue: .main)

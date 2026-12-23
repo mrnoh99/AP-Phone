@@ -34,6 +34,25 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 초대를 보냈거나 핸드셰이크 중인 피어 (중복 초대·탐색 재시작으로 인한 크래시 방지)
     private var pendingPeers = Set<MCPeerID>()
 
+    /// Multipeer 로 찾은 본체의 번호(HostMatch)
+    private var peerHostIDs: [MCPeerID: String] = [:]
+    private var wantedHostID: String?
+    private var hostConfirmed = false
+
+    /// 파일 연결이 고른 본체로 Apple Music 연결도 맞춘다. 연결을 새로 맺어야 하면 true — 호출한 쪽이 `start` 한다.
+    /// `confirmed`: 본체가 이번에 직접 알려 준 번호(false 는 지난번에 쓰던 본체). 메인 스레드에서 부른다.
+    func setHost(_ id: String?, confirmed: Bool) -> Bool {
+        var attached = session.connectedPeers.map { peerHostIDs[$0] }
+        if let lanHost = lan.attachedHostID { attached.append(lanHost) }
+        let restart = confirmed && HostMatch.needsRestart(previous: wantedHostID, new: id, attached: attached)
+        wantedHostID = id
+        hostConfirmed = confirmed && id != nil
+        lan.wantedHostID = wantedHostID
+        lan.hostConfirmed = hostConfirmed
+        if restart { AppLog.shared.add("LAN", "파일 연결과 같은 본체로 Apple Music 연결을 맞춤") }
+        return restart
+    }
+
     /// 본체와 새로 이어질 때마다(다른 경로로 이미 연결돼 있었어도) 불린다 — 끊긴 사이 놓친 곡 정보를 다시 받는 데 쓴다
     var onLinkReady: (() -> Void)?
     var onCommand: ((CommandMessage) -> Void)?
@@ -409,7 +428,8 @@ final class MultipeerService: NSObject, ObservableObject {
                     timer.invalidate()
                     return
                 }
-                for peer in self.discoveredMatches {
+                for peer in self.discoveredMatches
+                where HostMatch.allows(self.peerHostIDs[peer], wanted: self.wantedHostID, confirmed: self.hostConfirmed) {
                     self.inviteIfNeeded(peer)
                 }
                 if self.inviteRetryAttempts % 4 == 0, !self.isHandshaking {
@@ -634,6 +654,8 @@ extension MultipeerService: MCNearbyServiceBrowserDelegate {
                 )
                 return
             }
+            self.peerHostIDs[peerID] = info?["id"]
+            guard HostMatch.allows(info?["id"], wanted: self.wantedHostID, confirmed: self.hostConfirmed) else { return }   // PIN 만 같은 다른 본체
             self.discoveredMatches.insert(peerID)
             self.setStatusOnMain(
                 "상대 기기 발견 — 연결 시도 중…",

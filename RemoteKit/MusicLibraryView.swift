@@ -742,20 +742,9 @@ struct LibraryCollectionView: View {
 
     private func play(itemID: String? = nil, shuffle: Bool? = nil) {
         // 음질 우선 자동 모드: 같은 곡 파일이 있으면 파일로 섞어 재생(없거나 실패하면 아래 원래 방식)
-        if app.qualityFirstOn, app.fw.isConnected, var entries = loadedEntries() {
-            if let itemID, let start = entries.firstIndex(where: { $0.id == itemID }) {
-                entries = Array(entries[start...])
-            } else if shuffle == true {
-                entries.shuffle()
-            }
-            let chosenEntries = entries
-            Task {
-                if await app.playQualityFirst(chosenEntries) { return }
-                playOriginal(itemID: itemID, shuffle: shuffle)
-            }
-            return
+        app.playCollection(loadedEntries() ?? [], from: itemID, shuffle: shuffle == true) {
+            playOriginal(itemID: itemID, shuffle: shuffle)
         }
-        playOriginal(itemID: itemID, shuffle: shuffle)
     }
 
     private func playOriginal(itemID: String? = nil, shuffle: Bool? = nil) {
@@ -945,15 +934,20 @@ private struct CurrentAlbumView: View {
                         // 전체 앨범을 보고 있으면 보관함에 없는 곡까지 앨범 전곡을 대기열로 만든다
                         if showFull, let full = fullAlbum?.tracks, full.contains(where: { $0.storeID != nil }) {
                             let tracks = full.filter { $0.storeID != nil }
-                            app.playLibrary(PlayLibraryRequest(category: .albums,
-                                                               shuffle: shuffle,
-                                                               storeIDs: tracks.compactMap { $0.storeID },
-                                                               storeTitles: tracks.map { $0.title },
-                                                               storeArtist: target?.artist ?? list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist))
+                            let artist = target?.artist ?? list?.collectionSubtitle ?? np?.albumArtist ?? np?.artist
+                            app.playCollection(storeEntries(tracks, artist: artist), shuffle: shuffle) {
+                                app.playLibrary(PlayLibraryRequest(category: .albums,
+                                                                   shuffle: shuffle,
+                                                                   storeIDs: tracks.compactMap { $0.storeID },
+                                                                   storeTitles: tracks.map { $0.title },
+                                                                   storeArtist: artist))
+                            }
                             return
                         }
                         guard let collectionID else { return }
-                        app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle))
+                        app.playCollection(app.loadedEntries(request), shuffle: shuffle) {
+                            app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: collectionID, shuffle: shuffle))
+                        }
                     }
                     // 전체 앨범 보기 ↔ 라이브러리 목록 — 그 자리의 리스트를 교체
                     Button { toggleFullAlbum() } label: {
@@ -993,7 +987,9 @@ private struct CurrentAlbumView: View {
                                       totalCount: list.totalCount,
                                       onRefresh: { await app.refreshLibrary(request) }) { item in
                                 guard let cid = target?.id ?? list.collectionID else { return }
-                                app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id))
+                                app.playCollection(app.loadedEntries(request), from: item.id) {
+                                    app.playLibrary(PlayLibraryRequest(category: .albums, collectionID: cid, itemID: item.id))
+                                }
                             }
                             .equatable()
                         }
@@ -1099,11 +1095,21 @@ private struct CurrentAlbumView: View {
         let tracks = (fullAlbum?.tracks ?? []).filter { $0.storeID != nil }
         guard !tracks.isEmpty else { return }
         let list = app.libraryLists[request]
-        app.playLibrary(PlayLibraryRequest(category: .albums,
-                                           itemID: "store:\(trackID)",
-                                           storeIDs: tracks.compactMap { $0.storeID },
-                                           storeTitles: tracks.map { $0.title },
-                                           storeArtist: target?.artist ?? list?.collectionSubtitle ?? app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist))
+        let artist = target?.artist ?? list?.collectionSubtitle ?? app.nowPlaying?.albumArtist ?? app.nowPlaying?.artist
+        app.playCollection(storeEntries(tracks, artist: artist), from: "store:\(trackID)") {
+            app.playLibrary(PlayLibraryRequest(category: .albums,
+                                               itemID: "store:\(trackID)",
+                                               storeIDs: tracks.compactMap { $0.storeID },
+                                               storeTitles: tracks.map { $0.title },
+                                               storeArtist: artist))
+        }
+    }
+
+    /// 전체 앨범(카탈로그) 수록곡 → 대기열 항목. 음질 우선에서 같은 곡 파일을 찾는 데 쓴다.
+    private func storeEntries(_ tracks: [CatalogArtworkFetcher.AlbumTrack], artist: String?) -> [QueueEntry] {
+        tracks.compactMap { t in
+            t.storeID.map { QueueEntry(id: "store:" + $0, title: t.title, artist: artist, storeID: $0) }
+        }
     }
 }
 

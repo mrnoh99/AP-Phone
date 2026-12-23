@@ -501,7 +501,7 @@ final class RemoteControlServer: ObservableObject {
             // The remote answers with the PIN it saved when it paired, or asks the user for it.
             let opened = Date()
             clients[id] = Client(link: link, isAuthenticated: false, connectedAt: opened)
-            link.send(.pairingRequired(PairingRequired(deviceName: deviceName)))
+            link.send(.pairingRequired(PairingRequired(deviceName: deviceName, hostID: LANTransport.hostID)))
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: Self.pairingTimeout * 1_000_000_000)
                 guard let self, let client = self.clients[id],

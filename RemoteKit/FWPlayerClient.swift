@@ -92,6 +92,8 @@ final class FWPlayerClient: ObservableObject {
     var autoPIN: String?
     /// 인증에 성공했을 때(그때 쓴 PIN). 리모트가 Apple Music 연결 코드를 맞추는 데 쓴다.
     var onAuthenticated: ((String) -> Void)?
+    /// 지금 연결한 본체의 고정 번호(본체가 첫 인사로 알려 준다. 예전 본체면 nil)
+    private(set) var hostID: String?
 
     var isConnected: Bool { status == .connected }
     var isPlaying: Bool { state?.isPlaying ?? false }
@@ -206,7 +208,7 @@ final class FWPlayerClient: ObservableObject {
     private func pauseBrowserSoon() {
         guard !LocalLoopback.isOn else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-            guard let self, self.started, self.status == .connected, !self.browserPaused else { return }
+            guard let self, self.started, self.status == .connected, !self.browserPaused, !self.hostSearching else { return }
             self.browserPaused = true
             self.browserRestartTask?.cancel()
             self.browserRestartTask = nil
@@ -214,6 +216,24 @@ final class FWPlayerClient: ObservableObject {
             self.browser = nil
         }
     }
+
+    /// "본체 바꾸기" 화면이 떠 있는 동안: 연결을 유지한 채 다른 본체를 찾는다
+    private var hostSearching = false
+
+    func beginHostSearch() {
+        guard !LocalLoopback.isOn else { return }
+        hostSearching = true
+        if browserPaused { resumeBrowser() } else { startBrowser() }
+    }
+
+    func endHostSearch() {
+        guard hostSearching else { return }
+        hostSearching = false
+        if status == .connected { pauseBrowserSoon() }
+    }
+
+    /// 연결한 본체가 목록(`players`)에 보이는 이름. `playerName` 은 본체가 스스로 밝힌 이름이라 다를 수 있다.
+    var connectedServiceName: String? { isConnected ? currentPlayerName : nil }
 
     private func resumeBrowser() {
         guard browserPaused else { return }
@@ -322,6 +342,8 @@ final class FWPlayerClient: ObservableObject {
             }
             return
         }
+        // 연결된 채로 찾는 중("본체 바꾸기")에는 목록만 고친다. 쓰던 본체가 늦게 보인다고 다른 본체로 저절로 넘어가지 않는다
+        if status == .connected { return }
         // 연결할 플레이어: 마지막에 쓴 것, 없으면 하나뿐일 때 그것
         if let mine = monitorPlayerName {
             // 지켜보기 전용: 이 기기의 FWPlayer 만(다른 기기의 FWPlayer 에는 붙지 않는다)
@@ -689,6 +711,7 @@ final class FWPlayerClient: ObservableObject {
         switch message {
         case .pairingRequired(let pairing):
             playerName = pairing.deviceName
+            hostID = pairing.hostID
             if let device = cacheDevice, device != pairing.deviceName { resetCachedData() }
             authError = nil
             if LocalLoopback.isOn {

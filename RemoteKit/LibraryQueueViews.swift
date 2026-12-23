@@ -417,7 +417,14 @@ struct TrackActions: View {
     var onRemove: (() -> Void)? = nil
 
     var body: some View {
-        // 모든 화면(목록·전체 앨범·대기열)에서 같은 항목과 순서 (Apple Music 메뉴와 같은 모양)
+        SongMenu(playback: playback, edit: edit, favorite: favorite, place: place) {
+            AddToPlaylistButton(action: onAddToPlaylist)
+        } more: {
+            EmptyView()
+        }
+    }
+
+    private var playback: SongPlaybackItems {
         SongPlaybackItems(
             playNow: {
                 Haptics.light()
@@ -434,45 +441,26 @@ struct TrackActions: View {
                 let e = list()
                 app.enqueueEntries(e, next: false, label: "여기부터 \(e.count)곡")
             } })
-        Button(action: onAddToPlaylist) { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
+    }
 
-        if moveUp != nil || moveDown != nil {
-            Divider()
-            if let moveUp {
-                Button(action: moveUp) { Label("위로 이동", systemImage: "arrow.up") }
-                    .disabled(!canMoveUp)
-            }
-            if let moveDown {
-                Button(action: moveDown) { Label("아래로 이동", systemImage: "arrow.down") }
-                    .disabled(!canMoveDown)
-            }
-        }
+    private var edit: SongRowEdit {
+        SongRowEdit(moveUp: moveUp, moveDown: moveDown, canMoveUp: canMoveUp, canMoveDown: canMoveDown, remove: onRemove)
+    }
 
-        Divider()
-        if let sid = item.favoriteStoreID {
-            // '좋아하는 음악' 목록을 받았으면 상태를 알아 맞는 항목 하나만, 아직 모르면 추가·해제를 둘 다 보여 준다.
-            // 해제는 Apple Music API 가 지원하지 않아 메뉴에서 뺐다(이미 즐겨찾기인 곡에는 추가 항목을 보이지 않는다)
-            let isFav = app.isFavorite(item: item)
-            if !isFav {
-                Button { app.setFavorite(storeID: sid, loved: true, title: item.title) } label: {
-                    Label("즐겨찾기에 추가", systemImage: "star")
-                }
-            }
-        }
+    /// 해제는 Apple Music API 가 지원하지 않아, 이미 즐겨찾기인 곡에는 항목을 보이지 않는다
+    private var favorite: SongMenuFavorite? {
+        guard let sid = item.favoriteStoreID, !app.isFavorite(item: item) else { return nil }
+        return SongMenuFavorite(isOn: false) { app.setFavorite(storeID: sid, loved: true, title: item.title) }
+    }
 
-        if let albumID = item.albumID {
-            Button {
-                // 곡의 부제는 "아티스트 · 앨범" 형태라 아티스트 부분만 넘긴다(전체 앨범 보기의 카탈로그 검색용)
-                app.pendingAlbumNav = LibraryCollectionRef(
-                    category: .albums, id: albumID,
-                    title: item.albumTitle ?? "앨범",
-                    subtitle: item.subtitle?.components(separatedBy: " · ").first)
-            } label: { Label("앨범으로 이동", systemImage: "square.stack") }
-        }
-
-        if let onRemove {
-            Divider()
-            Button(role: .destructive, action: onRemove) { Label("대기열에서 제거", systemImage: "trash") }
+    private var place: SongMenuPlace? {
+        guard let albumID = item.albumID else { return nil }
+        return .album {
+            // 곡의 부제는 "아티스트 · 앨범" 형태라 아티스트 부분만 넘긴다(전체 앨범 보기의 카탈로그 검색용)
+            app.pendingAlbumNav = LibraryCollectionRef(
+                category: .albums, id: albumID,
+                title: item.albumTitle ?? "앨범",
+                subtitle: item.subtitle?.components(separatedBy: " · ").first)
         }
     }
 }

@@ -1,5 +1,20 @@
 import SwiftUI
 
+/// 목록에서 실제로 재생할 구간 — 순수 로직(단위 테스트 대상).
+enum CollectionStart {
+    /// "곡" 화면처럼 보관함 전체가 목록일 때 한 번에 파일을 찾아볼 곡 수(더 많으면 본체가 답하는 데 너무 오래 걸린다)
+    static let wholeLibraryLimit = 300
+
+    /// 고른 곡부터 끝까지(고른 곡이 목록에 없으면 빈 배열), 섞기면 섞어서. `limit` 을 주면 그만큼만.
+    static func entries<T>(_ all: [T], from itemID: String?, shuffle: Bool, limit: Int? = nil, id: (T) -> String) -> [T] {
+        if let itemID {
+            guard let start = all.firstIndex(where: { id($0) == itemID }) else { return [] }
+            return Array(all[start...].prefix(limit ?? .max))
+        }
+        return Array((shuffle ? all.shuffled() : all).prefix(limit ?? .max))
+    }
+}
+
 extension AppModel {
     /// 파일·Apple Music 이 섞인 목록을 지금 재생한다(본체의 예약 목록으로).
     func playMixedNow(_ items: [PendingItem]) {
@@ -16,6 +31,30 @@ extension AppModel {
     static let qualityFirstKey = "apphone.qualityFirst"
     /// 음질 우선 자동 모드: 같은 곡 파일이 있으면 파일로, 없거나 서버에 못 닿으면 Apple Music 으로 재생한다.
     var qualityFirstOn: Bool { UserDefaults.standard.bool(forKey: Self.qualityFirstKey) }
+
+    /// 음질 우선이 켜져 있고 본체에 물어볼 수 있는가
+    var qualityFirstReady: Bool { qualityFirstOn && fw.isConnected }
+
+    /// 앨범·목록 전체 재생: 음질 우선이면 같은 곡 파일로 바꿔 재생하고, 꺼져 있거나 파일이 없으면 `original`(원래 방식)을 실행한다.
+    /// - entries: 목록의 곡 전부를 화면 순서대로. 다 받지 못했으면 빈 배열(원래 방식으로 재생)
+    /// - from: 이 곡부터 재생(고른 곡의 id)
+    func playCollection(_ entries: [QueueEntry], from itemID: String? = nil, shuffle: Bool = false, limit: Int? = nil,
+                        original: @escaping () -> Void) {
+        guard qualityFirstReady else { original(); return }
+        let list = CollectionStart.entries(entries, from: itemID, shuffle: shuffle, limit: limit, id: { $0.id })
+        guard !list.isEmpty else { original(); return }
+        Task { @MainActor in
+            if await playQualityFirst(list) { return }
+            original()
+        }
+    }
+
+    /// 받아 둔 목록의 곡 전부. 일부만 받았거나 폴더가 섞였으면 빈 배열.
+    func loadedEntries(_ request: LibraryRequest) -> [QueueEntry] {
+        guard let list = libraryLists[request], list.items.count >= list.totalCount,
+              !list.items.contains(where: { $0.isFolder == true }) else { return [] }
+        return list.items.map { queueEntry($0) }
+    }
 
     /// 곡들을 파일 우선으로 바꾼다. 후보가 여럿이거나 답이 없으면 그 곡은 Apple Music 그대로. (바꾼 곡 수, 전체)
     func qualityFirstItems(_ entries: [QueueEntry]) async -> (items: [PendingItem], files: Int, why: String?) {

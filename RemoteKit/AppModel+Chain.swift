@@ -234,55 +234,37 @@ private struct PendingRow: View {
         }
     }
 
-    /// 파일·Apple Music 대기열 행과 같은 순서의 ⋯ 메뉴
+    /// 파일·Apple Music 곡과 같은 틀의 ⋯ 메뉴. "다음에 재생"은 지금 대기열의 바로 다음으로 옮긴다.
     private var menu: some View {
         Menu {
-            Button { app.playPending(at: index, fromHere: false) } label: {
-                Label("지금 재생", systemImage: "play.fill")
-            }
-            Button { app.playPending(at: index, fromHere: true) } label: {
-                Label("여기부터 재생", systemImage: "play.circle")
-            }
-            Button { app.promotePending(at: index) } label: {
-                Label("현재 대기열 다음으로", systemImage: "text.line.first.and.arrowtriangle.forward")
-            }
-            if let f = item.file {
-                Menu {
-                    Button {
+            SongMenu(
+                playback: SongPlaybackItems(
+                    playNow: { app.playPending(at: index, fromHere: false) },
+                    playFromHere: { app.playPending(at: index, fromHere: true) },
+                    playNext: { app.promotePending(at: index) }),
+                edit: SongRowEdit(
+                    moveUp: { app.movePending(from: index, to: index - 1) },
+                    moveDown: { app.movePending(from: index, to: index + 1) },
+                    canMoveUp: index > 0, canMoveDown: index < count - 1,
+                    moveToTop: { app.movePending(from: index, to: 0) },
+                    moveToBottom: { app.movePending(from: index, to: count - 1) },
+                    remove: { app.removePending(at: IndexSet(integer: index)) }),
+                favorite: favorite,
+                place: item.file.map { f in SongMenuPlace.folder { app.showFileLocation(sourceID: f.sourceID, path: f.path) } }
+            ) {
+                if let f = item.file {
+                    AddToFilePlaylistMenu(app: app, fw: fw, track: f) {
                         newPlaylistName = ""
                         showNewPlaylist = true
-                    } label: { Label("새 플레이리스트…", systemImage: "plus") }
-                    let lists = fw.library?.playlists ?? []
-                    if !lists.isEmpty { Divider() }
-                    ForEach(lists) { list in
-                        Button(list.name) { app.addFilesToPlaylist(list, tracks: [f]) }
                     }
-                } label: { Label("플레이리스트에 추가", systemImage: "music.note.list") }
-                .disabled(!fw.isConnected)
-            } else if let song {
-                Button {
-                    app.requestLibrary(.playlistTree)
-                    pickerSong = song
-                } label: { Label("플레이리스트에 추가", systemImage: "text.badge.plus") }
-            }
-            Divider()
-            Button { app.movePending(from: index, to: 0) } label: { Label("맨 위로", systemImage: "arrow.up.to.line") }
-                .disabled(index == 0)
-            Button { app.movePending(from: index, to: index - 1) } label: { Label("위로 이동", systemImage: "arrow.up") }
-                .disabled(index == 0)
-            Button { app.movePending(from: index, to: index + 1) } label: { Label("아래로 이동", systemImage: "arrow.down") }
-                .disabled(index >= count - 1)
-            Button { app.movePending(from: index, to: count - 1) } label: { Label("맨 아래로", systemImage: "arrow.down.to.line") }
-                .disabled(index >= count - 1)
-            if let song, let sid = song.favoriteStoreID, !app.isFavorite(item: song) {
-                Divider()
-                Button { app.setFavorite(storeID: sid, loved: true, title: song.title) } label: {
-                    Label("즐겨찾기에 추가", systemImage: "star")
+                } else if let song {
+                    AddToPlaylistButton {
+                        app.requestLibrary(.playlistTree)
+                        pickerSong = song
+                    }
                 }
-            }
-            Divider()
-            Button(role: .destructive) { app.removePending(at: IndexSet(integer: index)) } label: {
-                Label("대기열에서 제거", systemImage: "trash")
+            } more: {
+                EmptyView()
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -293,5 +275,13 @@ private struct PendingRow: View {
                 .accessibilityLabel("\(item.title) 메뉴")
         }
         .buttonStyle(.plain)
+    }
+
+    private var favorite: SongMenuFavorite? {
+        if let f = item.file {
+            return SongMenuFavorite(isOn: fw.isFavorite(f)) { fw.toggleFavorite(f) }
+        }
+        guard let song, let sid = song.favoriteStoreID, !app.isFavorite(item: song) else { return nil }
+        return SongMenuFavorite(isOn: false) { app.setFavorite(storeID: sid, loved: true, title: song.title) }
     }
 }

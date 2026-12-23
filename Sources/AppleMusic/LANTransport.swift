@@ -151,11 +151,15 @@ final class LANTransport {
     // MARK: - 플레이어: 광고 + 수락
 
     /// 광고 이름은 기기마다 하나로 고정한다. 매번 새 이름을 쓰면 사라진 옛 광고가 한동안 남아, 리모트가 그쪽에 붙으려다 시간을 버린다.
-    private static let serviceName: String = {
+    private static var serviceName: String { "PhoneToPad-\(hostID)" }
+
+    /// 이 본체의 고정 번호. 광고 이름, Multipeer 정보, 파일 연결의 첫 인사에 같은 값을 실어
+    /// 리모트가 PIN 이 같은 다른 본체와 헷갈리지 않게 한다.
+    static let hostID: String = {
         let key = "apphone.lan.serviceID"
         let id = UserDefaults.standard.string(forKey: key) ?? String(UUID().uuidString.prefix(8))
         UserDefaults.standard.set(id, forKey: key)
-        return "PhoneToPad-\(id)"
+        return id
     }()
 
     private func startListening() {

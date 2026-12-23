@@ -14,6 +14,7 @@ struct RemoteControlView: View {
     @State private var playOverride: Bool?
     @State private var showLyrics = false
     @State private var showDiag = false
+    @State private var showHostSwitch = false
     @State private var showOutputDetail = false
     @State private var showQueue = false
     @State private var showDetail = false
@@ -79,6 +80,7 @@ struct RemoteControlView: View {
         .sheet(isPresented: $showLyrics) { LyricsSheet(app: app) }
         .sheet(isPresented: $showDetail) { DetailSheet(app: app) }
         .sheet(isPresented: $showDiag) { DiagnosticsView(app: app, net: net) }
+        .sheet(isPresented: $showHostSwitch) { HostSwitchSheet(fw: app.fw) }
         .sheet(isPresented: $showOutputDetail) { outputDetailSheet }
         .sheet(isPresented: $showQueue) {
             if app.activeEngine == .files {
@@ -460,6 +462,9 @@ struct RemoteControlView: View {
             Button { showOutputDetail = true } label: { Label("출력 정보 자세히", systemImage: "info.circle") }
             Button { showDiag = true } label: { Label("연결 진단", systemImage: "stethoscope") }
             Button { net.rescan() } label: { Label("다시 연결", systemImage: "arrow.clockwise") }
+            if !LocalLoopback.isOn {
+                Button { showHostSwitch = true } label: { Label("본체 바꾸기", systemImage: "externaldrive.connected.to.line.below") }
+            }
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker")

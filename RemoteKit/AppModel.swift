@@ -295,6 +295,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 마지막으로 쓴 본체의 고정 번호(다음에 켰을 때 그 본체에 먼저 붙는다)
+    private static let hostIDKey = "apphone.remote.hostID"
+
+    /// 다른 본체로 바꿨을 때: 이전 본체의 Apple Music 목록·대기열이 새 본체의 것처럼 보이지 않게 비운다.
+    private func forgetHostData() {
+        libraryLists = [:]
+        libraryLoading = []
+        libraryLoadingTokens = [:]
+        staleCachedRequests = []
+        fetchedAlbumKey = nil
+        appQueue = []
+        appQueueHistory = []
+        nowPlaying = nil
+        playback = nil
+    }
+
     /// 이 폰(AllPlayer) 탐색을 다시 켠다(이미 찾는 중이면 아무것도 하지 않는다).
     func resumeNetworkingIfNeeded() {
         fw.start()
@@ -473,9 +489,19 @@ final class AppModel: ObservableObject {
                 self.multipeer.start(role: .remote, code: pin)
             }
             .store(in: &cancellables)
+        // PIN 이 같은 본체가 둘일 수 있으므로 본체 번호도 맞춘다: Apple Music 연결은 파일 연결과 같은 본체로만 붙는다
+        if !LocalLoopback.isOn {
+            _ = multipeer.setHost(UserDefaults.standard.string(forKey: Self.hostIDKey), confirmed: false)
+        }
         fw.onAuthenticated = { [weak self] pin in
-            guard let self, !LocalLoopback.isOn, self.pairingCode != pin else { return }
-            self.pairingCode = pin
+            guard let self, !LocalLoopback.isOn else { return }
+            let host = self.fw.hostID
+            let previous = UserDefaults.standard.string(forKey: Self.hostIDKey)
+            let restart = self.multipeer.setHost(host, confirmed: true)
+            UserDefaults.standard.set(host, forKey: Self.hostIDKey)
+            if let previous, let host, previous != host { self.forgetHostData() }
+            guard restart || self.pairingCode != pin else { return }
+            if self.pairingCode != pin { self.pairingCode = pin }
             self.multipeer.start(role: .remote, code: pin)
         }
         fw.onPlayerError = { [weak self] message in
