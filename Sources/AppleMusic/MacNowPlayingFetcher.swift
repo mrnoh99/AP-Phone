@@ -18,6 +18,8 @@ final class MacNowPlayingFetcher {
     private var isFetching = false
     private var lastFetch = Date.distantPast
     private let minInterval: TimeInterval = 0.9
+    /// 곡마다 한 번만 앨범아트를 꺼낸다(이 큐에서만 읽고 쓴다)
+    private var artworkMemo = MacArtworkMemo()
 
     private init() {}
 
@@ -122,7 +124,7 @@ final class MacNowPlayingFetcher {
                     DispatchQueue.main.async { completion?() }
                     return
                 }
-                Self.attachArtworkIfMissing(&info)
+                self.attachArtworkIfMissing(&info)
                 DispatchQueue.main.async {
                     if Self.hasTrackMetadata(info) {
                         self.infoReadAt = Date()
@@ -135,7 +137,7 @@ final class MacNowPlayingFetcher {
             }
 
             if var cached = self.cachedInfo, Self.hasTrackMetadata(cached), !Self.hasArtwork(in: cached) {
-                Self.attachArtworkIfMissing(&cached)
+                self.attachArtworkIfMissing(&cached)
                 DispatchQueue.main.async {
                     if Self.hasArtwork(in: cached) {
                         self.cachedInfo = cached
@@ -261,10 +263,24 @@ final class MacNowPlayingFetcher {
 
     /// JXA/MRNowPlayingRequest 는 Tahoe 에서 앨범아트 바이너리를 못 넘긴다.
     /// 메타데이터와 동일하게 osascript 서브프로세스로 Music 에서 파일 저장 후 읽는다.
-    private static func attachArtworkIfMissing(_ info: inout [String: Any]) {
-        if hasArtwork(in: info) { return }
-        guard let jpeg = fetchMusicArtworkJPEG() else { return }
-        info[SystemMediaRemote.InfoKey.artworkData] = jpeg
+    /// 곡 정보에 앨범아트가 없으면 붙인다. 곡 정보는 1초마다 읽지만 앨범아트는 곡이 바뀔 때만 Music 앱에서 꺼낸다
+    /// (전에는 매번 꺼내 파일로 쓰고 다시 압축했다 — 한 번에 0.2초쯤, Music 앱의 CPU 도 함께 썼다).
+    private func attachArtworkIfMissing(_ info: inout [String: Any]) {
+        if Self.hasArtwork(in: info) { return }
+        guard let key = MacArtworkMemo.key(for: info) else { return }
+        let now = Date()
+        switch artworkMemo.decide(key: key, now: now) {
+        case .use(let jpeg):
+            info[SystemMediaRemote.InfoKey.artworkData] = jpeg
+        case .skip:
+            return
+        case .fetch:
+            let started = Date()
+            let jpeg = Self.fetchMusicArtworkJPEG()
+            artworkMemo.store(key: key, data: jpeg, now: now)
+            DiagnosticsLog.log("art", "Music 앨범아트 읽음 \(jpeg.map { "\($0.count / 1024)KB" } ?? "없음") \(String(format: "%.2f", Date().timeIntervalSince(started)))초")
+            if let jpeg { info[SystemMediaRemote.InfoKey.artworkData] = jpeg }
+        }
     }
 
     private static func fetchMusicArtworkJPEG() -> Data? {
@@ -330,4 +346,40 @@ final class MacNowPlayingFetcher {
         }
     }
     #endif
+}
+
+
+/// Mac 에서 Music 앱의 앨범아트를 곡마다 한 번만 꺼내기 위한 기억.
+/// 같은 곡이면 꺼내 둔 것을 쓰고, 못 꺼냈으면(아직 받는 중인 스트리밍 곡 등) 5초 간격으로 세 번까지만 다시 해 본다.
+struct MacArtworkMemo {
+    enum Decision: Equatable { case use(Data), fetch, skip }
+
+    static let retryInterval: TimeInterval = 5
+    static let maxTries = 3
+
+    private(set) var key: String?
+    private(set) var data: Data?
+    private var tries = 0
+    private var lastTry = Date.distantPast
+
+    /// 곡을 가리는 열쇠(제목·아티스트·앨범). 제목이 없으면 nil
+    static func key(for info: [String: Any]) -> String? {
+        func text(_ k: String) -> String { (info[k] as? String) ?? "" }
+        let title = text(SystemMediaRemote.InfoKey.title)
+        guard !title.isEmpty else { return nil }
+        return [title, text(SystemMediaRemote.InfoKey.artist), text(SystemMediaRemote.InfoKey.album)].joined(separator: "\u{1F}")
+    }
+
+    func decide(key: String, now: Date) -> Decision {
+        guard key == self.key else { return .fetch }
+        if let data { return .use(data) }
+        return tries < Self.maxTries && now.timeIntervalSince(lastTry) >= Self.retryInterval ? .fetch : .skip
+    }
+
+    mutating func store(key: String, data: Data?, now: Date) {
+        if key != self.key { self.key = key; tries = 0 }
+        self.data = data.flatMap { $0.isEmpty ? nil : $0 }
+        tries += 1
+        lastTry = now
+    }
 }

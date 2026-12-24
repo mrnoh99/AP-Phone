@@ -209,6 +209,8 @@
 		E9A4AC480366D524A543781A /* MusicKitCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55960323AEE216791E9FEC5E /* MusicKitCatalog.swift */; };
 		EE10E1DF3AA8BF33EB7FD990 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C7693B2C45A2A10629EE8A0 /* HistoryView.swift */; };
 		EF0C722C29B8E4B9B80ACA9A /* LoadFailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928A7745EDBFDE4C4F4DF620 /* LoadFailureTests.swift */; };
+		C1D2E3F4A5B6071829304A7B /* MacArtworkMemoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D2E3F4A5B6071829304A7C /* MacArtworkMemoTests.swift */; };
+		B1C2D3E4F5A6071829304A6B /* PerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5A6071829304A6C /* PerformanceTests.swift */; };
 		EF39CB9CFA883370FAF7DAA9 /* AppRoleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA27F27C673C27DA885B0823 /* AppRoleTests.swift */; };
 		EF5ECD2BFC83750158DDD9CF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 3A78760A304DBDF35C1C8581 /* PrivacyInfo.xcprivacy */; };
 		F0ACC8D0DFC42360A4628DD6 /* FavoriteLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1776C9615F2F6965811B51CE /* FavoriteLogic.swift */; };
@@ -392,6 +394,8 @@
 		8EF7F55E4D47203BD33788A3 /* PredownloadPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PredownloadPolicy.swift; sourceTree = "<group>"; };
 		91AF4181AC3CB47937783610 /* PublicAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicAPI.swift; sourceTree = "<group>"; };
 		928A7745EDBFDE4C4F4DF620 /* LoadFailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadFailureTests.swift; sourceTree = "<group>"; };
+		C1D2E3F4A5B6071829304A7C /* MacArtworkMemoTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacArtworkMemoTests.swift; sourceTree = "<group>"; };
+		B1C2D3E4F5A6071829304A6C /* PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceTests.swift; sourceTree = "<group>"; };
 		9869D5F4A3E63ABC3E44C49C /* APPhone.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = APPhone.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		996C07CAB41B390E9554EAE9 /* LoudnessNormalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoudnessNormalizer.swift; sourceTree = "<group>"; };
 		9B3FF8E26102FFEADABBA55B /* dst_fram.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = dst_fram.c; sourceTree = "<group>"; };
@@ -686,6 +690,8 @@
 				82D4D6ED337084E1198AA97F /* LANCandidateOrderTests.swift */,
 				D08B05D5AC17028362EA25DA /* ListingBundleTests.swift */,
 				928A7745EDBFDE4C4F4DF620 /* LoadFailureTests.swift */,
+				C1D2E3F4A5B6071829304A7C /* MacArtworkMemoTests.swift */,
+				B1C2D3E4F5A6071829304A6C /* PerformanceTests.swift */,
 				64DA523989E14B7E4FFFE020 /* LoopbackGuardTests.swift */,
 				78CB74B9CF548722C0B3F87D /* LoudnessNormalizerTests.swift */,
 				6588C9E74E75EF1E4BC7728F /* MediaServerTests.swift */,
@@ -1049,6 +1055,8 @@
 				FE7E42A829CB32B8CD0D67B5 /* LANCandidateOrderTests.swift in Sources */,
 				B16D0854277084192AE216A8 /* ListingBundleTests.swift in Sources */,
 				EF0C722C29B8E4B9B80ACA9A /* LoadFailureTests.swift in Sources */,
+				C1D2E3F4A5B6071829304A7B /* MacArtworkMemoTests.swift in Sources */,
+				B1C2D3E4F5A6071829304A6B /* PerformanceTests.swift in Sources */,
 				05B65AEB0FFFB6B35A4638DE /* LoopbackGuardTests.swift in Sources */,
 				489DD9EC4A4D227B1588CAB1 /* LoudnessNormalizerTests.swift in Sources */,
 				543346E6E942796314F4DD04 /* MediaServerTests.swift in Sources */,
@@ -1399,7 +1407,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 220;
+				CURRENT_PROJECT_VERSION = 221;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1479,7 +1487,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 220;
+				CURRENT_PROJECT_VERSION = 221;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 9AWEB9NYHH;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
