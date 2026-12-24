@@ -423,7 +423,8 @@ final class AppModel: ObservableObject {
                 if np.artworkJPEG == nil { np.artworkJPEG = np.artworkPreview ?? np.artworkID.flatMap { self.remotePreview.value(for: $0) } }
                 np.artworkPreview = nil
                 if np.title != self.nowPlaying?.title { self.scheduleDirectPrefetch() }
-                self.nowPlaying = np
+                // 곡 정보는 1초마다 온다. 같은 내용이면 다시 알리지 않는다(알리면 이 값을 보는 화면이 전부 다시 그려진다)
+                if self.nowPlaying != np { self.nowPlaying = np }
                 if !artPending || np.artworkJPEG != nil { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)
                 if self.awaitingPlayback, np.title != self.awaitingFromTitle {

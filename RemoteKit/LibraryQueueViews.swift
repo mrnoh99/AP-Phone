@@ -4,6 +4,61 @@ import SwiftUI
 
 /// 재생 대기열 화면 (#5): 이 컬렉션의 수록곡을 큐처럼 보여주고 반복/셔플을 Apple Music 처럼 조작.
 /// iOS 공개 API 로는 시스템 재생 큐를 읽을 수 없어, "재생될 곡 목록" 을 큐로 보여준다.
+/// 재생 대기열 화면의 맨 위 줄(내비게이션 바 대신): 왼쪽 메뉴 · 가운데 제목 · 오른쪽 버튼들.
+/// 대기열 화면은 NavigationStack 없이 그린다 — iPadOS 17 에서는 그 안의 SwiftUI 버튼·탭이 듣지 않았다.
+struct QueueHeaderBar<Leading: View, Trailing: View>: View {
+    let title: String
+    let tint: Color
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        ZStack {
+            Text(title).font(.headline).lineLimit(1).padding(.horizontal, 90)
+            HStack(spacing: 16) {
+                leading()
+                Spacer(minLength: 0)
+                trailing()
+            }
+            .font(.body)
+            .foregroundStyle(tint)
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+    }
+}
+
+/// 재생 대기열 위의 한 줄: 이전 곡 / 재생·일시정지 / 다음 곡. Apple Music 이든 외장하드(파일)든 지금 재생 중인 쪽으로 보낸다.
+struct QueueTransportRow: View {
+    @ObservedObject var app: AppModel
+    private var isPlaying: Bool { app.nowPlaying?.isPlaying ?? false }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            button("backward.fill", label: "이전 곡") { app.sendCommand(.prev) }
+            button(isPlaying ? "pause.fill" : "play.fill", label: isPlaying ? "일시정지" : "재생") { app.sendPlayPause() }
+            button("forward.fill", label: "다음 곡") { app.sendCommand(.next) }
+        }
+        .foregroundStyle(.white)
+        .background(app.themeAccent.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private func button(_ system: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {   // 진동은 sendCommand 가 낸다
+            Image(systemName: system)
+                .font(.title3)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
 struct QueueView: View {
     @ObservedObject var app: AppModel
     let title: String
@@ -29,9 +84,9 @@ struct QueueView: View {
     @State private var rowHeight: CGFloat = 56
 
     /// 끌어 옮긴 거리(translation)만큼 행을 건너 도착할 위치. 재생 중인 곡(맨 앞) 위로는 갈 수 없다.
-    private func dragTarget(from: Int, translation: CGFloat) -> Int {
+    private func dragTarget(from: Int, translation: CGFloat, count: Int? = nil) -> Int {
         let steps = Int((translation / max(rowHeight, 40)).rounded())
-        return min(max(from + steps, 1), max(managedRows.count - 1, 1))
+        return min(max(from + steps, 1), max((count ?? managedRows.count) - 1, 1))
     }
 
     /// 대기열 항목의 앨범아트: 보관함 곡은 이 폰 썸네일, 스트리밍 곡은 곡 ID 로 받아 온 앨범아트
@@ -95,8 +150,36 @@ struct QueueView: View {
         // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
         QueueLogic.upcoming(app.appQueue, cur: app.queueCurrent)
     }
+    /// 위쪽 줄: ⋯(플레이리스트로 저장·모두 지우기) · 제목 · 선택 · 닫기
+    private var header: some View {
+        QueueHeaderBar(title: title, tint: app.themeAccent) {
+            if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
+                Menu {
+                    Button { showSave = true } label: {
+                        Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
+                    }
+                    if managedRows.count > 1 || !app.appQueueHistory.isEmpty {
+                        Button(role: .destructive) { confirmClear = true } label: {
+                            Label("모두 지우기", systemImage: "trash")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        } trailing: {
+            if managedRows.count > 1 || !app.pendingChain.isEmpty {
+                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
+            }
+            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
+        }
+    }
+
     var body: some View {
-        NavigationStack {
+        // NavigationStack 으로 감싸지 않는다: iPadOS 17 에서는 그 안의 SwiftUI 버튼·탭이 전혀 듣지 않았다(툴바·⋯ 메뉴·스크롤만 동작).
+        VStack(spacing: 0) {
+            header
+            Divider()
             VStack(spacing: 0) {
                 // 반복 / 셔플 토글 (현재 재생에 바로 적용)
                 HStack(spacing: 12) {
@@ -109,6 +192,10 @@ struct QueueView: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
 
+                if items.isEmpty {
+                    // 재생 대기열: 이전 곡 / 재생·일시정지 / 다음 곡
+                    QueueTransportRow(app: app)
+                } else {
                 Button {
                     onPlay(nil, shuffleOn)
                     if !embedded { dismiss() }
@@ -124,18 +211,20 @@ struct QueueView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
-                .disabled(items.isEmpty)
+                }
 
+                // 대기열은 한 번만 계산해 행마다 쓴다(행마다 다시 계산하면 300곡에서 1초마다 9만 번 꼴로 돌았다)
+                let rows = managedRows
                 if selecting {
                     QueueSelectionPanel(sections: selectSections, selected: $selected, tint: app.themeAccent,
                                         onDelete: deleteSelected,
                                         onCancel: { selecting = false; selected = [] })
-                } else if !managedRows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
+                } else if !rows.isEmpty || !app.appQueueHistory.isEmpty || !app.pendingChain.isEmpty || !app.playedFileTracks.isEmpty {
                     ScrollViewReader { _ in
                     List {
-                        if !managedRows.isEmpty {
+                        if !rows.isEmpty {
                         Section {
-                            ForEach(Array(managedRows.enumerated()), id: \.offset) { index, e in
+                            ForEach(Array(rows.enumerated()), id: \.offset) { index, e in
                                 let song = LibraryItem(id: e.id, title: e.title, subtitle: e.artist, storeID: e.storeID)
                                 let isCur = index == 0   // 재생 중인 곡은 항상 맨 앞 한 행(같은 곡이 뒤에 또 있어도 그 행은 재생 중이 아니다)
                                 HStack(spacing: 0) {
@@ -152,7 +241,7 @@ struct QueueView: View {
                                         app.playEntries(Array(managedRows[index...]))
                                     }, fromHere: { Array(managedRows[index...]) }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
                                        moveDown: isCur ? nil : { moveRow(index, by: 1) },
-                                       canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
+                                       canMoveUp: index > 1, canMoveDown: index < rows.count - 1,
                                        onRemove: isCur ? nil : { removeRow(index) })
                                     .foregroundStyle(app.themeAccent)
                                     // 이동 손잡이(≡): 위아래로 끌어 순서를 바꾼다. 재생 중인 곡은 옮기지 않는다.
@@ -187,7 +276,7 @@ struct QueueView: View {
                                 .background(drag?.index == index ? Color.white.opacity(0.10) : Color.clear)
                                 .id("q-\(index)")
                                 .overlay(alignment: dropLineAtTop(index) ? .top : .bottom) {
-                                    if let d = drag, dragTarget(from: d.index, translation: d.y) == index, d.index != index {
+                                    if let d = drag, dragTarget(from: d.index, translation: d.y, count: rows.count) == index, d.index != index {
                                         Rectangle().fill(app.themeAccent).frame(height: 2)
                                     }
                                 }
@@ -202,7 +291,7 @@ struct QueueView: View {
                                         app.playEntries(Array(managedRows[index...]))
                                     }, fromHere: { Array(managedRows[index...]) }, moveUp: isCur ? nil : { moveRow(index, by: -1) },
                                        moveDown: isCur ? nil : { moveRow(index, by: 1) },
-                                       canMoveUp: index > 1, canMoveDown: index < managedRows.count - 1,
+                                       canMoveUp: index > 1, canMoveDown: index < rows.count - 1,
                                        onRemove: isCur ? nil : { removeRow(index) })
                                 }
                             }
@@ -212,9 +301,9 @@ struct QueueView: View {
                                 app.editQueue(ids)
                             }
                         } header: {
-                            Text("재생 대기열 (\(managedRows.count)곡)")
+                            Text("재생 대기열 (\(rows.count)곡)")
                         }
-                        }   // if !managedRows.isEmpty
+                        }   // if !rows.isEmpty
                         PendingChainSection(app: app)
                         // 이미 재생한 곡: 파일(외장하드)과 Apple Music 을 재생한 시각 순서로 한 구역에 보여 준다
                         let played = app.mergedPlayed()
@@ -270,32 +359,6 @@ struct QueueView: View {
                         }
                     }
                     .listStyle(.plain)
-                }
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if managedRows.count > 1 || !app.pendingChain.isEmpty {
-                        Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
-                    }
-                    if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
-                }
-                if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            Button { showSave = true } label: {
-                                Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
-                            }
-                            if managedRows.count > 1 || !app.appQueueHistory.isEmpty {
-                                Button(role: .destructive) { confirmClear = true } label: {
-                                    Label("모두 지우기", systemImage: "trash")
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                    }
                 }
             }
             .confirmationDialog("재생한 \(app.appQueueHistory.count)곡과 대기 중인 \(max(managedRows.count - 1, 0))곡, 이어서 재생 예정 \(app.pendingChain.count)곡을 모두 지울까요? (재생 중인 곡은 남습니다)",

@@ -754,6 +754,12 @@ final class AppleMusicHost: ObservableObject {
             return
         }
         if isFirstAfterFile, stepBackToFile?() == true { return }
+        // Mac: 지금 Music 이 무슨 곡을 재생하는지 이 앱이 알 수 없다(nowPlayingItem 이 비어 있음). 그 상태로 '재생한 곡'에서
+        // 되돌아가면 대기열을 그 한 곡으로 새로 만들어 버려, 그 곡을 못 틀면 Music 이 정지·곡 없음이 됐다. 다음 곡처럼 Music 의 이전 곡을 쓴다.
+        if Platform.isMacLike {
+            music.prev()
+            return
+        }
         if library.playPreviousFromHistory() { return }
         music.prev()
     }

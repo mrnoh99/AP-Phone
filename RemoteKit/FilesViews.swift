@@ -448,7 +448,16 @@ private struct FilesFolderScreen: View {
     }
 
     /// 폴더 앨범아트 메뉴: 이미지 선택 / 온라인에서 다시 찾기 / 제거 (그 폴더 바로 아래 곡 전체, SMB 면 폴더의 cover.jpg)
+    /// 한 줄짜리 하위 메뉴로 묶는다: 펼쳐 두면 폴더 메뉴가 아이폰 화면보다 길어져 아래가 잘렸다(곡 정보가 1초마다 갱신돼 메뉴도 스크롤되지 않았다)
     @ViewBuilder private func folderArtworkMenu(folder: String) -> some View {
+        Menu {
+            folderArtworkItems(folder: folder)
+        } label: {
+            Label("폴더 앨범아트", systemImage: "photo.on.rectangle")
+        }
+    }
+
+    @ViewBuilder private func folderArtworkItems(folder: String) -> some View {
         Button { artFolder = folder; showFolderArtPicker = true } label: {
             Label("폴더 앨범아트 선택…", systemImage: "photo.on.rectangle")
         }
@@ -1117,8 +1126,35 @@ struct FilesQueueView: View {
         switch repeatMode { case 1: return "전체 반복"; case 2: return "한 곡 반복"; default: return "반복 안 함" }
     }
 
+    /// 위쪽 줄: ⋯(플레이리스트로 저장·모두 지우기) · 제목 · 선택 · 닫기
+    private var header: some View {
+        QueueHeaderBar(title: "재생 대기열", tint: app.themeAccent) {
+            if !queue.isEmpty {
+                // Apple Music 대기열 화면과 같은 메뉴: 플레이리스트로 저장 · 모두 지우기
+                Menu {
+                    Button { showSave = true } label: {
+                        Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
+                    }
+                    Button(role: .destructive) { confirmClear = true } label: {
+                        Label("모두 지우기", systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        } trailing: {
+            if !(queue.isEmpty && app.pendingChain.isEmpty) {
+                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
+            }
+            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
+        }
+    }
+
     var body: some View {
-        NavigationStack {
+        // NavigationStack 으로 감싸지 않는다: iPadOS 17 에서는 그 안의 SwiftUI 버튼·탭이 듣지 않았다(QueueView 와 같음).
+        VStack(spacing: 0) {
+            header
+            Divider()
             VStack(spacing: 0) {
                 controls
                 if queue.isEmpty && app.pendingChain.isEmpty && app.appQueueHistory.isEmpty {
@@ -1167,31 +1203,6 @@ struct FilesQueueView: View {
                         .listStyle(.plain)
                         .scrollDisabled(drag != nil || app.queueDragActive)
                         .onPreferenceChange(FilesRowHeightKey.self) { if $0 > 0 { rowHeight = $0 } }
-                    }
-                }
-            }
-            .navigationTitle("재생 대기열")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !(queue.isEmpty && app.pendingChain.isEmpty) {
-                        Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
-                    }
-                    if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
-                }
-                if !queue.isEmpty {
-                    // Apple Music 대기열 화면과 같은 메뉴: 플레이리스트로 저장 · 모두 지우기
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            Button { showSave = true } label: {
-                                Label("플레이리스트로 저장…", systemImage: "text.badge.plus")
-                            }
-                            Button(role: .destructive) { confirmClear = true } label: {
-                                Label("모두 지우기", systemImage: "trash")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
                     }
                 }
             }
@@ -1262,21 +1273,8 @@ struct FilesQueueView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
 
-            Button {
-                Haptics.light()
-                fw.playIndex(0)
-            } label: {
-                Label("처음부터 재생", systemImage: "play.fill")
-                    .font(.callout.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(app.themeAccent.opacity(0.9), in: RoundedRectangle(cornerRadius: 10))
-                    .foregroundStyle(.white)
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
-            .disabled(queue.isEmpty)
+            QueueTransportRow(app: app)
+                .disabled(queue.isEmpty)
         }
     }
 
