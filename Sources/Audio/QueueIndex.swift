@@ -86,6 +86,19 @@ enum QueueIndex {
     }
 }
 
+/// 곡 번호를 모를 때(Mac 은 Music 앱의 지금 곡을 제목으로만 알려 준다) 제목·아티스트로 대기열에서 자리를 찾는다.
+enum QueueTitleMatch {
+    static func index(title: String, artist: String?, in songs: [(title: String, artist: String?)]) -> Int? {
+        func norm(_ s: String?) -> String { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let title = norm(title), artist = norm(artist)
+        guard !title.isEmpty else { return nil }
+        let same = songs.indices.filter { norm(songs[$0].title) == title }
+        if let exact = same.first(where: { norm(songs[$0].artist) == artist }) { return exact }
+        // 아티스트 표기가 다르면(합동 표기 등) 제목이 하나뿐일 때만
+        return same.count == 1 ? same[0] : nil
+    }
+}
+
 /// 셔플한 대기열의 각 자리가 원래 몇 번째였는지. 곡 이름이 아니라 자리로 기억하므로,
 /// 같은 곡이 두 번 있거나 셔플 중에 넣고 빼고 옮겨도 셔플을 끄면 정확한 자리로 돌아간다.
 struct ShuffleOrder: Equatable {
@@ -167,6 +180,12 @@ struct ShuffleMemory: Equatable {
     static func unheard(before index: Int, in keys: [String], heard: [String]) -> IndexSet {
         let heard = Set(heard)
         return IndexSet(keys.indices.filter { $0 < index && !heard.contains(keys[$0]) })
+    }
+
+    /// `items` 에서 새로 넣을 곡(`new`)과 같은 곡을 뺀 것
+    static func leavingOut<T>(_ new: [T], from items: [T], key: (T) -> String) -> [T] {
+        let keys = Set(new.map(key))
+        return items.filter { !keys.contains(key($0)) }
     }
 
     /// 섞은 결과. 곡이 몇 개 안 남아 우연히 원래와 같은 순서가 나오면 다시 섞는다.

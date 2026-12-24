@@ -380,14 +380,17 @@ final class AppleMusicHost: ObservableObject {
     /// 남은 곡의 순서를 아는가 / 남은 곡 / 남은 곡 바꾸기
     var chainKnowsUpcoming: Bool { library.knowsUpcoming }
     func chainUpcoming() -> (current: RemoteChainMusic, upcoming: [RemoteChainMusic])? {
-        library.currentAndUpcoming().map { (current: chainMusic($0.current), upcoming: $0.upcoming.map(chainMusic)) }
+        library.knownCurrentAndUpcoming().map { (current: chainMusic($0.current), upcoming: $0.upcoming.map(chainMusic)) }
     }
     func chainUnheardEarlier() -> (songs: [RemoteChainMusic], positions: IndexSet) {
         let found = library.unheardEarlier()
         return (songs: found.entries.map(chainMusic), positions: found.positions)
     }
     func chainReplaceUpcoming(_ songs: [RemoteChainMusic], dropping earlier: IndexSet) -> Bool {
-        library.replaceUpcoming(songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }, dropping: earlier)
+        let entries = songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }
+        guard library.replaceUpcoming(entries, dropping: earlier) else { return false }
+        if let index = library.playingIndex { macFallbackIndex = index }
+        return true
     }
     func connectShuffle(isOn: @escaping () -> Bool, started: @escaping (_ on: Bool, _ original: [String]) -> Void) {
         isWholeShuffleOn = isOn
@@ -442,6 +445,10 @@ final class AppleMusicHost: ObservableObject {
 
     private func wire() {
         library.nowPlayingHint = { [weak self] in self?.music.current }
+        library.macCurrent = { [weak self] in
+            guard let self, self.appleMusicActive, let np = self.nowPlaying else { return nil }
+            return (cur: QueueLogic.Current(itemID: np.itemID, storeID: np.storeID), playing: np.isPlaying)
+        }
         music.fallbackNowPlaying = { [weak self] in self?.macFallbackMessage() }
         library.onPlaybackStarted = { [weak self] in
             self?.music.publishBurst(force: true)
@@ -487,7 +494,8 @@ final class AppleMusicHost: ObservableObject {
             self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)
             self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
                                         title: enriched.title, artist: enriched.artist)
-            self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID)
+            self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID,
+                                               title: enriched.title, playing: enriched.isPlaying)
             self.library.invalidateQueueIfForeign(itemID: enriched.itemID, storeID: enriched.storeID)
             self.sendNowPlayingToRemote(enriched)
             let key = self.trackKey(enriched)
@@ -619,6 +627,7 @@ final class AppleMusicHost: ObservableObject {
                 skipRequestedAt = at
                 if library.skipToEditedNext() {
                     amStartedAt = at
+                    macFallbackIndex = -1      // 새 대기열의 첫 곡이 되게(macNote 가 1을 더한다)
                 } else {
                     library.noteUserSkip()
                     music.next()
@@ -1015,6 +1024,16 @@ final class AppleMusicHost: ObservableObject {
                 if item.persistentID != 0 { r.itemID = String(item.persistentID) }
                 if item.albumPersistentID != 0 { r.albumID = String(item.albumPersistentID) }
                 if !item.playbackStoreID.isEmpty, item.playbackStoreID != "0" { r.storeID = item.playbackStoreID }
+            }
+        }
+        // Mac: 시스템 플레이어가 곡 번호를 주지 않는다. 이 앱의 대기열에서 제목으로 찾아 채운다(대기열 화면·편집·셔플이 지금 곡을 알게).
+        if Platform.isMacLike, r.itemID == nil, r.storeID == nil,
+           let entry = library.managedEntry(title: msg.title, artist: msg.artist) {
+            if entry.id.hasPrefix(QueueLogic.storePrefix) {
+                r.storeID = String(entry.id.dropFirst(QueueLogic.storePrefix.count))
+            } else {
+                r.itemID = entry.id
+                r.storeID = entry.storeID
             }
         }
         r.output = msg.isPlaying ? Self.currentOutput() : nil

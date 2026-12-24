@@ -287,6 +287,19 @@ final class PlaylistTrashTests: XCTestCase {
     }
 }
 
+final class QueueTitleMatchTests: XCTestCase {
+    private let songs: [(title: String, artist: String?)] = [("Intro", "A"), ("Song", "A"), ("Intro", "B"), ("Solo", nil)]
+
+    func testFindsSongByTitleAndArtist() {
+        XCTAssertEqual(QueueTitleMatch.index(title: "intro ", artist: "b", in: songs), 2)
+        XCTAssertEqual(QueueTitleMatch.index(title: "Song", artist: "A & C", in: songs), 1)     // 제목이 하나뿐
+        XCTAssertEqual(QueueTitleMatch.index(title: "Solo", artist: "", in: songs), 3)
+        XCTAssertNil(QueueTitleMatch.index(title: "Intro", artist: "C", in: songs))              // 어느 쪽인지 모름
+        XCTAssertNil(QueueTitleMatch.index(title: "", artist: "A", in: songs))
+        XCTAssertNil(QueueTitleMatch.index(title: "Other", artist: "A", in: songs))
+    }
+}
+
 final class ShuffleMemoryTests: XCTestCase {
     private func restore(_ items: [String], current: String?, original: [String]) -> [String] {
         ShuffleMemory(original: original).restoring(items, current: current) { $0 }
@@ -321,6 +334,11 @@ final class ShuffleMemoryTests: XCTestCase {
         XCTAssertEqual(mixed.first, 4)
         XCTAssertEqual(mixed.sorted(), Array(0..<6))
         XCTAssertEqual(ShuffleMemory.startOrder(count: 6, start: nil, shuffle: true).sorted(), Array(0..<6))
+    }
+
+    func testReplayingAListDoesNotPileUp() {
+        XCTAssertEqual(ShuffleMemory.leavingOut(["a", "b"], from: ["b", "c", "a", "b"]) { $0 }, ["c"])
+        XCTAssertEqual(ShuffleMemory.leavingOut([], from: ["a"]) { $0 }, ["a"])
     }
 
     func testLeftoverSystemShuffleDoesNotBlockTheButton() {

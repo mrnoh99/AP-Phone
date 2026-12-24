@@ -270,7 +270,18 @@ final class MusicLibraryProvider {
     private static func thumb(_ item: MPMediaItem?, size: CGFloat = 72, quality: CGFloat = 0.55) -> Data? {
         guard let art = item?.artwork,
               let img = art.image(at: CGSize(width: size, height: size)) else { return nil }
-        return img.jpegData(compressionQuality: quality)
+        // Mac 은 크기를 무시하고 원본(수천 픽셀)을 준다 — 그대로 보내면 목록 한 화면의 그림이 10MB 를 넘는다
+        let limit = size < 100 ? size * 3 : size * 1.5
+        let pixels = max(img.size.width, img.size.height) * img.scale
+        guard pixels > limit else { return img.jpegData(compressionQuality: quality) }
+        let ratio = limit / pixels * img.scale
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let target = CGSize(width: max(1, (img.size.width * ratio).rounded()), height: max(1, (img.size.height * ratio).rounded()))
+        return UIGraphicsImageRenderer(size: target, format: format)
+            .image { _ in img.draw(in: CGRect(origin: .zero, size: target)) }
+            .jpegData(compressionQuality: quality)
     }
 
     /// 지연 요청된 썸네일 생성 (플레이리스트/폴더/곡 ID). 백그라운드에서 호출.
@@ -904,28 +915,46 @@ final class MusicLibraryProvider {
         return ShuffleMemory.startOrder(count: ids.count, start: start, shuffle: mix)
     }
 
-    /// 지금 곡과 그 뒤의 순서를 이 앱이 아는가(알아야 섞을 수 있다)
-    var knowsUpcoming: Bool {
-        guard MPMediaLibrary.authorizationStatus() == .authorized, !queueTailUnknown, let cur = player.nowPlayingItem else { return false }
-        return managedIndex(of: cur) != nil
+    /// Mac: 시스템 플레이어가 지금 곡을 알려 주지 않을 때가 있어(nowPlayingItem 이 빔) 화면에 올라온 곡 정보를 쓴다.
+    var macCurrent: (() -> (cur: QueueLogic.Current, playing: Bool)?)?
+
+    private var playingCurrent: QueueLogic.Current? {
+        if Platform.isMacLike, let cur = macCurrent?()?.cur, QueueLogic.index(of: cur, in: managedQueue) != nil { return cur }
+        guard let item = player.nowPlayingItem else { return nil }
+        let store = item.playbackStoreID
+        return QueueLogic.Current(itemID: String(item.persistentID), storeID: (store.isEmpty || store == "0") ? nil : store)
     }
 
-    private func managedIndex(of item: MPMediaItem) -> Int? {
-        let store = item.playbackStoreID
-        return QueueLogic.index(of: QueueLogic.Current(itemID: String(item.persistentID),
-                                                       storeID: (store.isEmpty || store == "0") ? nil : store), in: managedQueue)
+    /// 지금 곡이 대기열의 몇 번째인지. 대기열에 없거나 무슨 곡인지 모르면 nil.
+    var playingIndex: Int? { playingCurrent.flatMap { QueueLogic.index(of: $0, in: managedQueue) } }
+
+    /// 제목·아티스트로 찾은 대기열 항목(곡 번호를 모르는 Mac 용)
+    func managedEntry(title: String, artist: String?) -> QueueEntry? {
+        QueueTitleMatch.index(title: title, artist: artist, in: managedQueue.map { (title: $0.title, artist: $0.artist) })
+            .map { managedQueue[$0] }
+    }
+
+    /// 지금 곡과 그 뒤의 순서를 이 앱이 아는가(알아야 섞을 수 있다)
+    var knowsUpcoming: Bool {
+        MPMediaLibrary.authorizationStatus() == .authorized && !queueTailUnknown && playingIndex != nil
+    }
+
+    /// 순서를 아는 대기열의 지금 곡과 남은 곡(셔플용)
+    func knownCurrentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
+        guard knowsUpcoming, let i = playingIndex else { return nil }
+        return (managedQueue[i], Array(managedQueue[(i + 1)...]))
     }
 
     /// 지금 곡 앞에 있지만 아직 듣지 않은 곡(목록 중간부터 재생했을 때)과 그 자리
     func unheardEarlier() -> (entries: [QueueEntry], positions: IndexSet) {
-        guard knowsUpcoming, let cur = player.nowPlayingItem, let i = managedIndex(of: cur) else { return ([], []) }
+        guard knowsUpcoming, let i = playingIndex else { return ([], []) }
         let positions = ShuffleMemory.unheard(before: i, in: managedQueue.map(\.id), heard: history.suffix(i + 1).map(\.id))
         return (positions.map { managedQueue[$0] }, positions)
     }
 
     /// 지금 곡 뒤에 남은 곡들을 이 곡들로 바꾼다(`earlier` 자리의 앞쪽 곡은 뺀다). 시스템 큐에는 다른 편집처럼 곡이 넘어갈 때 적용된다.
     func replaceUpcoming(_ entries: [QueueEntry], dropping earlier: IndexSet) -> Bool {
-        guard knowsUpcoming, let cur = player.nowPlayingItem, let i = managedIndex(of: cur) else { return false }
+        guard knowsUpcoming, let i = playingIndex else { return false }
         let hadMore = i + 1 < managedQueue.count
         let kept = managedQueue.indices.filter { $0 <= i && !earlier.contains($0) }.map { managedQueue[$0] }
         let newQueue = kept + entries
@@ -943,9 +972,8 @@ final class MusicLibraryProvider {
     /// 대기열을 고친 뒤 아직 시스템 큐에 적용하기 전에 '다음 곡'을 눌렀다: 고친 순서의 다음 곡을 바로 재생한다
     /// (시스템 큐로 넘기면 옛 다음 곡이 잠깐 들린다). 해당하지 않으면 false.
     func skipToEditedNext() -> Bool {
-        guard let anchor = dirtyAnchorID, player.playbackState == .playing, let cur = player.nowPlayingItem else { return false }
-        let store = cur.playbackStoreID
-        let current = QueueLogic.Current(itemID: String(cur.persistentID), storeID: (store.isEmpty || store == "0") ? nil : store)
+        let playing = Platform.isMacLike ? macCurrent?()?.playing == true : player.playbackState == .playing
+        guard playing, let anchor = dirtyAnchorID, let current = playingCurrent else { return false }
         guard current.matches(anchor), let entries = QueueLogic.entriesAfter(anchor: anchor, in: managedQueue),
               let next = entries.first else { return false }
         noteReplaced(current, by: next)
@@ -1389,10 +1417,7 @@ final class MusicLibraryProvider {
     /// 건드리지 않는다. systemMusicPlayer 에는 항목 삭제·이동 API 가 없어 큐를 다시 만들어야 하는데 그러면 지금 곡이 멈칫하므로,
     /// 곡이 넘어가는 순간(applyPendingQueueEdit)에 적용한다. 메인 스레드에서 호출.
     func setQueueOrder(_ ids: [String]) -> Bool {
-        guard MPMediaLibrary.authorizationStatus() == .authorized, let cur = player.nowPlayingItem else { return false }
-        let store = cur.playbackStoreID
-        let current = QueueLogic.Current(itemID: String(cur.persistentID),
-                                         storeID: (store.isEmpty || store == "0") ? nil : store)
+        guard MPMediaLibrary.authorizationStatus() == .authorized, let current = playingCurrent else { return false }
         guard let newQueue = QueueLogic.applying(order: ids, to: managedQueue, cur: current),
               let start = QueueLogic.index(of: current, in: newQueue) else { return false }
         if newQueue == managedQueue { return true }
@@ -1408,13 +1433,17 @@ final class MusicLibraryProvider {
     /// 편집한 대기열에 이어질 곡이 없어 이 앱이 재생을 멈췄을 때 불린다.
     var onManagedQueueExhausted: (() -> Void)?
 
-    func applyPendingQueueEdit(itemID: String?, storeID: String?) {
+    func applyPendingQueueEdit(itemID: String?, storeID: String?, title: String, playing: Bool) {
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { [weak self] in self?.applyPendingQueueEdit(itemID: itemID, storeID: storeID) }
+            DispatchQueue.main.async { [weak self] in
+                self?.applyPendingQueueEdit(itemID: itemID, storeID: storeID, title: title, playing: playing)
+            }
             return
         }
         guard let anchor = dirtyAnchorID else { return }
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        // Mac: 곡 정보가 잠깐 비는 것은 곡이 넘어간 것이 아니다
+        if Platform.isMacLike, !cur.isKnown, title.isEmpty || title == "재생 중인 곡 없음" || PlaceholderTitle.isPlaceholder(title) { return }
         if cur.matches(anchor) { return }   // 아직 같은 곡
         dirtyAnchorID = nil
         guard let entries = QueueLogic.entriesAfter(anchor: anchor, in: managedQueue) else { return }
@@ -1430,7 +1459,7 @@ final class MusicLibraryProvider {
         // 시스템이 넘어간 곡이 이미 편집한 순서의 다음 곡이면 재생 위치를 지키고, 아니면 처음부터 시작한다
         let alreadyRight = cur.matches(entries[0].id)
         let position = alreadyRight ? player.currentPlaybackTime : 0
-        let wasPlaying = player.playbackState == .playing
+        let wasPlaying = Platform.isMacLike ? playing : player.playbackState == .playing   // Mac 의 재생 상태 값은 믿을 수 없다
         managedQueueSetAt = Date()   // 방금 큐를 다시 만들었으니 '앱이 만든 재생이 아니다' 판정을 잠시 미룬다
         lastNow = nil                // 곡 사이에 잠깐 재생된 옛 다음 곡을 '재생한 곡'에 넣지 않는다
         AppLog.shared.add("대기열", "곡 전환 — 편집한 순서 적용 (\(entries.count)곡, 구간 \(descriptors.count)개)")

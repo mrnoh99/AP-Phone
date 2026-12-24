@@ -2269,7 +2269,12 @@ extension RemoteControlServer {
         return ShuffleMemory.isOn(own: shuffleOn, knowsOrder: musicKnowsUpcoming?() == true, system: musicSystemShuffle?() == true)
     }
 
-    func toggleShuffle() { setShuffle(!isShuffleOn) }
+    func toggleShuffle() {
+        let on = isShuffleOn
+        AppLog.shared.add("대기열", "셔플 버튼 — 지금 \(on ? "켜짐" : "꺼짐") (앱 \(shuffleOn ? "켜짐" : "꺼짐"), 엔진 \(activeEngine == .files ? "파일" : "Apple Music")"
+            + (activeEngine == .music ? ", 시스템 \(musicSystemShuffle?() == true ? "켜짐" : "꺼짐"), 순서 \(musicKnowsUpcoming?() == true ? "앎" : "모름")" : "") + ")")
+        setShuffle(!on)
+    }
 
     private func setShuffle(_ on: Bool) {
         guard on != isShuffleOn else { return }
@@ -2550,6 +2555,15 @@ extension RemoteControlServer {
         var items = fresh(incoming)
         guard !items.isEmpty else { return }
         if shuffle == false { setShuffle(false) }
+        if !keepOrder, items.count > 1 {
+            // 같은 목록을 다시 재생하면(셔플 재생을 거듭 누르는 등) 아직 남아 있는 같은 곡은 빼고 넣는다. 두면 누를 때마다 목록이 통째로 쌓인다
+            let rest = remainingItems()
+            let kept = ShuffleMemory.leavingOut(items, from: rest, key: Self.shuffleKey)
+            if kept.count != rest.count { replaceRemaining(kept) }
+            if shuffleOn {
+                shuffleMemory.original = ShuffleMemory.leavingOut(items.map(Self.shuffleKey), from: shuffleMemory.original) { $0 }
+            }
+        }
         if !keepOrder, shuffle ?? shuffleOn {
             let before = shuffleOn ? shuffleMemory.original : currentAndRemainingKeys(remainingItems())
             shuffleMemory.original = items.map(Self.shuffleKey) + before
