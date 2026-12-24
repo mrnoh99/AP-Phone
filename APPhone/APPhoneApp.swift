@@ -106,6 +106,17 @@ struct APPhoneApp: App {
                     remoteServer.musicStash = { [weak appleMusic] in appleMusic?.chainStash() ?? (nil, []) }
                     remoteServer.musicPlayNowKeepQueue = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs, keepQueue: true) }
                     remoteServer.musicEnqueue = { [weak appleMusic] songs, next in appleMusic?.chainEnqueue(songs, next: next) }
+                    // 셔플은 두 엔진을 합친 대기열 전체에 하나로
+                    remoteServer.musicKnowsUpcoming = { [weak appleMusic] in appleMusic?.chainKnowsUpcoming ?? false }
+                    remoteServer.musicUpcoming = { [weak appleMusic] in appleMusic?.chainUpcoming() }
+                    remoteServer.musicReplaceUpcoming = { [weak appleMusic] songs, earlier in appleMusic?.chainReplaceUpcoming(songs, dropping: earlier) ?? false }
+                    remoteServer.musicUnheardEarlier = { [weak appleMusic] in appleMusic?.chainUnheardEarlier() ?? ([], []) }
+                    remoteServer.musicSystemShuffle = { [weak appleMusic] in appleMusic?.isSystemShuffleOn ?? false }
+                    remoteServer.setMusicSystemShuffle = { [weak appleMusic] on in appleMusic?.setSystemShuffle(on) }
+                    remoteServer.musicShuffleChanged = { [weak appleMusic] in appleMusic?.shuffleDidChange() }
+                    appleMusic.toggleWholeShuffle = { [weak remoteServer] in remoteServer?.toggleShuffle() }
+                    appleMusic.connectShuffle(isOn: { [weak remoteServer] in remoteServer?.shuffleOn ?? false },
+                                              started: { [weak remoteServer] on, original in remoteServer?.musicShuffleStarted(on, original: original) })
                     appleMusic.healExtra = { [weak remoteServer] in remoteServer?.refreshListenerAfterBackground(force: false) }
                     appleMusic.start()
                 }

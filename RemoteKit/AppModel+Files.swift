@@ -125,7 +125,8 @@ extension AppModel {
 
     /// 파일 곡을 '지금 재생': 재생 중인 대기열을 지우지 않고 새 곡을 맨 앞(지금 곡 자리)에 넣는다.
     /// 남은 곡은 그 뒤에 이어지고 듣던 곡은 다시 나오지 않는다(Apple Music 이 재생 중이어도 같다). 순서 처리는 이 폰가 한다.
-    func playFilesNow(_ tracks: [FWRemoteQueueTrack]) {
+    /// `shuffle`: true 섞어서 / false 순서대로 / nil 지금 셔플 상태대로
+    func playFilesNow(_ tracks: [FWRemoteQueueTrack], shuffle: Bool? = nil) {
         guard !tracks.isEmpty else { return }
         guard fw.isConnected else {
             showToast("⚠️ 이 앱의 플레이어와 연결되어 있지 않습니다. 앱을 다시 실행해 주세요")
@@ -134,7 +135,7 @@ extension AppModel {
         let hadQueue = hasPlayingQueue
         Haptics.light()
         prepareFilesEngine()
-        fw.chainPlayNow(tracks.map { FWRemoteChainItem(file: $0) })
+        fw.chainPlayNow(tracks.map { FWRemoteChainItem(file: $0) }, shuffle: shuffle)
         withAnimation { showNowPlaying = true }
         if hadQueue { showToast("지금 재생: 남은 대기열은 이 뒤에 이어집니다") }
     }

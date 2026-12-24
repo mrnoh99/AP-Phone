@@ -355,10 +355,41 @@ final class AppleMusicHost: ObservableObject {
         MPMusicPlayerController.systemMusicPlayer.currentPlaybackTime = t
         sendPosition()
     }
-    func uiToggleShuffle() {
-        let sp = MPMusicPlayerController.systemMusicPlayer
-        sp.shuffleMode = (sp.shuffleMode == .off) ? .songs : .off
+    func uiToggleShuffle() { toggleShuffle() }
+
+    /// 셔플은 파일과 Apple Music 이 섞인 대기열 전체에 하나로 걸린다(RemoteControlServer 가 맡는다. AllPlayerApp 이 연결).
+    var toggleWholeShuffle: (() -> Void)?
+    var isWholeShuffleOn: (() -> Bool)?
+
+    private func toggleShuffle() {
+        if let toggleWholeShuffle { toggleWholeShuffle() } else { setSystemShuffle(!isSystemShuffleOn) }
         sendEnrichedNowPlaying()
+    }
+
+    /// 시스템 플레이어의 셔플: Music 앱에서 시작한 재생처럼 이 앱이 순서를 모를 때만 쓴다.
+    var isSystemShuffleOn: Bool { MPMusicPlayerController.systemMusicPlayer.shuffleMode != .off }
+    func setSystemShuffle(_ on: Bool) {
+        guard on != isSystemShuffleOn else { return }
+        MPMusicPlayerController.systemMusicPlayer.shuffleMode = on ? .songs : .off
+    }
+    func shuffleDidChange() { sendEnrichedNowPlaying() }
+
+    /// 남은 곡의 순서를 아는가 / 남은 곡 / 남은 곡 바꾸기
+    var chainKnowsUpcoming: Bool { library.knowsUpcoming }
+    func chainUpcoming() -> (current: RemoteChainMusic, upcoming: [RemoteChainMusic])? {
+        library.currentAndUpcoming().map { (current: chainMusic($0.current), upcoming: $0.upcoming.map(chainMusic)) }
+    }
+    func chainUnheardEarlier() -> (songs: [RemoteChainMusic], positions: IndexSet) {
+        let found = library.unheardEarlier()
+        return (songs: found.entries.map(chainMusic), positions: found.positions)
+    }
+    func chainReplaceUpcoming(_ songs: [RemoteChainMusic], dropping earlier: IndexSet) -> Bool {
+        library.replaceUpcoming(songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }, dropping: earlier)
+    }
+    func connectShuffle(isOn: @escaping () -> Bool, started: @escaping (_ on: Bool, _ original: [String]) -> Void) {
+        isWholeShuffleOn = isOn
+        library.shuffleWanted = isOn
+        library.shuffleStarted = started
     }
     func uiCycleRepeat() {
         let sp = MPMusicPlayerController.systemMusicPlayer
@@ -583,8 +614,12 @@ final class AppleMusicHost: ObservableObject {
             } else {
                 let at = Date()
                 skipRequestedAt = at
-                library.noteUserSkip()
-                music.next()
+                if library.skipToEditedNext() {
+                    amStartedAt = at
+                } else {
+                    library.noteUserSkip()
+                    music.next()
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
                     guard let self, self.skipRequestedAt == at else { return }
                     let left = self.library.currentAndUpcoming()?.upcoming.count
@@ -604,8 +639,7 @@ final class AppleMusicHost: ObservableObject {
             sp.repeatMode = Self.nextRepeat(sp.repeatMode)
             sendEnrichedNowPlaying()
         case .toggleShuffle:
-            sp.shuffleMode = (sp.shuffleMode == .off) ? .songs : .off
-            sendEnrichedNowPlaying()
+            toggleShuffle()
         case .seek:
             if let t = cmd.seekTime {
                 sp.currentPlaybackTime = t
@@ -617,7 +651,12 @@ final class AppleMusicHost: ObservableObject {
                 self?.multipeer.send(Packet(library: list))
             }
         case .playLibrary:
-            guard let req = cmd.play else { return }
+            guard var req = cmd.play else { return }
+            if let queue = req.queue, !queue.isEmpty, req.keepQueue != true, req.shuffle == nil, isWholeShuffleOn?() == true {
+                // 셔플이 켜져 있으면 고른 곡부터 재생하고 나머지는 섞는다
+                library.shuffleStarted?(true, queue.map(\.id))
+                req.queue = ShuffleMemory.startOrder(count: queue.count, start: 0, shuffle: true).map { queue[$0] }
+            }
             library.play(req)
         case .enqueueNext, .enqueueLater:
             guard let e = cmd.enqueue else { return }
@@ -977,7 +1016,7 @@ final class AppleMusicHost: ObservableObject {
         }
         r.output = msg.isPlaying ? Self.currentOutput() : nil
         r.repeatMode = Self.repeatCode(sp.repeatMode)
-        r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
+        r.shuffleMode = (isWholeShuffleOn?() ?? false) || sp.shuffleMode != .off ? 1 : 0
         r.sourceApp = musicSource.rawValue
         if PlaceholderTitle.isPlaceholder(msg.title) {
             r.catalog = nil

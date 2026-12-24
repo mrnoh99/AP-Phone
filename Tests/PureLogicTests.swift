@@ -286,3 +286,47 @@ final class PlaylistTrashTests: XCTestCase {
         XCTAssertEqual(out.map(\.playlist.name), ["a"])
     }
 }
+
+final class ShuffleMemoryTests: XCTestCase {
+    private func restore(_ items: [String], current: String?, original: [String]) -> [String] {
+        ShuffleMemory(original: original).restoring(items, current: current) { $0 }
+    }
+
+    func testTurningOffGoesOnFromCurrentSong() {
+        // 1~5 를 섞어 3 을 듣는 중: 4, 5 다음에 앞쪽의 1, 2 — 안 들은 곡을 빠뜨리지 않는다
+        XCTAssertEqual(restore(["5", "1", "4", "2"], current: "3", original: ["1", "2", "3", "4", "5"]), ["4", "5", "1", "2"])
+        XCTAssertEqual(restore(["2", "1"], current: nil, original: ["1", "2"]), ["1", "2"])
+        XCTAssertEqual(restore([], current: "1", original: []), [])
+    }
+
+    func testAddedAndRepeatedSongs() {
+        XCTAssertEqual(restore(["c", "x", "b"], current: "a", original: ["a", "b", "c"]), ["x", "b", "c"])   // x 는 기억에 없는 곡
+        XCTAssertEqual(restore(["a", "c", "b"], current: "a", original: ["a", "b", "a", "c"]), ["b", "a", "c"])
+        XCTAssertEqual(restore(["b", "a"], current: "z", original: []), ["b", "a"])
+    }
+
+    func testMixingChangesTheOrderAndKeepsSongs() {
+        for songs in [["a", "b"], ["a", "b", "c"], (0..<30).map(String.init)] {
+            let out = ShuffleMemory.mixed(songs) { $0 }
+            XCTAssertNotEqual(out, songs)
+            XCTAssertEqual(out.sorted(), songs.sorted())
+        }
+        XCTAssertEqual(ShuffleMemory.mixed(["a"]) { $0 }, ["a"])
+        XCTAssertEqual(ShuffleMemory.mixed(["a", "a"]) { $0 }, ["a", "a"])
+    }
+
+    func testStartOrderPlaysChosenSongFirst() {
+        XCTAssertEqual(ShuffleMemory.startOrder(count: 4, start: 2, shuffle: false), [0, 1, 2, 3])
+        let mixed = ShuffleMemory.startOrder(count: 6, start: 4, shuffle: true)
+        XCTAssertEqual(mixed.first, 4)
+        XCTAssertEqual(mixed.sorted(), Array(0..<6))
+        XCTAssertEqual(ShuffleMemory.startOrder(count: 6, start: nil, shuffle: true).sorted(), Array(0..<6))
+    }
+
+    func testOnlyUnheardSongsBeforeTheCurrentOneJoin() {
+        let queue = ["1", "2", "3", "4"]
+        XCTAssertEqual(ShuffleMemory.unheard(before: 3, in: queue, heard: []), IndexSet([0, 1, 2]))      // 네 번째 곡부터 재생
+        XCTAssertEqual(ShuffleMemory.unheard(before: 3, in: queue, heard: ["3", "2"]), IndexSet([0]))
+        XCTAssertTrue(ShuffleMemory.unheard(before: 0, in: queue, heard: []).isEmpty)
+    }
+}

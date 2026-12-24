@@ -1187,7 +1187,11 @@ final class FWPlayerClient: ObservableObject {
 
     func setChain(_ runs: [FWRemoteChainRun]) { send(.setChain(runs: runs)) }
     func chainAdd(_ items: [FWRemoteChainItem], placement: String) { send(.chainAdd(items: items, placement: placement)) }
-    func chainPlayNow(_ items: [FWRemoteChainItem]) { send(.chainPlayNow(items: items)) }
+    /// `shuffle`: true 섞어서 / false 순서대로 / nil 지금 셔플 상태대로. 예전 본체는 이 값을 모르므로 여기서 섞어 보낸다.
+    func chainPlayNow(_ items: [FWRemoteChainItem], shuffle: Bool? = nil) {
+        let knows = (state?.protocolVersion ?? 0) >= 27
+        send(.chainPlayNow(items: shuffle == true && !knows ? items.shuffled() : items, shuffle: knows ? shuffle : nil))
+    }
     /// 화면은 먼저 바꾸고(낙관적 갱신) 이 폰에 알린다. 이 폰가 보내는 목록이 곧 정답으로 덮어쓴다.
     func chainRemove(_ ids: [String]) {
         let set = Set(ids)
@@ -1323,6 +1327,7 @@ final class FWPlayerClient: ObservableObject {
         if v < 24 { m.append("파일 목록에서 골라 한꺼번에 미리 받기(폴더 포함)") }
         if v < 25 { m.append("재생 대기열 곡의 준비 비율 표시") }
         if v < 26 { m.append("파일 우선 재생(같은 곡 파일 찾기)") }
+        if v < 27 { m.append("대기열 전체 셔플") }
         return m
     }
 

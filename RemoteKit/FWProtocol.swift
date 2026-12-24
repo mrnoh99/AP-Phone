@@ -22,7 +22,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 26
+let fwRemoteProtocolVersion = 27
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -473,7 +473,8 @@ enum FWRemoteCommand: Codable, Hashable {
     // placement: "next"(지금 곡 바로 다음) / "later"(맨 뒤)
     case chainAdd(items: [FWRemoteChainItem], placement: String)
     /// 지금 재생: 바로 재생하고, 아직 재생하지 않은 곡들을 그 뒤에 잇는다(듣던 곡은 다시 넣지 않는다)
-    case chainPlayNow(items: [FWRemoteChainItem])
+    /// `shuffle`(프로토콜 27): true 섞고 셔플을 켬 / false 순서대로 두고 셔플을 끔 / nil 지금 셔플 상태대로
+    case chainPlayNow(items: [FWRemoteChainItem], shuffle: Bool? = nil)
     case chainRemove(ids: [String])
     case chainMove(id: String, toIndex: Int)
     case chainClear

@@ -888,6 +888,70 @@ final class MusicLibraryProvider {
         }
     }
 
+    /// 셔플이 켜져 있는가 / 목록을 새로 재생하며 셔플을 켜거나 껐다(섞기 전 순서의 곡 ID). 셔플은 대기열을 실제로 섞어서 하고,
+    /// 시스템 플레이어의 셔플은 쓰지 않는다 — 켜 두면 화면의 대기열과 다른 곡이 나온다.
+    var shuffleWanted: (() -> Bool)?
+    var shuffleStarted: ((_ on: Bool, _ original: [String]) -> Void)?
+
+    private func systemShuffleOff() {
+        if player.shuffleMode != .off { player.shuffleMode = .off }
+    }
+
+    /// 목록을 새로 재생할 때의 순서. 요청이 셔플을 정하지 않았으면 지금 셔플 상태를 따른다.
+    private func startOrder(_ request: PlayLibraryRequest, ids: [String], start: Int?) -> [Int] {
+        let mix = request.shuffle ?? (shuffleWanted?() ?? false)
+        if mix || request.shuffle != nil { shuffleStarted?(mix, ids) }
+        return ShuffleMemory.startOrder(count: ids.count, start: start, shuffle: mix)
+    }
+
+    /// 지금 곡과 그 뒤의 순서를 이 앱이 아는가(알아야 섞을 수 있다)
+    var knowsUpcoming: Bool {
+        guard MPMediaLibrary.authorizationStatus() == .authorized, !queueTailUnknown, let cur = player.nowPlayingItem else { return false }
+        return managedIndex(of: cur) != nil
+    }
+
+    private func managedIndex(of item: MPMediaItem) -> Int? {
+        let store = item.playbackStoreID
+        return QueueLogic.index(of: QueueLogic.Current(itemID: String(item.persistentID),
+                                                       storeID: (store.isEmpty || store == "0") ? nil : store), in: managedQueue)
+    }
+
+    /// 지금 곡 앞에 있지만 아직 듣지 않은 곡(목록 중간부터 재생했을 때)과 그 자리
+    func unheardEarlier() -> (entries: [QueueEntry], positions: IndexSet) {
+        guard knowsUpcoming, let cur = player.nowPlayingItem, let i = managedIndex(of: cur) else { return ([], []) }
+        let positions = ShuffleMemory.unheard(before: i, in: managedQueue.map(\.id), heard: history.suffix(i + 1).map(\.id))
+        return (positions.map { managedQueue[$0] }, positions)
+    }
+
+    /// 지금 곡 뒤에 남은 곡들을 이 곡들로 바꾼다(`earlier` 자리의 앞쪽 곡은 뺀다). 시스템 큐에는 다른 편집처럼 곡이 넘어갈 때 적용된다.
+    func replaceUpcoming(_ entries: [QueueEntry], dropping earlier: IndexSet) -> Bool {
+        guard knowsUpcoming, let cur = player.nowPlayingItem, let i = managedIndex(of: cur) else { return false }
+        let hadMore = i + 1 < managedQueue.count
+        let kept = managedQueue.indices.filter { $0 <= i && !earlier.contains($0) }.map { managedQueue[$0] }
+        let newQueue = kept + entries
+        guard newQueue != managedQueue else { return true }
+        if hadMore || dirtyAnchorID != nil {
+            if dirtyAnchorID == nil { dirtyAnchorID = managedQueue[i].id }
+        } else {
+            // 뒤에 아무것도 없으면 곡이 넘어가는 순간이 오지 않으므로 시스템 큐에 바로 붙인다
+            makeDescriptors(entries).forEach { player.append($0) }
+        }
+        managedQueue = newQueue
+        return true
+    }
+
+    /// 대기열을 고친 뒤 아직 시스템 큐에 적용하기 전에 '다음 곡'을 눌렀다: 고친 순서의 다음 곡을 바로 재생한다
+    /// (시스템 큐로 넘기면 옛 다음 곡이 잠깐 들린다). 해당하지 않으면 false.
+    func skipToEditedNext() -> Bool {
+        guard let anchor = dirtyAnchorID, player.playbackState == .playing, let cur = player.nowPlayingItem else { return false }
+        let store = cur.playbackStoreID
+        let current = QueueLogic.Current(itemID: String(cur.persistentID), storeID: (store.isEmpty || store == "0") ? nil : store)
+        guard current.matches(anchor), let entries = QueueLogic.entriesAfter(anchor: anchor, in: managedQueue),
+              let next = entries.first else { return false }
+        noteReplaced(current, by: next)
+        return play(PlayLibraryRequest(category: .songLibrary, queue: entries))
+    }
+
     /// 메인 스레드에서 호출. 큐를 바꾸고 재생을 시작한다. 성공 여부 반환.
     ///
     /// systemMusicPlayer 는 setQueue 직후의 `nowPlayingItem` 지정이나 `startItemID` 를 무시하고 첫 곡부터
@@ -904,6 +968,7 @@ final class MusicLibraryProvider {
         if let entries = request.queue, request.keepQueue != true, request.shuffle == nil,
            let prepared, prepared == entries, player.nowPlayingItem != nil {
             lastPlayedPlaylistID = nil
+            systemShuffleOff()
             managedQueue = entries
             playGeneration += 1
             player.play()
@@ -912,8 +977,8 @@ final class MusicLibraryProvider {
         }
 
         // 지정한 곡들(보관함/스트리밍 섞임)을 그대로 큐로 재생: '지금 재생' · '여기서부터 재생'
-        if let entries = request.queue, !entries.isEmpty {
-            if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
+        if let given = request.queue, !given.isEmpty {
+            let entries = request.shuffle == nil ? given : startOrder(request, ids: given.map(\.id), start: nil).map { given[$0] }
             lastPlayedPlaylistID = nil
             // 재생한 곡 목록에서 '여기부터 재생': 대기열 맨 앞으로 옮겨지는 곡들을 재생한 곡 목록에서 뺀다(다시 들으면 또 쌓인다)
             if let from = request.trimHistoryFrom, let first = entries.first {
@@ -937,6 +1002,7 @@ final class MusicLibraryProvider {
             }
             let descriptors = makeDescriptors(finalEntries)
             guard let first = descriptors.first else { return false }
+            systemShuffleOff()
             managedQueue = finalEntries
             player.setQueue(with: first)
             startPlayback(isCorrect: { true }, fix: {}, afterPrepare: { [weak self] in
@@ -946,19 +1012,21 @@ final class MusicLibraryProvider {
         }
 
         // 임의의 store ID 목록(플레이리스트 등)을 그대로 큐로 재생
-        if let storeIDs = request.storeIDs, !storeIDs.isEmpty {
-            if let shuffle = request.shuffle { player.shuffleMode = shuffle ? .songs : .off }
+        if let given = request.storeIDs, !given.isEmpty {
+            let target = request.itemID.map { id in
+                id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : id
+            }
+            let order = startOrder(request, ids: given.map { Self.storePrefix + $0 }, start: target.flatMap { given.firstIndex(of: $0) })
+            let storeIDs = order.map { given[$0] }
+            systemShuffleOff()
             lastPlayedPlaylistID = nil
             // 대기열 화면에 곡을 보여 주려고 기록한다(제목이 함께 왔을 때만. 없으면 예전처럼 비움)
-            if let titles = request.storeTitles, titles.count == storeIDs.count {
-                managedQueue = zip(storeIDs, titles).map {
-                    QueueEntry(id: Self.storePrefix + $0.0, title: $0.1, artist: request.storeArtist)
+            if let titles = request.storeTitles, titles.count == given.count {
+                managedQueue = order.map {
+                    QueueEntry(id: Self.storePrefix + given[$0], title: titles[$0], artist: request.storeArtist)
                 }
             } else {
                 managedQueue = []
-            }
-            let target = request.itemID.map { id in
-                id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : id
             }
             let descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: storeIDs)
             if let target { descriptor.startItemID = target }
@@ -977,13 +1045,9 @@ final class MusicLibraryProvider {
 
         guard let cid = request.collectionID else { return false }
 
-        if let shuffle = request.shuffle {
-            player.shuffleMode = shuffle ? .songs : .off
-        }
-
         // 카탈로그(스트리밍) 앨범: store ID 큐로 재생
         if cid.hasPrefix(Self.storePrefix) {
-            guard let ids = catalogAlbumTracks[cid], !ids.isEmpty else {
+            guard let given = catalogAlbumTracks[cid], !given.isEmpty else {
                 // 앱 재시작 등으로 수록곡 캐시가 비었으면 카탈로그에서 다시 받아 온 뒤 재생한다.
                 let albumID = String(cid.dropFirst(Self.storePrefix.count))
                 Task { [weak self] in
@@ -1002,6 +1066,9 @@ final class MusicLibraryProvider {
             let target = request.itemID.flatMap { id -> String? in
                 id.hasPrefix(Self.storePrefix) ? String(id.dropFirst(Self.storePrefix.count)) : nil
             }
+            let ids = startOrder(request, ids: given.map { Self.storePrefix + $0 },
+                                 start: target.flatMap { given.firstIndex(of: $0) }).map { given[$0] }
+            systemShuffleOff()
             let descriptor = MPMusicPlayerStoreQueueDescriptor(storeIDs: ids)
             if let target { descriptor.startItemID = target }
             player.setQueue(with: descriptor)
@@ -1037,6 +1104,10 @@ final class MusicLibraryProvider {
         lastPlayedPlaylistID = request.category == .playlists ? UInt64(cid) : nil
 
         let start = request.itemID.flatMap { id in items.first { String($0.persistentID) == id } }
+        let order = startOrder(request, ids: items.map { String($0.persistentID) },
+                               start: start.flatMap { s in items.firstIndex { $0.persistentID == s.persistentID } })
+        items = order.map { items[$0] }
+        systemShuffleOff()
         managedQueue = items.map { QueueEntry(id: String($0.persistentID), title: $0.title ?? "알 수 없는 곡", artist: $0.artist) }
         let descriptor = MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: items))
         if let start { descriptor.startItem = start }
@@ -1363,6 +1434,7 @@ final class MusicLibraryProvider {
         managedQueueSetAt = Date()   // 방금 큐를 다시 만들었으니 '앱이 만든 재생이 아니다' 판정을 잠시 미룬다
         lastNow = nil                // 곡 사이에 잠깐 재생된 옛 다음 곡을 '재생한 곡'에 넣지 않는다
         AppLog.shared.add("대기열", "곡 전환 — 편집한 순서 적용 (\(entries.count)곡, 구간 \(descriptors.count)개)")
+        systemShuffleOff()
         player.setQueue(with: first)
         player.prepareToPlay { [weak self] _ in
             DispatchQueue.main.async {

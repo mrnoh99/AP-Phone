@@ -173,6 +173,10 @@ final class FileChannelTests: XCTestCase {
         let sent = try JSONEncoder().encode(FWRemoteMessage.command(.moveQueue(from: [1], to: 4, ids: ["a"], before: "b")))
         guard case .command(let got) = try JSONDecoder().decode(RemoteMessage.self, from: sent) else { return XCTFail() }
         XCTAssertEqual(got, .moveQueue(from: [1], to: 4, ids: ["a"], before: "b"))
+        XCTAssertEqual(try command(#"{"chainPlayNow":{"items":[]}}"#), .chainPlayNow(items: []))
+        let mixed = try JSONEncoder().encode(FWRemoteMessage.command(.chainPlayNow(items: [], shuffle: true)))
+        guard case .command(let played) = try JSONDecoder().decode(RemoteMessage.self, from: mixed) else { return XCTFail() }
+        XCTAssertEqual(played, .chainPlayNow(items: [], shuffle: true))
         let hello = try JSONEncoder().encode(FWRemoteMessage.command(.hello(lightState: true)))
         guard case .command(.hello(let light)) = try JSONDecoder().decode(RemoteMessage.self, from: hello) else { return XCTFail() }
         XCTAssertTrue(light)

@@ -24,6 +24,17 @@ final class RemoteControlServer: ObservableObject {
     var musicStash: (() -> (current: RemoteChainMusic?, remainder: [RemoteChainMusic]))?
     var musicPlayNowKeepQueue: (([RemoteChainMusic]) -> Void)?
     var musicEnqueue: (([RemoteChainMusic], Bool) -> Void)?
+    /// 셔플: 남은 곡을 실제로 섞는다(파일·Apple Music·예약 목록을 한 줄로 보고). 상태와 원래 순서는 여기서만 들고 있다.
+    private(set) var shuffleOn = false
+    private var shuffleMemory = ShuffleMemory()
+    /// Apple Music 쪽(AllPlayerApp 이 연결): 남은 곡 순서를 아는가 / 지금 곡과 남은 곡 / 남은 곡 바꾸기 / 앞쪽의 안 들은 곡 / 시스템 셔플 상태·설정 / 상태 알림
+    var musicKnowsUpcoming: (() -> Bool)?
+    var musicUpcoming: (() -> (current: RemoteChainMusic, upcoming: [RemoteChainMusic])?)?
+    var musicReplaceUpcoming: (([RemoteChainMusic], IndexSet) -> Bool)?
+    var musicUnheardEarlier: (() -> (songs: [RemoteChainMusic], positions: IndexSet))?
+    var musicSystemShuffle: (() -> Bool)?
+    var setMusicSystemShuffle: ((Bool) -> Void)?
+    var musicShuffleChanged: (() -> Void)?
     /// 파일로 넘어가며 멈춘 Apple Music 곡을 '재생한 곡'에 넣고 돌려준다 / 그 곡으로 되돌아간다
     var musicInterrupted: (() -> RemoteChainMusic?)?
     var playInterruptedMusic: ((RemoteChainMusic) -> Void)?
@@ -642,7 +653,7 @@ final class RemoteControlServer: ObservableObject {
             }
 
         case .toggleShuffle:
-            player.toggleShuffle()
+            toggleShuffle()
 
         case .cycleRepeat:
             player.cycleRepeatMode()
@@ -982,8 +993,7 @@ final class RemoteControlServer: ObservableObject {
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
             guard !queue.isEmpty, queue.indices.contains(startAt) else { return }
             let playlistUUID = playlistID.flatMap { UUID(uuidString: $0) }
-            musicBeforeFiles = nil
-            player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
+            startFiles(queue, at: startAt, playlist: playlistUUID)
 
         case .setChain(let runs):
             // 옛 리모컨 호환: '이어서 재생 예정' 목록 전체로 바꾼다(비어 있으면 예약 취소)
@@ -996,8 +1006,8 @@ final class RemoteControlServer: ObservableObject {
         case .chainAdd(let items, let placement):
             chainAdd(items, next: placement == "next")
 
-        case .chainPlayNow(let items):
-            chainPlayNow(items)
+        case .chainPlayNow(let items, let shuffle):
+            chainPlayNow(items, shuffle: shuffle)
 
         case .chainRemove(let ids):
             chainRemove(Set(ids))
@@ -1032,6 +1042,8 @@ final class RemoteControlServer: ObservableObject {
                 let others = IndexSet(player.queue.indices.filter { $0 != cur })
                 if !others.isEmpty { player.removeFromQueue(at: others) }
             } else {
+                shuffleOn = false
+                shuffleMemory = ShuffleMemory()
                 player.clearQueue()
             }
 
@@ -1165,8 +1177,7 @@ final class RemoteControlServer: ObservableObject {
             case "next": chainAdd(wire, next: true)
             case "later": chainAdd(wire, next: false)
             default:
-                musicBeforeFiles = nil
-                player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
+                startFiles(tracks, at: 0, playlist: nil)
             }
         } catch {
             player.errorMessage = SMBFileSource.userFacingMessage(for: error)
@@ -1450,7 +1461,7 @@ final class RemoteControlServer: ObservableObject {
                 guard let reduction = player.rateReduction else { return base }
                 return base + " → " + AudioFormatReader.formatSampleRate(reduction.to) + " (reduced)"
             },
-            isShuffled: player.isShuffled,
+            isShuffled: isShuffleOn,
             repeatMode: player.repeatMode.rawValue,
             volume: player.effectiveVolume,
             outputInfo: outputInfoText(),
@@ -2245,6 +2256,125 @@ extension RemoteControlServer {
         RemoteChainItem(id: UUID().uuidString, file: RemoteQueueTrack(sourceID: t.sourceID, path: t.path, title: t.title))
     }
 
+    // MARK: 셔플
+
+    nonisolated private static func shuffleKey(_ item: RemoteChainItem) -> String {
+        if let f = item.file { return "f:" + f.sourceID + "\n" + f.path }
+        return "m:" + (item.music?.id ?? "")
+    }
+
+    /// 화면에 보이는 셔플 상태. 순서를 모르는 Apple Music 재생(Music 앱에서 시작)은 시스템 셔플을 따른다.
+    var isShuffleOn: Bool { shuffleOn || (activeEngine == .music && musicSystemShuffle?() == true) }
+
+    func toggleShuffle() { setShuffle(!isShuffleOn) }
+
+    private func setShuffle(_ on: Bool) {
+        guard on != isShuffleOn else { return }
+        if on {
+            if activeEngine == .music, hasCurrentItem, musicKnowsUpcoming?() != true {
+                setMusicSystemShuffle?(true)
+                AppLog.shared.add("대기열", "셔플 켬 — 이 앱이 만든 대기열이 아니라 시스템 셔플을 씀")
+            } else {
+                let earlier = unheardEarlier(), items = remainingItems()
+                shuffleMemory.original = earlier.items.map(Self.shuffleKey) + currentAndRemainingKeys(items)
+                shuffleOn = true
+                replaceRemaining(ShuffleMemory.mixed(items + earlier.items, key: Self.shuffleKey), dropping: earlier.positions)
+                AppLog.shared.add("대기열", "셔플 켬 — 남은 \(items.count)곡, 앞쪽의 안 들은 \(earlier.items.count)곡을 섞음")
+            }
+        } else {
+            setMusicSystemShuffle?(false)
+            if shuffleOn {
+                shuffleOn = false
+                let items = remainingItems()
+                replaceRemaining(shuffleMemory.restoring(items, current: currentShuffleKey, key: Self.shuffleKey))
+                shuffleMemory = ShuffleMemory()
+                AppLog.shared.add("대기열", "셔플 끔 — 남은 \(items.count)곡을 원래 순서로")
+            }
+        }
+        announceShuffle()
+    }
+
+    /// Apple Music 쪽에서 목록을 새로 재생하며 셔플을 켜거나 껐다. `original` 은 섞기 전 순서의 곡 ID.
+    func musicShuffleStarted(_ on: Bool, original: [String]) {
+        shuffleOn = on
+        shuffleMemory.original = on ? original.map { "m:" + $0 } : []
+        announceShuffle()
+    }
+
+    private func announceShuffle() {
+        broadcastState()
+        musicShuffleChanged?()
+    }
+
+    private var currentShuffleKey: String? {
+        switch activeEngine {
+        case .files:
+            guard let i = player.currentIndex, player.queue.indices.contains(i) else { return nil }
+            return Self.shuffleKey(fileItem(player.queue[i]))
+        case .music:
+            return (musicUpcoming?()?.current).map { "m:" + $0.id }
+        }
+    }
+
+    private func currentAndRemainingKeys(_ remaining: [RemoteChainItem]) -> [String] {
+        (currentShuffleKey.map { [$0] } ?? []) + remaining.map(Self.shuffleKey)
+    }
+
+    /// 지금 곡 뒤에 남은 곡 전부: 엔진 대기열에 남은 곡 + 예약 목록. Apple Music 쪽 순서를 모르면 그쪽은 뺀다.
+    private func remainingItems() -> [RemoteChainItem] {
+        switch activeEngine {
+        case .files:
+            guard let i = player.currentIndex, player.queue.indices.contains(i) else { return chain }
+            return player.queue[(i + 1)...].map(fileItem) + chain
+        case .music:
+            guard musicKnowsUpcoming?() == true, let songs = musicUpcoming?()?.upcoming else { return chain }
+            return songs.map { RemoteChainItem(id: UUID().uuidString, music: $0) } + chain
+        }
+    }
+
+    /// 지금 엔진 대기열에서 지금 곡 앞에 있지만 아직 듣지 않은 곡(목록 중간부터 재생했을 때)
+    private func unheardEarlier() -> (items: [RemoteChainItem], positions: IndexSet) {
+        guard hasCurrentItem else { return ([], []) }
+        switch activeEngine {
+        case .files:
+            let positions = player.unheardEarlier()
+            return (positions.map { fileItem(player.queue[$0]) }, positions)
+        case .music:
+            guard let found = musicUnheardEarlier?() else { return ([], []) }
+            return (found.songs.map { RemoteChainItem(id: UUID().uuidString, music: $0) }, found.positions)
+        }
+    }
+
+    /// 남은 곡을 이 순서로 바꾼다: 앞에서부터 지금 엔진이 재생할 수 있는 곡은 엔진 대기열에, 나머지는 예약 목록에.
+    private func replaceRemaining(_ items: [RemoteChainItem], dropping earlier: IndexSet = []) {
+        let engine = activeEngine
+        let n = hasCurrentItem ? items.prefix { Self.engine(of: $0) == engine }.count : 0
+        let run = Array(items[..<n])
+        var rest = Array(items[n...])
+        if hasCurrentItem {
+            switch engine {
+            case .files:
+                player.replaceUpcoming(run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) },
+                                       dropping: earlier)
+            case .music:
+                if musicKnowsUpcoming?() != true || musicReplaceUpcoming?(run.compactMap { $0.music }, earlier) != true { rest = items }
+            }
+        }
+        chain = rest
+        broadcastChain()
+    }
+
+    /// 파일 대기열을 새로 만들어 재생한다. 셔플이 켜져 있으면 고른 곡부터 재생하고 나머지는 섞는다.
+    private func startFiles(_ tracks: [Track], at start: Int, playlist: UUID?) {
+        musicBeforeFiles = nil
+        guard shuffleOn else {
+            player.play(tracks: tracks, startAt: start, fromPlaylist: playlist)
+            return
+        }
+        shuffleMemory.original = tracks.map { Self.shuffleKey(fileItem($0)) }
+        player.play(tracks: ShuffleMemory.startOrder(count: tracks.count, start: start, shuffle: true).map { tracks[$0] }, startAt: 0)
+    }
+
     func broadcastChain() {
         for client in clients.values where client.isAuthenticated {
             client.link.send(.chain(chain))
@@ -2374,6 +2504,12 @@ extension RemoteControlServer {
     func chainAdd(_ incoming: [RemoteChainItem], next: Bool) {
         let items = fresh(incoming)
         guard !items.isEmpty else { return }
+        if shuffleOn {
+            // 셔플을 끄면 넣은 자리(지금 곡 다음 / 맨 뒤)로 돌아가게 원래 순서에도 넣어 둔다
+            let keys = items.map(Self.shuffleKey)
+            let place = next ? currentShuffleKey.flatMap { shuffleMemory.original.firstIndex(of: $0) }.map { $0 + 1 } : nil
+            shuffleMemory.original.insert(contentsOf: keys, at: place ?? (next ? 0 : shuffleMemory.original.count))
+        }
         guard hasCurrentItem || !chain.isEmpty else {
             // 아무것도 재생 중이 아니면 바로 재생한다
             let (run, rest) = leadingRun(items)
@@ -2404,9 +2540,22 @@ extension RemoteControlServer {
 
     /// 지금 재생: 새 곡을 바로 재생하고, 아직 재생하지 않은 곡들은 그 뒤에 잇는다. 대기열을 지우지 않는다.
     /// 듣던 곡은 다시 넣지 않는다 — 넣으면 '다음 곡'을 눌렀을 때 방금 듣던 곡이 또 나온다.
-    func chainPlayNow(_ incoming: [RemoteChainItem]) {
-        let items = fresh(incoming)
+    /// `shuffle`: true 섞어서(셔플을 켬) / false 순서대로(셔플을 끔) / nil 지금 셔플 상태대로(켜져 있으면 첫 곡만 그대로 두고 섞는다).
+    /// `keepOrder`: 이미 정해진 순서라 섞지 않는다(예약 목록의 곡).
+    func chainPlayNow(_ incoming: [RemoteChainItem], shuffle: Bool? = nil, keepOrder: Bool = false) {
+        var items = fresh(incoming)
         guard !items.isEmpty else { return }
+        if shuffle == false { setShuffle(false) }
+        if !keepOrder, shuffle ?? shuffleOn {
+            let before = shuffleOn ? shuffleMemory.original : currentAndRemainingKeys(remainingItems())
+            shuffleMemory.original = items.map(Self.shuffleKey) + before
+            items = shuffle == true ? ShuffleMemory.mixed(items, key: Self.shuffleKey)
+                : [items[0]] + ShuffleMemory.mixed(Array(items.dropFirst()), key: Self.shuffleKey)
+            if !shuffleOn {
+                shuffleOn = true
+                announceShuffle()
+            }
+        }
         let (run, tail) = leadingRun(items)
         guard hasCurrentItem else {
             chain.insert(contentsOf: tail, at: 0)
@@ -2464,6 +2613,6 @@ extension RemoteControlServer {
         } else {
             run = [chain.remove(at: idx)]
         }
-        chainPlayNow(run)
+        chainPlayNow(run, keepOrder: true)
     }
 }

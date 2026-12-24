@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 26
+let fwRemoteProtocolVersion = 27
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -474,7 +474,8 @@ enum RemoteCommand: Codable, Hashable {
     // broadcast back as `RemoteMessage.chain`. `placement` is "next" (right after the current track) or "later" (the very end).
     case chainAdd(items: [RemoteChainItem], placement: String)
     /// Play these now: they start right away and the upcoming tracks follow them. The current track is not queued again.
-    case chainPlayNow(items: [RemoteChainItem])
+    /// `shuffle` (protocol 27): true mixes them and turns shuffle on, false keeps the order and turns it off, nil follows the current setting.
+    case chainPlayNow(items: [RemoteChainItem], shuffle: Bool? = nil)
     case chainRemove(ids: [String])
     /// Move one item so it ends up at `toIndex` in the list.
     case chainMove(id: String, toIndex: Int)

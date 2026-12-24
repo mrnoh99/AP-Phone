@@ -17,11 +17,11 @@ enum CollectionStart {
 
 extension AppModel {
     /// 파일·Apple Music 이 섞인 목록을 지금 재생한다(본체의 예약 목록으로).
-    func playMixedNow(_ items: [PendingItem]) {
+    func playMixedNow(_ items: [PendingItem], shuffle: Bool? = nil) {
         guard !items.isEmpty, fw.isConnected else { return }
         Haptics.light()
         if items.first?.file == nil { prepareAppleMusicEngine() }
-        fw.chainPlayNow(items.map(\.wire))
+        fw.chainPlayNow(items.map(\.wire), shuffle: shuffle)
         markAwaitingPlayback()
         withAnimation { showNowPlaying = true }
     }
@@ -38,13 +38,15 @@ extension AppModel {
     /// 앨범·목록 전체 재생: 음질 우선이면 같은 곡 파일로 바꿔 재생하고, 꺼져 있거나 파일이 없으면 `original`(원래 방식)을 실행한다.
     /// - entries: 목록의 곡 전부를 화면 순서대로. 다 받지 못했으면 빈 배열(원래 방식으로 재생)
     /// - from: 이 곡부터 재생(고른 곡의 id)
-    func playCollection(_ entries: [QueueEntry], from itemID: String? = nil, shuffle: Bool = false, limit: Int? = nil,
+    /// - shuffle: true 섞어서 / false 순서대로 / nil 지금 셔플 상태대로
+    func playCollection(_ entries: [QueueEntry], from itemID: String? = nil, shuffle: Bool? = nil, limit: Int? = nil,
                         original: @escaping () -> Void) {
         guard qualityFirstReady else { original(); return }
-        let list = CollectionStart.entries(entries, from: itemID, shuffle: shuffle, limit: limit, id: { $0.id })
+        // 섞는 것은 본체가 한다(셔플을 끄면 원래 순서로 돌아가게). 곡 수를 자를 때만 여기서 먼저 섞는다
+        let list = CollectionStart.entries(entries, from: itemID, shuffle: shuffle == true && limit != nil, limit: limit, id: { $0.id })
         guard !list.isEmpty else { original(); return }
         Task { @MainActor in
-            if await playQualityFirst(list) { return }
+            if await playQualityFirst(list, shuffle: shuffle) { return }
             original()
         }
     }
@@ -79,7 +81,7 @@ extension AppModel {
 
     /// 음질 우선으로 지금 재생. 파일이 하나도 없으면 false(호출한 쪽이 원래 방식으로 재생한다).
     @MainActor
-    func playQualityFirst(_ entries: [QueueEntry]) async -> Bool {
+    func playQualityFirst(_ entries: [QueueEntry], shuffle: Bool? = nil) async -> Bool {
         guard !entries.isEmpty else { return false }
         showToast("같은 곡 파일 찾는 중…")
         let r = await qualityFirstItems(entries)
@@ -88,7 +90,7 @@ extension AppModel {
             return false
         }
         showToast("음질 우선: 파일 \(r.files)곡 · Apple Music \(entries.count - r.files)곡")
-        playMixedNow(r.items)
+        playMixedNow(r.items, shuffle: shuffle)
         return true
     }
 }

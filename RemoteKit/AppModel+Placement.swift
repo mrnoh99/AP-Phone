@@ -71,25 +71,27 @@ extension AppModel {
     }
 
     /// 곡들을 지금 재생: 듣던 대기열이 있으면 지우지 않고 맨 앞에 끼워 넣는다(남은 곡은 그 뒤로, 다른 엔진이어도 같다).
-    func playEntriesNow(_ entries: [QueueEntry], qualityFirst: Bool = true) {
+    /// `shuffle`: true 섞어서 / false 순서대로 / nil 지금 셔플 상태대로
+    func playEntriesNow(_ entries: [QueueEntry], qualityFirst: Bool = true, shuffle: Bool? = nil) {
         guard !entries.isEmpty else { return }
         if qualityFirst, qualityFirstOn, fw.isConnected {
             Task { @MainActor in
-                if await playQualityFirst(entries) { return }
-                playEntriesNow(entries, qualityFirst: false)
+                if await playQualityFirst(entries, shuffle: shuffle) { return }
+                playEntriesNow(entries, qualityFirst: false, shuffle: shuffle)
             }
             return
         }
         if fw.isConnected {
             Haptics.light()
             prepareAppleMusicEngine()
-            fw.chainPlayNow(entries.map { PendingItem(entry: $0).wire })
+            fw.chainPlayNow(entries.map { PendingItem(entry: $0).wire }, shuffle: shuffle)
             markAwaitingPlayback()
             withAnimation { showNowPlaying = true }
             return
         }
         // 이 폰 AllPlayer 와 연결이 없을 때(Apple Music 만 쓰는 경우)
         if hasCurrentTrack {
+            let entries = shuffle == true ? entries.shuffled() : entries
             playLibrary(PlayLibraryRequest(category: .songLibrary, queue: entries, keepQueue: true))
         } else {
             playEntries(entries)

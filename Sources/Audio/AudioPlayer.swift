@@ -604,6 +604,25 @@ final class AudioPlayer: NSObject, ObservableObject {
         loadAndPlay(index: edit.start)
     }
 
+    /// 지금 곡 앞에 있지만 아직 듣지 않은 곡의 자리(목록 중간부터 재생했을 때)
+    func unheardEarlier() -> IndexSet {
+        guard let current = currentIndex, queue.indices.contains(current) else { return [] }
+        return ShuffleMemory.unheard(before: current, in: queue.map(\.id), heard: history.prefix(current + 1).map(\.id))
+    }
+
+    /// 지금 곡 뒤에 남은 곡들을 이 곡들로 바꾼다(지금 곡은 그대로, `earlier` 자리의 앞쪽 곡은 뺀다).
+    func replaceUpcoming(_ tracks: [Track], dropping earlier: IndexSet) {
+        guard let current = currentIndex, queue.indices.contains(current) else { return }
+        activePlaylistID = nil
+        let known = Dictionary(queue.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })   // 읽어 둔 곡 정보를 지킨다
+        let before = queue.indices.filter { $0 < current && !earlier.contains($0) }.map { queue[$0] }
+        queue = before + [queue[current]] + tracks.map { known[$0.id] ?? $0 }
+        currentIndex = before.count
+        if isShuffled { shuffleOrder = ShuffleOrder(count: queue.count) }
+        queueEdited()
+        noteTransportEvent()
+    }
+
     /// Reorders queued tracks (Queue editor), keeping the current track current.
     func moveQueue(fromOffsets source: IndexSet, toOffset destination: Int) {
         // A remote can send stale indices; ignore anything out of range instead of trapping.

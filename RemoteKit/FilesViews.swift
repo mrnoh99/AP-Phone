@@ -2022,9 +2022,9 @@ struct FilesCachedScreen: View {
             }
             Spacer()
             Menu {
-                Button { app.placeFiles(q, .now, label: a.title) } label: { Label("앨범 재생", systemImage: "play.fill") }
+                Button { app.playFilesNow(q, shuffle: false) } label: { Label("앨범 재생", systemImage: "play.fill") }
                     .disabled(q.isEmpty)
-                Button { app.placeFiles(q.shuffled(), .now, label: a.title) } label: { Label("앨범 셔플 재생", systemImage: "shuffle") }
+                Button { app.playFilesNow(q, shuffle: true) } label: { Label("앨범 셔플 재생", systemImage: "shuffle") }
                     .disabled(q.isEmpty)
                 Button { app.placeFiles(q, .next, label: a.title) } label: {
                     Label("앨범 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
@@ -2075,10 +2075,10 @@ struct FilesCachedScreen: View {
             if !playable.isEmpty, !selecting {
                 Section {
                     HStack(spacing: 12) {
-                        Button { app.placeFiles(playable, .now, label: "받아 둔 곡") } label: {
+                        Button { app.playFilesNow(playable, shuffle: false) } label: {
                             Label("전체 재생", systemImage: "play.fill").frame(maxWidth: .infinity)
                         }
-                        Button { app.placeFiles(playable.shuffled(), .now, label: "받아 둔 곡") } label: {
+                        Button { app.playFilesNow(playable, shuffle: true) } label: {
                             Label("셔플 재생", systemImage: "shuffle").frame(maxWidth: .infinity)
                         }
                     }
@@ -2114,11 +2114,11 @@ struct FilesCachedScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { app.placeFiles(playable, .now, label: "받아 둔 곡") } label: {
+                    Button { app.playFilesNow(playable, shuffle: false) } label: {
                         Label("전체 재생", systemImage: "play.fill")
                     }
                     .disabled(playable.isEmpty)
-                    Button { app.placeFiles(playable.shuffled(), .now, label: "받아 둔 곡") } label: {
+                    Button { app.playFilesNow(playable, shuffle: true) } label: {
                         Label("셔플 재생", systemImage: "shuffle")
                     }
                     .disabled(playable.isEmpty)

@@ -133,3 +133,55 @@ struct ShuffleOrder: Equatable {
         original = places.map { before[$0] }
     }
 }
+
+/// 셔플 버튼(대기열 전체, 파일·Apple Music 이 섞여도 하나로)의 규칙 — 순수 로직(단위 테스트 대상).
+/// 켜면 남은 곡을 실제로 섞어 놓고, 끄면 기억해 둔 원래 순서로 되돌린다. 곡은 `key` 로 알아본다.
+struct ShuffleMemory: Equatable {
+    /// 섞기 전 순서(지금 곡부터)
+    var original: [String] = []
+
+    /// 남은 곡을 원래 순서로: 지금 곡 다음부터 끝까지, 그다음 앞쪽에 있던 곡. 기억에 없는 곡(그 사이 끼워 넣은 곡)은 맨 앞에 둔다.
+    func restoring<T>(_ items: [T], current: String?, key: (T) -> String) -> [T] {
+        let start = current.flatMap { original.firstIndex(of: $0) }
+        let base = start.map { $0 + 1 } ?? 0
+        var places: [String: [Int]] = [:]
+        for step in original.indices {
+            let index = (base + step) % original.count
+            if index != start { places[original[index], default: []].append(step) }
+        }
+        var unknown: [T] = []
+        var known: [(place: Int, item: T)] = []
+        for item in items {
+            let k = key(item)
+            if let place = places[k]?.first {
+                places[k]?.removeFirst()
+                known.append((place: place, item: item))
+            } else {
+                unknown.append(item)
+            }
+        }
+        return unknown + known.sorted { $0.place < $1.place }.map { $0.item }
+    }
+
+    /// 지금 곡(`index`) 앞에 있지만 아직 듣지 않은 곡의 자리: 목록 중간부터 재생했을 때 셔플에 함께 넣는다. 들은 곡은 다시 넣지 않는다.
+    static func unheard(before index: Int, in keys: [String], heard: [String]) -> IndexSet {
+        let heard = Set(heard)
+        return IndexSet(keys.indices.filter { $0 < index && !heard.contains(keys[$0]) })
+    }
+
+    /// 섞은 결과. 곡이 몇 개 안 남아 우연히 원래와 같은 순서가 나오면 다시 섞는다.
+    static func mixed<T>(_ items: [T], key: (T) -> String) -> [T] {
+        let before = items.map(key)
+        guard Set(before).count > 1 else { return items }
+        for _ in 0..<20 {
+            let out = items.shuffled()
+            if out.map(key) != before { return out }
+        }
+        return Array(items.reversed())
+    }
+
+    /// 목록을 새로 재생할 때의 번호 순서: `shuffle` 이면 고른 곡(없으면 아무 곡)부터 섞어서, 아니면 그대로.
+    static func startOrder(count: Int, start: Int?, shuffle: Bool) -> [Int] {
+        shuffle ? ShuffleOrder.shuffled(count: count, first: start).original : Array(0..<count)
+    }
+}
