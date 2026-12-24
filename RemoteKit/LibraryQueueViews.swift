@@ -2,8 +2,6 @@ import SwiftUI
 
 // 재생 대기열 화면 · 곡 ⋯ 메뉴 · 플레이리스트 선택 시트 (MusicLibraryView.swift 에서 분리)
 
-/// 재생 대기열 화면 (#5): 이 컬렉션의 수록곡을 큐처럼 보여주고 반복/셔플을 Apple Music 처럼 조작.
-/// iOS 공개 API 로는 시스템 재생 큐를 읽을 수 없어, "재생될 곡 목록" 을 큐로 보여준다.
 /// 재생 대기열 화면의 맨 위 줄(내비게이션 바 대신): 왼쪽 메뉴 · 가운데 제목 · 오른쪽 버튼들.
 /// 대기열 화면은 NavigationStack 없이 그린다 — iPadOS 17 에서는 그 안의 SwiftUI 버튼·탭이 듣지 않았다.
 struct QueueHeaderBar<Leading: View, Trailing: View>: View {
@@ -59,6 +57,8 @@ struct QueueTransportRow: View {
     }
 }
 
+/// 재생 대기열 화면 (#5): 이 컬렉션의 수록곡을 큐처럼 보여주고 반복/셔플을 Apple Music 처럼 조작.
+/// iOS 공개 API 로는 시스템 재생 큐를 읽을 수 없어, "재생될 곡 목록" 을 큐로 보여준다.
 struct QueueView: View {
     @ObservedObject var app: AppModel
     let title: String

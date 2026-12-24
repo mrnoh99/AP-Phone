@@ -734,13 +734,13 @@ struct LibraryCollectionView: View {
     private var hasCustomOrder: Bool { app.customOrders[orderKey] != nil }
     private var playOrder: [String]? { app.customOrders[orderKey] }
 
-    /// 화면에 보이는 순서 그대로의 곡들(전부 받아졌을 때만). 폴더·일부만 받은 목록이면 nil.
     /// loadedEntries() 가 nil 이 아닌지(곡 목록을 만들지 않고 본다 — 화면은 1초마다 다시 그려진다)
     private var entriesReady: Bool {
         guard let list = app.libraryLists[request], !list.items.isEmpty, list.items.count >= list.totalCount else { return false }
         return !list.items.contains(where: { $0.isFolder == true })
     }
 
+    /// 화면에 보이는 순서 그대로의 곡들(전부 받아졌을 때만). 폴더·일부만 받은 목록이면 nil.
     private func loadedEntries() -> [QueueEntry]? {
         guard let list = app.libraryLists[request], !list.items.isEmpty, list.items.count >= list.totalCount else { return nil }
         let items = app.ordered(list.items, key: orderKey)
