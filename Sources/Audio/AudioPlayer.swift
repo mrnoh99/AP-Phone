@@ -885,8 +885,8 @@ final class AudioPlayer: NSObject, ObservableObject {
               source.kind != .audioCD, source.directURL(forPath: track.path) == nil else { return }
         let ext = (track.path as NSString).pathExtension.lowercased()
         if !NetworkQuality.shared.preferDownloadFirst(need: Self.streamNeed(track)) {
-            if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
-            if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(ext) { return }
+            let streams = (liveDSD && Self.isDSDPath(track.path, ext: ext)) || (streamFLAC && StreamedPCM.extensions.contains(ext))
+            if source is ByteStreamingSource, streams { wake(source, for: track); return }
         }
         prefetchTasks[track.id] = Task { [weak self] in
             let url = try? await source.fileURL(forPath: track.path)
@@ -899,6 +899,20 @@ final class AudioPlayer: NSObject, ObservableObject {
             }
         }
     }
+
+    /// 바로 스트리밍할 파일은 내려받지 않고 앞부분만 한 번 읽어 둔다: 쉬던 서버 디스크는 깨어나는 데 10초 가까이 걸려,
+    /// 곡이 넘어간 뒤에 읽기 시작하면 그동안 소리가 비었다.
+    private func wake(_ source: any FileSource, for track: Track) {
+        guard let readable = source as? ArtworkReadingSource,
+              wokenTrack?.id != track.id || Date().timeIntervalSince(wokenTrack?.at ?? .distantPast) > 120 else { return }
+        wokenTrack = (track.id, Date())
+        Task.detached(priority: .utility) {
+            let started = ProcessInfo.processInfo.systemUptime
+            let data = try? await readable.readArtworkBytes(path: track.path, offset: 0, length: 4 * 1024 * 1024)
+            DiagnosticsLog.log("stream", String(format: "다음 파일 미리 읽기 %.1f초%@", ProcessInfo.processInfo.systemUptime - started, data == nil ? " (실패)" : ""))
+        }
+    }
+    private var wokenTrack: (id: String, at: Date)?
 
     /// Cancels in-flight prefetches and releases every prefetched temp file.
     private func clearPrefetch() {

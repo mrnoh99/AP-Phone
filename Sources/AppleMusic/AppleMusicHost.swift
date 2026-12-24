@@ -843,12 +843,43 @@ final class AppleMusicHost: ObservableObject {
     /// 마지막 곡이 끝나가면 다음 파일을 미리 준비하는 동작(AllPlayerApp 이 연결)
     var prewarmNextFile: (() -> Void)?
 
+    /// 끝나기 몇 초 전부터 다음 파일을 준비할지(쉬던 서버 디스크가 깨어나는 시간보다 넉넉히)
+    private static let prewarmLead: TimeInterval = 25
+
+    /// Mac 의 '끝 임박' 처리. systemMusicPlayer 로는 위치를 알 수 없어 Music 앱에서 읽은 위치로 한다.
+    /// 관리 대기열에 지금 곡 하나만 남은 것이 분명할 때만 한다(아니면 남은 곡을 건너뛸 수 있다. 정지를 보고 넘어가는 감지가 뒤를 받친다).
+    private func scheduleMacHandoffIfNearEnd(_ p: MacNowPlayingFetcher.MusicPosition) {
+        guard p.isPlaying, p.duration > 0, !inAppleMusicStartGrace, macOnlyCurrentLeft, chainPending?() == true else { return }
+        let remain = p.duration - p.elapsed
+        if remain > 0, remain < Self.prewarmLead { prewarmNextFile?() }
+        guard handoffWork == nil, remain > 0.2, remain < 2.5 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.handoffWork = nil
+            guard let now = MacNowPlayingFetcher.shared.currentPosition(), now.isPlaying, now.duration - now.elapsed < 0.8,
+                  self.macOnlyCurrentLeft, self.chainPending?() == true,
+                  Date().timeIntervalSince(self.lastUserPauseAt) > 3 else { return }
+            self.appleMusicWasPlaying = false
+            self.queueEndCheck?.cancel()
+            MPMusicPlayerController.systemMusicPlayer.pause()
+            AppLog.shared.add("대기열", "Mac: Apple Music 마지막 곡 끝 임박 — 예약된 구간으로 바로 넘어감")
+            self.fireAppleMusicQueueFinished()
+        }
+        handoffWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(remain - 0.1, 0.05), execute: work)
+    }
+
+    private var macOnlyCurrentLeft: Bool {
+        guard library.managedQueue.count == 1, let last = library.managedQueue.first, let np = nowPlaying else { return false }
+        return last.title.lowercased() == np.title.lowercased()
+    }
+
     private func scheduleHandoffIfNearEnd(_ sp: MPMusicPlayerController) {
         guard chainPending?() == true, !library.hasMoreAfterCurrent, handoffWork == nil,
               let item = sp.nowPlayingItem else { return }
         let dur = item.playbackDuration
         let remain = dur - sp.currentPlaybackTime
-        if dur > 0, remain > 0, remain < 8 { prewarmNextFile?() }
+        if dur > 0, remain > 0, remain < Self.prewarmLead { prewarmNextFile?() }
         guard dur > 0, remain > 0.2, remain < 2.5 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -1005,6 +1036,7 @@ final class AppleMusicHost: ObservableObject {
             // Mac: Music 앱에서 실제 재생 위치를 읽는다 (건너뛰기·되감기도 반영).
             macEstimateKey = nil
             pos = PlaybackPosition(elapsed: mp.elapsed, duration: mp.duration, isPlaying: mp.isPlaying)
+            scheduleMacHandoffIfNearEnd(mp)
         } else if let est = estimatedMacPosition() {
             pos = est
         } else {
