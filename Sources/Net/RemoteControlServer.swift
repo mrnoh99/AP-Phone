@@ -2271,8 +2271,13 @@ extension RemoteControlServer {
 
     func toggleShuffle() {
         let on = isShuffleOn
-        AppLog.shared.add("대기열", "셔플 버튼 — 지금 \(on ? "켜짐" : "꺼짐") (앱 \(shuffleOn ? "켜짐" : "꺼짐"), 엔진 \(activeEngine == .files ? "파일" : "Apple Music")"
-            + (activeEngine == .music ? ", 시스템 \(musicSystemShuffle?() == true ? "켜짐" : "꺼짐"), 순서 \(musicKnowsUpcoming?() == true ? "앎" : "모름")" : "") + ")")
+        if activeEngine == .music {
+            // 보통 때는 켬/끔 한 줄만 남긴다(버튼을 거듭 누르면 앞의 기록이 밀려난다)
+            let system = musicSystemShuffle?() == true, known = musicKnowsUpcoming?() == true
+            if system || !known {
+                AppLog.shared.add("대기열", "셔플 버튼 — 지금 \(on ? "켜짐" : "꺼짐"), 시스템 \(system ? "켜짐" : "꺼짐"), 순서 \(known ? "앎" : "모름")")
+            }
+        }
         setShuffle(!on)
     }
 

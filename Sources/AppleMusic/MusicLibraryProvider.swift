@@ -364,6 +364,11 @@ final class MusicLibraryProvider {
         for item in items { knownItems[item.persistentID] = item }
     }
 
+    private func remembered(_ ids: Set<UInt64>) -> [UInt64: MPMediaItem] {
+        knownItemsLock.lock(); defer { knownItemsLock.unlock() }
+        return knownItems.filter { ids.contains($0.key) }
+    }
+
     /// 곡 번호로 곡을 찾는다: 보관함 전체 곡에서, 없으면 목록으로 보낸 곡에서.
     private func resolveSong(_ pid: UInt64) -> MPMediaItem? {
         let q = MPMediaQuery.songs()
@@ -868,6 +873,8 @@ final class MusicLibraryProvider {
 
     /// 실제 재생이 시작된 뒤 호출(곡 정보 재전송용)
     var onPlaybackStarted: (() -> Void)?
+    /// 곡 사이에서 시스템 큐를 다시 만들기 시작했다: 그동안 잠깐 '정지'로 보이는 것은 끝난 것이 아니다.
+    var onQueueRebuilding: (() -> Void)?
     /// 연속 탭 시 이전 재생 요청의 완료 처리를 무시하기 위한 세대 번호
     private var playGeneration = 0
 
@@ -1464,6 +1471,7 @@ final class MusicLibraryProvider {
         lastNow = nil                // 곡 사이에 잠깐 재생된 옛 다음 곡을 '재생한 곡'에 넣지 않는다
         AppLog.shared.add("대기열", "곡 전환 — 편집한 순서 적용 (\(entries.count)곡, 구간 \(descriptors.count)개)")
         systemShuffleOff()
+        onQueueRebuilding?()
         player.setQueue(with: first)
         player.prepareToPlay { [weak self] _ in
             DispatchQueue.main.async {
@@ -1491,20 +1499,29 @@ final class MusicLibraryProvider {
                 storeIDs = []
             }
         }
-        // 보관함 곡이 많으면 곡마다 질의하지 않고 한 번에 읽어 찾는다
-        var byID: [UInt64: MPMediaItem]?
-        if entries.filter({ !$0.id.hasPrefix(Self.storePrefix) }).count > 30 {
-            var all: [UInt64: MPMediaItem] = [:]
-            for it in MPMediaQuery.songs().items ?? [] { all[it.persistentID] = it }
-            byID = all
+        // 이미 찾아 둔 곡은 다시 질의하지 않는다(보관함이 큰 Mac 에서는 질의가 느려 화면이 멈춘다). 모르는 곡이 많으면 한 번에 읽어 찾는다
+        let started = Date()
+        let wanted = Set(entries.filter { !$0.id.hasPrefix(Self.storePrefix) }.compactMap { UInt64($0.id) })
+        var byID = remembered(wanted)
+        let missing = wanted.subtracting(byID.keys)
+        if missing.count > 30 {
+            for it in MPMediaQuery.songs().items ?? [] where missing.contains(it.persistentID) { byID[it.persistentID] = it }
+        }
+        defer {
+            remember(Array(byID.values))
+            let ms = Int(Date().timeIntervalSince(started) * 1000)
+            if ms > 300 { AppLog.shared.add("대기열", "곡 \(entries.count)개 찾기에 \(ms)ms (새로 찾은 곡 \(missing.count)개)") }
         }
         for e in entries {
             if e.id.hasPrefix(Self.storePrefix) {
                 if !libItems.isEmpty { flush() }
                 storeIDs.append(String(e.id.dropFirst(Self.storePrefix.count)))
             } else if let pid = UInt64(e.id) {
-                var found: MPMediaItem? = byID?[pid]
-                if found == nil { found = resolveSong(pid) }
+                var found: MPMediaItem? = byID[pid]
+                if found == nil {
+                    found = resolveSong(pid)
+                    if let found { byID[pid] = found }
+                }
                 guard let item = found else {
                     // 보관함·목록 어디에도 없으면 곡 ID 로 스트리밍 재생한다(없으면 건너뜀)
                     if let sid = e.storeID, !sid.isEmpty, sid != "0" {

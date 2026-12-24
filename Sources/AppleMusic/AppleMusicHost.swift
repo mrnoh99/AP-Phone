@@ -450,7 +450,14 @@ final class AppleMusicHost: ObservableObject {
             return (cur: QueueLogic.Current(itemID: np.itemID, storeID: np.storeID), playing: np.isPlaying)
         }
         music.fallbackNowPlaying = { [weak self] in self?.macFallbackMessage() }
+        // 큐를 다시 만드는 동안의 '정지'를 대기열 끝으로 오인하면, 남은 Apple Music 곡을 건너뛰고 예약된 파일로 넘어간다
+        library.onQueueRebuilding = { [weak self] in
+            self?.amStartedAt = Date().addingTimeInterval(10)     // 준비가 늦어도 끝날 때까지 기다린다(준비되면 아래에서 다시 정한다)
+            self?.queueEndCheck?.cancel()
+            self?.handoffWork?.cancel(); self?.handoffWork = nil
+        }
         library.onPlaybackStarted = { [weak self] in
+            self?.amStartedAt = Date()
             self?.music.publishBurst(force: true)
             self?.sendPosition()
         }
