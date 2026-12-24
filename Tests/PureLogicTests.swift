@@ -323,6 +323,13 @@ final class ShuffleMemoryTests: XCTestCase {
         XCTAssertEqual(ShuffleMemory.startOrder(count: 6, start: nil, shuffle: true).sorted(), Array(0..<6))
     }
 
+    func testLeftoverSystemShuffleDoesNotBlockTheButton() {
+        XCTAssertFalse(ShuffleMemory.isOn(own: false, knowsOrder: true, system: true))
+        XCTAssertTrue(ShuffleMemory.isOn(own: true, knowsOrder: true, system: false))
+        XCTAssertTrue(ShuffleMemory.isOn(own: false, knowsOrder: false, system: true))     // Music 앱에서 시작한 재생
+        XCTAssertFalse(ShuffleMemory.isOn(own: false, knowsOrder: false, system: false))
+    }
+
     func testOnlyUnheardSongsBeforeTheCurrentOneJoin() {
         let queue = ["1", "2", "3", "4"]
         XCTAssertEqual(ShuffleMemory.unheard(before: 3, in: queue, heard: []), IndexSet([0, 1, 2]))      // 네 번째 곡부터 재생

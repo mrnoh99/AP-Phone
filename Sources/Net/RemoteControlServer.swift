@@ -2264,7 +2264,10 @@ extension RemoteControlServer {
     }
 
     /// 화면에 보이는 셔플 상태. 순서를 모르는 Apple Music 재생(Music 앱에서 시작)은 시스템 셔플을 따른다.
-    var isShuffleOn: Bool { shuffleOn || (activeEngine == .music && musicSystemShuffle?() == true) }
+    var isShuffleOn: Bool {
+        guard !shuffleOn, activeEngine == .music else { return shuffleOn }
+        return ShuffleMemory.isOn(own: shuffleOn, knowsOrder: musicKnowsUpcoming?() == true, system: musicSystemShuffle?() == true)
+    }
 
     func toggleShuffle() { setShuffle(!isShuffleOn) }
 
@@ -2275,6 +2278,7 @@ extension RemoteControlServer {
                 setMusicSystemShuffle?(true)
                 AppLog.shared.add("대기열", "셔플 켬 — 이 앱이 만든 대기열이 아니라 시스템 셔플을 씀")
             } else {
+                setMusicSystemShuffle?(false)      // 시스템도 섞으면 화면의 순서와 다르게 재생된다
                 let earlier = unheardEarlier(), items = remainingItems()
                 shuffleMemory.original = earlier.items.map(Self.shuffleKey) + currentAndRemainingKeys(items)
                 shuffleOn = true

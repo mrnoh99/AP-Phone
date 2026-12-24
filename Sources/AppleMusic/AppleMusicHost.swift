@@ -367,7 +367,10 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// 시스템 플레이어의 셔플: Music 앱에서 시작한 재생처럼 이 앱이 순서를 모를 때만 쓴다.
-    var isSystemShuffleOn: Bool { MPMusicPlayerController.systemMusicPlayer.shuffleMode != .off }
+    var isSystemShuffleOn: Bool {
+        let mode = MPMusicPlayerController.systemMusicPlayer.shuffleMode
+        return mode == .songs || mode == .albums      // .default 는 켜졌다는 뜻이 아니다
+    }
     func setSystemShuffle(_ on: Bool) {
         guard on != isSystemShuffleOn else { return }
         MPMusicPlayerController.systemMusicPlayer.shuffleMode = on ? .songs : .off
@@ -1016,7 +1019,7 @@ final class AppleMusicHost: ObservableObject {
         }
         r.output = msg.isPlaying ? Self.currentOutput() : nil
         r.repeatMode = Self.repeatCode(sp.repeatMode)
-        r.shuffleMode = (isWholeShuffleOn?() ?? false) || sp.shuffleMode != .off ? 1 : 0
+        r.shuffleMode = ShuffleMemory.isOn(own: isWholeShuffleOn?() ?? false, knowsOrder: library.knowsUpcoming, system: isSystemShuffleOn) ? 1 : 0
         r.sourceApp = musicSource.rawValue
         if PlaceholderTitle.isPlaceholder(msg.title) {
             r.catalog = nil

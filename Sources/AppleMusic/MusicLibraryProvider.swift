@@ -128,7 +128,7 @@ final class MusicLibraryProvider {
             if let h = hint, !h.title.isEmpty, let t = item?.title, t != h.title { item = nil }
             let snapshot = CurrentSnapshot(item: item,
                                            queueIndex: player.indexOfNowPlayingItem,
-                                           shuffled: player.shuffleMode != .off,
+                                           shuffled: player.shuffleMode != .off || shuffleWanted?() == true,
                                            hint: hint,
                                            lastPlaylistID: lastPlayedPlaylistID)
             switch request.category {
@@ -1598,6 +1598,11 @@ final class MusicLibraryProvider {
             let wasWrong = !isCorrect()
             if wasWrong { fix() }
             afterPrepare?()
+            if self.player.shuffleMode == .songs || self.player.shuffleMode == .albums {
+                // 준비 전에 끈 것이 반영되지 않았다: 두면 화면의 대기열과 다른 순서로 재생된다
+                AppLog.shared.add("대기열", "시스템 셔플이 켜져 있어 다시 끔")
+                self.systemShuffleOff()
+            }
             self.player.play()
             self.onPlaybackStarted?()
             // 보정이 필요했던 경우에만, 반영이 늦을 수 있어 한 번 더 확인 (사용자의 다음곡 조작을 되돌리지 않도록)

@@ -180,6 +180,12 @@ struct ShuffleMemory: Equatable {
         return Array(items.reversed())
     }
 
+    /// 화면에 보일 셔플 상태. 이 앱이 순서를 아는 대기열에서는 시스템 셔플 값을 보지 않는다 — 예전에 켠 값이 남아 있거나
+    /// 끄는 것이 늦게 반영되면 늘 '켜짐'으로 보여, 버튼을 눌러도 끄기만 되풀이하고 다시 섞지 못한다.
+    static func isOn(own: Bool, knowsOrder: Bool, system: Bool) -> Bool {
+        own || (!knowsOrder && system)
+    }
+
     /// 목록을 새로 재생할 때의 번호 순서: `shuffle` 이면 고른 곡(없으면 아무 곡)부터 섞어서, 아니면 그대로.
     static func startOrder(count: Int, start: Int?, shuffle: Bool) -> [Int] {
         shuffle ? ShuffleOrder.shuffled(count: count, first: start).original : Array(0..<count)
