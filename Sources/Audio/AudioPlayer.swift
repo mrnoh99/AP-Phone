@@ -1131,6 +1131,8 @@ final class AudioPlayer: NSObject, ObservableObject {
                 // 공유 서버가 안 닿아서 실패했고 같은 구조의 다른 서버가 있으면, 그쪽으로 한 번 다시 시도한다.
                 if self.alternateRetryTrackID != track.id, self.registry.markUnreachableIfAlternativeExists(track.sourceID) {
                     self.alternateRetryTrackID = track.id
+                    // 읽기가 바로 실패하면(공유 폴더가 없음 등) 0.6초 안에 다시 오므로 '두 번 누름'으로 무시되어 불러오는 중에 갇혔다
+                    self.lastPlayRequest = nil
                     self.loadAndPlay(index: index)
                     return
                 }
@@ -1151,6 +1153,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// row, stop and say why.
     private func failedToLoad(_ message: String, trackIndex: Int) {
         isLoading = false
+        lastPlayRequest = nil        // 이어서 여는 곡이 같은 곡이어도 '두 번 누름'으로 무시하지 않는다
         DiagnosticsLog.log("error", message)
         let title = queue.indices.contains(trackIndex) ? queue[trackIndex].title : "곡"
         if queue.indices.contains(trackIndex), onTrackUnplayable?(queue[trackIndex]) == true { return }
