@@ -95,7 +95,9 @@ struct APPhoneApp: App {
                     remoteServer.musicPrepare = { [weak appleMusic] songs in appleMusic?.prepareChainedMusic(songs) }
                     appleMusic.prewarmNextFile = { [weak remoteServer] in remoteServer?.prewarmChainHead() }
                     appleMusic.chainPending = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
-                    remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }
+                    remoteServer.playMusicRun = { [weak appleMusic] songs, afterFile in appleMusic?.playChainedMusic(songs, afterFile: afterFile) }
+                    remoteServer.musicSteppedAway = { [weak appleMusic] in appleMusic?.chainSteppedAway() }
+                    appleMusic.stepBackToFile = { [weak remoteServer] in remoteServer?.stepBackToFile() ?? false }
                     remoteServer.musicInterrupted = { [weak appleMusic] in appleMusic?.chainInterrupted() }
                     remoteServer.playInterruptedMusic = { [weak appleMusic] song in appleMusic?.playInterrupted(song) }
                     player.onPreviousAtStart = { [weak remoteServer] in remoteServer?.stepBackToMusic() ?? false }

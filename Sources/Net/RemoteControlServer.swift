@@ -15,7 +15,9 @@ final class RemoteControlServer: ObservableObject {
     /// 방금 시작한 엔진(앱 상태가 따라오기 전의 짧은 구간 동안 쓰는 힌트)
     var engineHint: (engine: ChainEngine, at: Date)?
     /// Apple Music 구간을 재생하는 동작(AllPlayerApp 이 연결)
-    var playMusicRun: (([RemoteChainMusic]) -> Void)?
+    var playMusicRun: ((_ songs: [RemoteChainMusic], _ afterFile: Bool) -> Void)?
+    /// 듣던 Apple Music 곡을 예약 목록으로 옮겼다('재생한 곡'에 넣지 않게)
+    var musicSteppedAway: (() -> Void)?
     /// Apple Music 쪽 동작(AllPlayerApp 이 연결): 지금 엔진인가 / 듣던 곡이 있는가 / 남은 곡을 떼어 내기 / 대기열 앞에 끼워 재생 / 추가
     var activeEngineIsMusic: (() -> Bool)?
     var musicHasCurrent: (() -> Bool)?
@@ -980,6 +982,7 @@ final class RemoteControlServer: ObservableObject {
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
             guard !queue.isEmpty, queue.indices.contains(startAt) else { return }
             let playlistUUID = playlistID.flatMap { UUID(uuidString: $0) }
+            musicBeforeFiles = nil
             player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
 
         case .setChain(let runs):
@@ -1161,7 +1164,9 @@ final class RemoteControlServer: ObservableObject {
             case "now": chainPlayNow(wire)
             case "next": chainAdd(wire, next: true)
             case "later": chainAdd(wire, next: false)
-            default: player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
+            default:
+                musicBeforeFiles = nil
+                player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
             }
         } catch {
             player.errorMessage = SMBFileSource.userFacingMessage(for: error)
@@ -2218,7 +2223,7 @@ extension RemoteControlServer {
         broadcastNotice("파일을 열지 못해 Apple Music 으로 재생: \(m.title)")
         let rest = takePlaying(includeCurrent: false)
         chain.insert(contentsOf: rest, at: 0)
-        startRun([RemoteChainItem(id: UUID().uuidString, music: m)])
+        startRun([RemoteChainItem(id: UUID().uuidString, music: m)], afterFile: false)   // 열리지 않은 파일로는 되돌아가지 않는다
         broadcastChain()
         return true
     }
@@ -2297,7 +2302,7 @@ extension RemoteControlServer {
         player.prewarm(Track(sourceID: f.sourceID, path: f.path, title: f.title))
     }
 
-    func startRun(_ run: [RemoteChainItem]) {
+    func startRun(_ run: [RemoteChainItem], afterFile: Bool = true) {
         guard let first = run.first else { return }
         AppLog.shared.add("대기열", "구간 시작 — \(Self.engine(of: first) == .files ? "파일" : "Apple Music") \(run.count)곡")
         switch Self.engine(of: first) {
@@ -2309,9 +2314,10 @@ extension RemoteControlServer {
             if let interrupted, let firstTrack = tracks.first { musicBeforeFiles = (song: interrupted, firstFile: firstTrack.id) }
             player.play(tracks: tracks, startAt: 0)
         case .music:
+            let heardFile = afterFile && activeEngine == .files && player.currentWasPlayed
             engineHint = (.music, Date())
             if player.isPlaying || player.isLoading { player.pausePlayback() }
-            playMusicRun?(run.compactMap { $0.music })
+            playMusicRun?(run.compactMap { $0.music }, heardFile)
         }
     }
 
@@ -2327,6 +2333,22 @@ extension RemoteControlServer {
         engineHint = (.music, Date())
         player.pausePlayback()
         playInterruptedMusic?(before.song)
+        broadcastChain()
+        return true
+    }
+
+    /// 파일에서 넘어온 Apple Music 구간의 첫 곡에서 '이전 곡': 듣던 파일로 돌아간다.
+    /// 떠나는 곡과 남은 곡은 예약 목록 맨 앞으로 옮겨 그 파일 뒤에 이어지게 한다. 처리했으면 true.
+    func stepBackToFile() -> Bool {
+        guard activeEngine == .music, player.currentWasPlayed,
+              let index = player.currentIndex, player.queue.indices.contains(index) else { return false }
+        let songs = takePlaying(includeCurrent: true)
+        guard !songs.isEmpty else { return false }
+        chain.insert(contentsOf: songs, at: 0)
+        AppLog.shared.add("대기열", "이전 곡으로 — Apple Music 에서 파일로 돌아감: \(player.queue[index].title)")
+        musicSteppedAway?()
+        engineHint = (.files, Date())
+        player.play(at: index)
         broadcastChain()
         return true
     }

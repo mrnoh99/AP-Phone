@@ -23,10 +23,13 @@ enum QueueIndex {
         return wraps && count > 1 ? count - 1 : nil
     }
 
-    /// 셔플 전 순서에 새 곡을 넣은 결과: 지금 곡 바로 뒤에 넣는다(셔플을 꺼도 남은 곡이 그 뒤에 이어지게). 지금 곡이 없으면 맨 뒤.
-    static func inserting(_ new: [Track], after id: String?, in tracks: [Track]) -> [Track] {
-        guard let id, let at = tracks.firstIndex(where: { $0.id == id }) else { return tracks + new }
-        return Array(tracks[...at]) + new + Array(tracks[(at + 1)...])
+    /// `offsets` 의 항목들을 `destination` 앞으로 옮긴 결과(번호는 옮기기 전 기준).
+    static func moving<T>(_ items: [T], from offsets: IndexSet, to destination: Int) -> [T] {
+        let kept = items.indices.filter { !offsets.contains($0) }
+        var places = kept.filter { $0 < destination }
+        places.append(contentsOf: offsets)
+        places.append(contentsOf: kept.filter { $0 >= destination })
+        return places.map { items[$0] }
     }
 
     /// The queue position of the track with `id` to use for work on the track that is playing
@@ -80,5 +83,53 @@ enum QueueIndex {
     /// Whether moving `offsets` to `destination` fits a list of `count` items.
     static func canMove(_ offsets: IndexSet, to destination: Int, count: Int) -> Bool {
         !offsets.isEmpty && offsets.allSatisfy { (0..<count).contains($0) } && (0...count).contains(destination)
+    }
+}
+
+/// 셔플한 대기열의 각 자리가 원래 몇 번째였는지. 곡 이름이 아니라 자리로 기억하므로,
+/// 같은 곡이 두 번 있거나 셔플 중에 넣고 빼고 옮겨도 셔플을 끄면 정확한 자리로 돌아간다.
+struct ShuffleOrder: Equatable {
+    private(set) var original: [Int]
+
+    init(count: Int) { original = Array(0..<count) }
+    init(original: [Int]) { self.original = original }
+
+    /// 섞은 순서. `first` 는 맨 앞에 둔다(지금 곡).
+    static func shuffled(count: Int, first: Int?) -> ShuffleOrder {
+        guard let first, (0..<count).contains(first) else { return ShuffleOrder(original: Array(0..<count).shuffled()) }
+        return ShuffleOrder(original: [first] + (0..<count).filter { $0 != first }.shuffled())
+    }
+
+    /// 원래 순서로 되돌린 목록. 개수가 맞지 않으면 nil.
+    func restoring<T>(_ queue: [T]) -> [T]? {
+        guard queue.count == original.count else { return nil }
+        return original.indices.sorted { original[$0] < original[$1] }.map { queue[$0] }
+    }
+
+    /// `position` 자리 바로 뒤에 새 곡 `count` 개: 원래 순서에서도 그 곡 바로 뒤에 놓인다. 그런 자리가 없으면 맨 뒤.
+    mutating func insert(_ count: Int, after position: Int) {
+        guard original.indices.contains(position) else { append(count); return }
+        let base = original[position]
+        original = original.map { $0 > base ? $0 + count : $0 }
+        original.insert(contentsOf: (base + 1)..<(base + 1 + count), at: position + 1)
+    }
+
+    mutating func append(_ count: Int) {
+        let end = original.count
+        original.append(contentsOf: end..<(end + count))
+    }
+
+    mutating func remove(_ offsets: IndexSet) {
+        let kept = original.indices.filter { !offsets.contains($0) }.map { original[$0] }
+        var rank: [Int: Int] = [:]
+        for (i, value) in kept.sorted().enumerated() { rank[value] = i }
+        original = kept.map { rank[$0] ?? 0 }
+    }
+
+    /// 새 순서의 각 자리에 옛 자리 번호를 담은 `places` 대로 옮긴다.
+    mutating func reorder(_ places: [Int]) {
+        guard places.count == original.count else { return }
+        let before = original
+        original = places.map { before[$0] }
     }
 }

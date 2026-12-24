@@ -408,9 +408,13 @@ final class DSDLivePlayback: PlaybackBackend {
     /// The file's own sample rate (the engine runs at `plan.outputRate`, lower if it was reduced).
     var sourceRate: Double { Double(plan.outputRate * decimation) }
 
-    func clearNext() {
-        producerLock.lock(); defer { producerLock.unlock() }
+    /// Takes back the queued successor. If the end of this track has already been read and the successor's
+    /// audio is in the buffer, repositions at the playhead so that audio is dropped (`rewindEpoch` moves on).
+    func dropNext() {
+        producerLock.lock()
         nextSource = nil
+        producerLock.unlock()
+        if renderer.pendingBoundaries > 0 { seek(to: renderer.musicSeconds) }
     }
 
     deinit { shutDown() }

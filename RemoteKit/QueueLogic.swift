@@ -46,6 +46,17 @@ enum QueueLogic {
         return entries[i + 1]
     }
 
+    /// 같은 곡이 대기열에 두 번 있을 때, 이미 지나간 앞쪽 것을 (그 앞의 들은 곡들과 함께) 뺀 결과. `last` 는 방금까지 듣던 곡.
+    /// 위치는 '처음 나오는 같은 곡'으로 찾으므로, 빼지 않으면 뒤쪽 것이 재생될 때 이미 들은 곡들이 남은 곡으로 되살아난다.
+    /// 바로 앞 곡으로 되돌아간 것이면(뒤쪽 것이 바로 다음이 아닌 한) 그대로 둔다.
+    static func droppingPassedCopy(_ entries: [QueueEntry], last: String, cur: Current) -> [QueueEntry] {
+        guard let first = index(of: cur, in: entries),
+              let from = entries.firstIndex(where: { $0.id == last }), first < from,
+              let later = entries[(from + 1)...].firstIndex(where: { cur.matches($0.id) }) else { return entries }
+        if later != from + 1, first == from - 1 { return entries }
+        return Array(entries[(first + 1)...])
+    }
+
     /// 앱이 만들지 않은 재생(직접 다른 곡 재생)으로 바뀌어 기록이 낡았는지.
     /// 큐를 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 grace 초 동안은 판단을 미룬다.
     static func isForeign(entries: [QueueEntry], cur: Current, age: TimeInterval, grace: TimeInterval = 4) -> Bool {

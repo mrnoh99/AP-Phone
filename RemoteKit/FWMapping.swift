@@ -35,8 +35,9 @@ enum FWMapping {
     static func nowPlaying(from state: FWPlaybackState, artwork: Data?, catalog: FWRemoteCatalogInfo?) -> NowPlayingMessage? {
         guard let index = state.currentIndex, state.queue.indices.contains(index) else { return nil }
         let t = state.queue[index]
+        // 불러오는 중도 재생으로 본다: 버튼이 '일시정지'로 보이고, 누르면 불러오기를 멈춘다(진행 위치는 실제 재생 때만 움직인다)
         var np = NowPlayingMessage(title: t.title, artist: t.artist ?? "", album: t.album ?? "",
-                                   isPlaying: state.isPlaying, volume: Float(state.volume), artworkJPEG: artwork)
+                                   isPlaying: state.isPlaying || state.isLoading, volume: Float(state.volume), artworkJPEG: artwork)
         np.composer = t.composer
         np.releaseDate = t.year
         np.repeatMode = phoneToPadRepeat(fromFW: state.repeatMode)

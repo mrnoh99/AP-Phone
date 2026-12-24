@@ -99,7 +99,8 @@ final class AudioPlayer: NSObject, ObservableObject {
     @Published var repeatMode: RepeatMode = .off
     @Published private(set) var isShuffled = false
     /// The pre-shuffle (sequential) order, so shuffle can be turned back off.
-    private var unshuffledQueue: [Track] = []
+    /// 셔플 중일 때 각 자리의 곡이 원래 몇 번째였는지. 셔플이 꺼져 있으면 nil.
+    private var shuffleOrder: ShuffleOrder?
 
     /// Recently played tracks, most recent first (session history).
     @Published private(set) var history: [Track] = []
@@ -128,7 +129,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     // Gapless: the next streamed FLAC, opened ahead and handed to the running engine.
     private struct GaplessNext {
         let track: Track
-        let index: Int
+        var index: Int
         let duration: TimeInterval
         let tags: [String: String]
         let source: any FileSource
@@ -417,8 +418,8 @@ final class AudioPlayer: NSObject, ObservableObject {
               let data = UserDefaults.standard.data(forKey: Self.sessionKey),
               let snap = try? JSONDecoder().decode(SessionSnapshot.self, from: data),
               snap.queue.indices.contains(snap.index) else { return }
-        unshuffledQueue = snap.queue
         queue = snap.queue
+        shuffleOrder = isShuffled ? ShuffleOrder(count: queue.count) : nil
         currentIndex = snap.index
         pendingResume = (snap.queue[snap.index].id, snap.time)
         currentTime = snap.time
@@ -431,15 +432,12 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// Pass `fromPlaylist` when starting from a playlist so next/previous stay in sync.
     func play(tracks: [Track], startAt index: Int, fromPlaylist playlistID: UUID? = nil) {
         guard tracks.indices.contains(index) else { return }
-        unshuffledQueue = tracks
         if isShuffled {
             // Shuffle stays on across new queues; play the chosen track first.
             activePlaylistID = nil
-            let startTrack = tracks[index]
-            var rest = tracks
-            rest.remove(at: index)
-            rest.shuffle()
-            queue = [startTrack] + rest
+            let order = ShuffleOrder.shuffled(count: tracks.count, first: index)
+            shuffleOrder = order
+            queue = order.original.map { tracks[$0] }
             loadAndPlay(index: 0)
         } else {
             activePlaylistID = playlistID
@@ -456,35 +454,38 @@ final class AudioPlayer: NSObject, ObservableObject {
         case .one: repeatMode = .off
         }
         // 이미 이어 붙여 둔 다음 곡이 새 반복 모드와 맞지 않을 수 있어 다시 정한다.
-        if let backend = player as? DSDLivePlayback, backend.isPCM {
-            backend.clearNext()
-            gaplessNext = nil
-            scheduleGaplessNext()
-        }
+        refreshGaplessNext()
         updateNowPlaying()
     }
 
     /// Toggles shuffle, keeping the current track playing.
     func toggleShuffle() {
-        let playing = currentTrack
         if isShuffled {
-            if !unshuffledQueue.isEmpty { queue = unshuffledQueue }
+            // 지금 곡은 곡 이름이 아니라 자리로 찾는다(같은 곡이 두 번 있거나, 재생하며 곡 정보가 채워져도 어긋나지 않게)
+            if let order = shuffleOrder, let restored = order.restoring(queue) {
+                let place = currentIndex.flatMap { queue.indices.contains($0) ? order.original[$0] : nil }
+                queue = restored
+                currentIndex = place
+            }
+            shuffleOrder = nil
             isShuffled = false
         } else {
             activePlaylistID = nil      // detach from live playlist order
-            unshuffledQueue = queue
-            var rest = queue
-            if let playing, let idx = rest.firstIndex(of: playing) { rest.remove(at: idx) }
-            rest.shuffle()
-            queue = (playing.map { [$0] } ?? []) + rest
+            let playing = currentIndex.flatMap { queue.indices.contains($0) ? $0 : nil }
+            let order = ShuffleOrder.shuffled(count: queue.count, first: playing)
+            let before = queue
+            queue = order.original.map { before[$0] }
+            if playing != nil { currentIndex = 0 }
+            shuffleOrder = order
             isShuffled = true
         }
-        if let playing { currentIndex = queue.firstIndex(of: playing) }
+        queueEdited()
         updateNowPlaying()
         noteTransportEvent()
     }
 
     func togglePlayPause() {
+        if isLoading { pausePlayback(); return }     // 불러오는 중에 누르면 멈춘다(처음부터 다시 불러오지 않는다)
         guard let player else {
             if let i = currentIndex { loadAndPlay(index: i) }
             noteTransportEvent()
@@ -498,6 +499,7 @@ final class AudioPlayer: NSObject, ObservableObject {
     }
 
     func resumePlayback() {
+        if isLoading { return }                      // 다 불러오면 저절로 재생된다
         guard let player else {
             if let i = currentIndex { loadAndPlay(index: i) }
             noteTransportEvent()
@@ -542,6 +544,8 @@ final class AudioPlayer: NSObject, ObservableObject {
 
 
     func pausePlayback() {
+        // 아직 불러오는 중이면 그만둔다. 두면 다 불러온 뒤 저절로 재생돼, 멈춤을 눌렀거나 Apple Music 으로 넘어간 뒤에 끼어든다.
+        if isLoading { cancelLoading(); return }
         defer { saveSession(force: true) }
         guard let player, player.isPlaying else { return }
         player.pause()
@@ -566,8 +570,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         activePlaylistID = nil
         queue.append(contentsOf: tracks)
-        unshuffledQueue.append(contentsOf: tracks)
-        prefetchUpcoming()
+        shuffleOrder?.append(tracks.count)
+        queueEdited()
     }
 
     /// Inserts a track to play immediately after the current one ("Play Next").
@@ -579,9 +583,9 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         activePlaylistID = nil
         let insertAt = min((currentIndex ?? -1) + 1, queue.count)
-        unshuffledQueue = QueueIndex.inserting([track], after: currentTrack?.id, in: unshuffledQueue)
+        shuffleOrder?.insert(1, after: insertAt - 1)
         queue.insert(track, at: insertAt)
-        prefetchUpcoming()
+        queueEdited()
         noteTransportEvent()
     }
 
@@ -595,7 +599,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
         activePlaylistID = nil
         let edit = QueueIndex.playingNow(tracks, in: queue, current: current)
-        unshuffledQueue = isShuffled ? QueueIndex.inserting(tracks, after: queue[current].id, in: unshuffledQueue) : edit.queue
+        shuffleOrder?.insert(tracks.count, after: current)
         queue = edit.queue
         loadAndPlay(index: edit.start)
     }
@@ -605,17 +609,22 @@ final class AudioPlayer: NSObject, ObservableObject {
         // A remote can send stale indices; ignore anything out of range instead of trapping.
         guard !source.isEmpty, source.allSatisfy({ queue.indices.contains($0) }),
               (0...queue.count).contains(destination) else { return }
-        let playing = currentTrack
-        queue.move(fromOffsets: source, toOffset: destination)
-        if let playing { currentIndex = queue.firstIndex(of: playing) }
-        prefetchUpcoming()
+        activePlaylistID = nil       // 두면 다음 곡으로 갈 때 플레이리스트 순서로 되돌아간다
+        // 같은 곡이 두 번 있어도 지금 재생 중인 그 자리를 따라간다
+        let places = QueueIndex.moving(Array(queue.indices), from: source, to: destination)
+        let before = queue
+        let current = currentIndex
+        queue = places.map { before[$0] }
+        shuffleOrder?.reorder(places)
+        if let current { currentIndex = places.firstIndex(of: current) }
+        queueEdited()
         noteTransportEvent()
     }
 
     /// Empties the queue and stops playback ("Clear").
     func clearQueue() {
         stop()
-        unshuffledQueue = []
+        shuffleOrder = nil
         isShuffled = false
     }
 
@@ -646,12 +655,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         let removingCurrent = offsets.contains(oldIndex)
 
         var updated = queue
-        var removedIDs = Set<String>()
-        for index in offsets.sorted(by: >) where updated.indices.contains(index) {
-            removedIDs.insert(updated[index].id)
-            updated.remove(at: index)
-        }
-        unshuffledQueue.removeAll { removedIDs.contains($0.id) }
+        for index in offsets.sorted(by: >) where updated.indices.contains(index) { updated.remove(at: index) }
 
         guard !updated.isEmpty else {
             stop()
@@ -664,9 +668,10 @@ final class AudioPlayer: NSObject, ObservableObject {
             : oldIndex - removedBefore
 
         queue = updated
+        shuffleOrder?.remove(offsets)
 
         if removingCurrent {
-            if isPlaying {
+            if isPlaying || isLoading {
                 loadAndPlay(index: newIndex)
             } else {
                 selectTrack(at: newIndex)
@@ -675,7 +680,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             currentIndex = newIndex
             updateNowPlaying()
         }
-        prefetchUpcoming()
+        queueEdited()
         noteTransportEvent()
     }
 
@@ -695,7 +700,8 @@ final class AudioPlayer: NSObject, ObservableObject {
             if repeatMode == .off { showSkipNotice("대기열의 마지막 곡입니다") }
             return
         }
-        if isPlaying {
+        // 불러오는 중에 또 누르면 그다음 곡을 이어서 불러온다(멈춘 것으로 보면 빨리 넘길 때 재생이 끊긴다)
+        if isPlaying || isLoading {
             loadAndPlay(index: nextIndex)
         } else {
             selectTrack(at: nextIndex)
@@ -709,7 +715,7 @@ final class AudioPlayer: NSObject, ObservableObject {
 
         // 첫 곡에서는 전체 반복일 때만 맨 끝 곡으로 간다. 아니면 그 앞에 듣던 Apple Music 곡으로, 그것도 없으면 이 곡의 처음으로.
         let target = QueueIndex.previous(before: i, count: queue.count, wraps: repeatMode == .all)
-        if isPlaying {
+        if isPlaying || isLoading {
             if let target, i == 0 || currentTime <= 3 {
                 loadAndPlay(index: target)
             } else if target == nil, currentTime <= 3, onPreviousAtStart?() == true {
@@ -1088,6 +1094,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             } catch is CancellationError {
                 // ignored
             } catch {
+                if Task.isCancelled { return }     // 그만둔 곡의 읽기 오류로 다음 곡을 건너뛰거나 다시 시작하지 않는다
                 // 공유 서버가 안 닿아서 실패했고 같은 구조의 다른 서버가 있으면, 그쪽으로 한 번 다시 시도한다.
                 if self.alternateRetryTrackID != track.id, self.registry.markUnreachableIfAlternativeExists(track.sourceID) {
                     self.alternateRetryTrackID = track.id
@@ -1144,6 +1151,9 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
 
+    /// 지금 곡이 실제로 소리를 낸 적이 있는지(골라 두기만 했거나 불러오다 만 곡은 아니다)
+    var currentWasPlayed: Bool { player != nil && !isLoading }
+
     /// Gives up on a track that is still being fetched (e.g. the server can't be reached
     /// from this network). The queue and the selected track stay as they are.
     func cancelLoading() {
@@ -1155,6 +1165,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         isLoading = false
         loadingDetail = nil
         errorMessage = nil
+        lastPlayRequest = nil        // 곧바로 다시 재생을 눌러도 '두 번 누름'으로 무시하지 않는다
         updateNowPlaying()
         noteTransportEvent()
     }
@@ -1182,6 +1193,7 @@ final class AudioPlayer: NSObject, ObservableObject {
             currentIndex = nil
             activePlaylistID = nil
             queue = []
+            shuffleOrder = isShuffled ? ShuffleOrder(count: 0) : nil
             // Fully stopped: let audio-CD detection resume touching the drive.
             registry.setCDWatchSuspended(false)
         }
@@ -1900,7 +1912,7 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     /// Opens the next queued FLAC in the background and queues it on the running engine,
     /// so the join has no gap. Only when it's a streamed FLAC at the same sample rate.
-    private func scheduleGaplessNext() {
+    private func scheduleGaplessNext(delay: UInt64 = 0) {
         gaplessTask?.cancel()
         gaplessTask = nil
         // 한 곡 반복(또는 곡이 하나뿐인 전체 반복)이면 지금 곡을 다시 이어 붙인다.
@@ -1924,6 +1936,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         if localURL == nil, prefetched[track.id] != nil || recentlyPlayed[track.id] != nil { return }
         let currentID = current.id
         gaplessTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            guard !Task.isCancelled else { return }
             let opened: ByteSource?
             if let streaming { opened = try? await openCachedOrStream(source: source, streaming: streaming, path: track.path) }
             else if let localURL { opened = try? FileByteSource(url: localURL) }
@@ -1947,6 +1961,29 @@ final class AudioPlayer: NSObject, ObservableObject {
                     lyrics: Self.embeddedLyrics(in: decoder.tags))
             }
         }
+    }
+
+    /// 대기열을 고친 뒤 부른다: 미리 받아 둘 곡과, 끊김 없이 이으려고 재생 엔진에 붙여 둔 다음 곡을 새 순서에 맞춘다.
+    private func queueEdited() {
+        prefetchUpcoming()
+        refreshGaplessNext()
+    }
+
+    /// 붙여 둔 다음 곡이 이제 다음 곡이 아니면 떼고 다시 붙인다. 두면 '다음에 재생'으로 넣은 곡을 건너뛰고 옛 다음 곡이 나온다.
+    private func refreshGaplessNext() {
+        guard let backend = player as? DSDLivePlayback, backend.isPCM else { return }
+        checkGapless()
+        let repeatsSame = repeatMode == .one || (repeatMode == .all && queue.count == 1)
+        let wanted = repeatsSame ? currentIndex : upcomingIndices().first
+        if let queued = gaplessNext {
+            if let wanted, queue.indices.contains(wanted), queue[wanted].id == queued.track.id {
+                gaplessNext?.index = wanted
+                return
+            }
+            gaplessNext = nil
+            backend.dropNext()
+        }
+        scheduleGaplessNext(delay: 200_000_000)     // 여러 곡을 잇달아 넣을 때 매번 열지 않게 조금 모은다
     }
 
     /// Called every tick: follows the engine into the next track, or re-queues the next

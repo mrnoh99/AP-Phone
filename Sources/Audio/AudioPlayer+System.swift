@@ -241,7 +241,10 @@ extension AudioPlayer {
     func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in
-            Self.runOnMainActor { self?.togglePlayPause() }
+            Self.runOnMainActor { [weak self] in
+                guard let self, !self.isLoading else { return }     // 불러오는 중의 '재생'은 멈춤이 아니다
+                self.togglePlayPause()
+            }
             return .success
         }
         center.pauseCommand.addTarget { [weak self] _ in

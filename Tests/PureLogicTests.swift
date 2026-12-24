@@ -88,11 +88,55 @@ final class QueueLogicTests: XCTestCase {
 
     /// 셔플 중에 끼워 넣은 곡은 셔플 전 순서에서도 지금 곡 뒤에 놓여, 셔플을 꺼도 남은 곡이 이어진다
     func testInsertedTrackKeepsItsPlaceInTheUnshuffledOrder() {
-        func t(_ p: String) -> Track { Track(sourceID: "s", path: p, title: p) }
-        let album = ["1", "2", "3", "4"].map(t)
-        XCTAssertEqual(QueueIndex.inserting([t("x")], after: t("2").id, in: album).map(\.path), ["1", "2", "x", "3", "4"])
-        XCTAssertEqual(QueueIndex.inserting([t("x")], after: t("4").id, in: album).map(\.path), ["1", "2", "3", "4", "x"])
-        XCTAssertEqual(QueueIndex.inserting([t("x")], after: nil, in: album).last?.path, "x")
+        var order = ShuffleOrder(original: [1, 3, 0, 2])          // 2, 4, 1, 3 순으로 섞인 1~4
+        var queue = ["2", "4", "1", "3"]
+        XCTAssertEqual(order.restoring(queue), ["1", "2", "3", "4"])
+        order.insert(1, after: 0); queue.insert("x", at: 1)
+        XCTAssertEqual(order.restoring(queue), ["1", "2", "x", "3", "4"])
+        order.append(1); queue.append("y")
+        XCTAssertEqual(order.restoring(queue), ["1", "2", "x", "3", "4", "y"])
+        XCTAssertNil(order.restoring(["1"]))
+    }
+
+    /// 같은 곡이 두 번 있을 때 하나만 지우거나 옮겨도, 셔플을 끄면 나머지 하나는 제자리에 남는다
+    func testShuffleOrderFollowsPlacesNotNames() {
+        var order = ShuffleOrder(original: [2, 0, 3, 1])          // a b a c → a(뒤쪽), a(앞쪽), c, b
+        var queue = ["a", "a", "c", "b"]
+        XCTAssertEqual(order.original[0], 2)
+        order.remove(IndexSet(integer: 1)); queue.remove(at: 1)
+        XCTAssertEqual(order.restoring(queue), ["b", "a", "c"])
+        let places = QueueIndex.moving(Array(queue.indices), from: IndexSet(integer: 2), to: 1)
+        order.reorder(places)
+        XCTAssertEqual(order.restoring(places.map { queue[$0] }), ["b", "a", "c"])
+
+        let mixed = ShuffleOrder.shuffled(count: 6, first: 4)
+        XCTAssertEqual(mixed.original.first, 4)
+        XCTAssertEqual(mixed.original.sorted(), Array(0..<6))
+    }
+
+    func testMovingKeepsTheRest() {
+        let q = ["a", "b", "c", "d", "e"]
+        XCTAssertEqual(QueueIndex.moving(q, from: IndexSet(integer: 0), to: 3), ["b", "c", "a", "d", "e"])
+        XCTAssertEqual(QueueIndex.moving(q, from: IndexSet(integer: 4), to: 1), ["a", "e", "b", "c", "d"])
+        XCTAssertEqual(QueueIndex.moving(q, from: IndexSet([0, 3]), to: 5), ["b", "c", "e", "a", "d"])
+        XCTAssertEqual(QueueIndex.moving(q, from: IndexSet(integer: 2), to: 2), q)
+        // 같은 곡(a)이 두 번 있을 때 뒤쪽 a(2번)를 듣는 중 e 를 그 앞으로 옮기면, 지금 자리는 3번이 된다
+        let places = QueueIndex.moving(Array(0..<5), from: IndexSet(integer: 4), to: 1)
+        XCTAssertEqual(places.firstIndex(of: 2), 3)
+    }
+
+    /// '지금 재생'한 곡이 뒤에 또 있을 때, 뒤쪽 것이 나오면 이미 들은 곡들이 남은 곡으로 되살아나지 않는다
+    func testPassedCopyIsDropped() {
+        let queue = ["7", "4", "5", "6", "7", "8"].map(e)
+        let seven = QueueLogic.Current(itemID: "7", storeID: nil)
+        let trimmed = QueueLogic.droppingPassedCopy(queue, last: "6", cur: seven)
+        XCTAssertEqual(QueueLogic.upcoming(trimmed, cur: seven).map(\.id), ["7", "8"])
+        XCTAssertEqual(QueueLogic.keepingQueue(new: [e("x")], existing: trimmed, cur: seven).map(\.id), ["x", "8"])
+        // 바로 앞 곡으로 되돌아간 것이면 그대로 둔다
+        XCTAssertEqual(QueueLogic.droppingPassedCopy(queue, last: "4", cur: seven), queue)
+        // 겹치지 않는 곡·기록에 없는 곡도 그대로
+        XCTAssertEqual(QueueLogic.droppingPassedCopy(queue, last: "4", cur: .init(itemID: "5", storeID: nil)), queue)
+        XCTAssertEqual(QueueLogic.droppingPassedCopy(queue, last: "zzz", cur: seven), queue)
     }
 
     func testUnknownCurrentGivesEmpty() {

@@ -1171,6 +1171,28 @@ final class MusicLibraryProvider {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
 
+    /// 곡이 바뀌었을 때(다른 처리보다 먼저): 같은 곡이 대기열에 두 번 있고 앞쪽 것은 이미 지나갔으면 앞쪽 것을 기록에서 뺀다.
+    /// 전체 반복·셔플이면 앞쪽 곡으로 다시 가므로 두고, Mac 은 대기열 번호를 따로 세므로(macFallbackIndex) 두기만 한다.
+    func passEarlierCopy(itemID: String?, storeID: String?) {
+        guard Thread.isMainThread, !Platform.isMacLike, let last = lastNow,
+              player.repeatMode != .all, player.shuffleMode == .off || player.shuffleMode == .default else { return }
+        let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        if QueueLogic.isLeavingEcho(cur, leaving: leaving?.cur, until: leaving?.until ?? .distantPast, now: Date()) { return }
+        let trimmed = QueueLogic.droppingPassedCopy(managedQueue, last: last.id, cur: cur)
+        guard trimmed.count != managedQueue.count else { return }
+        let unknown = queueTailUnknown, setAt = managedQueueSetAt      // 대기열을 새로 만든 것이 아니다
+        managedQueue = trimmed
+        queueTailUnknown = unknown
+        managedQueueSetAt = setAt
+    }
+
+    /// 듣던 곡이 예약 목록으로 옮겨져 다시 재생될 것이다: '재생한 곡'에 넣지 않는다.
+    func leaveCurrent() {
+        guard let cur = player.nowPlayingItem else { lastNow = nil; return }
+        let store = cur.playbackStoreID
+        leave(QueueLogic.Current(itemID: String(cur.persistentID), storeID: (store.isEmpty || store == "0") ? nil : store))
+    }
+
     /// 곡 정보가 바뀔 때마다 호출: 곡이 바뀌었으면 직전 곡을 재생한 곡 목록에 쌓는다.
     func noteNowPlaying(itemID: String?, storeID: String?, title: String, artist: String?) {
         guard Thread.isMainThread else {

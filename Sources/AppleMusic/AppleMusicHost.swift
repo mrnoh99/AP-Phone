@@ -173,7 +173,15 @@ final class AppleMusicHost: ObservableObject {
         library.prepareQueue(songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) })
     }
 
-    func playChainedMusic(_ songs: [RemoteChainMusic], keepQueue: Bool = false) {
+    /// `afterFile`: 파일을 듣다가 넘어온 것이면 true — 이 구간의 첫 곡에서 '이전 곡'을 누르면 그 파일로 돌아간다.
+    func playChainedMusic(_ songs: [RemoteChainMusic], keepQueue: Bool = false, afterFile: Bool = false) {
+        if !keepQueue {
+            fileBefore = nil
+            if afterFile, let first = songs.first {
+                library.noteInterrupted()      // 파일보다 먼저 듣던 곡이 아직 안 적혔으면 지금 적는다(곧 적힐 것이라 아래 기준이 어긋난다)
+                fileBefore = (song: first.id, historyLast: library.history.last?.id)
+            }
+        }
         handoffWork?.cancel(); handoffWork = nil
         amStartedAt = Date()
         appleMusicWasPlaying = false
@@ -234,6 +242,25 @@ final class AppleMusicHost: ObservableObject {
 
     /// 파일로 넘어가면서 멈춘 Apple Music 곡(재생한 곡에 넣는다). 없으면 nil.
     func chainInterrupted() -> RemoteChainMusic? { library.noteInterrupted().map(chainMusic) }
+
+    /// 파일을 듣다가 넘어온 구간의 첫 곡과, 그때 '재생한 곡'의 마지막 곡(그 뒤로 다른 곡을 들었는지 알아보려고).
+    private var fileBefore: (song: String, historyLast: String?)?
+    /// 듣던 파일로 되돌아간다(AllPlayerApp 이 연결). 되돌아갔으면 true.
+    var stepBackToFile: (() -> Bool)?
+
+    /// 파일에서 넘어온 첫 곡을 듣고 있는지
+    private var isFirstAfterFile: Bool {
+        guard let before = fileBefore, library.history.last?.id == before.historyLast else { return false }
+        if library.justSteppedBack, library.managedQueue.first?.id == before.song { return true }
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        if let item = sp.nowPlayingItem {
+            return QueueLogic.Current(itemID: String(item.persistentID), storeID: item.playbackStoreID).matches(before.song)
+        }
+        return currentFromNowPlaying()?.id == before.song
+    }
+
+    /// 듣던 곡이 예약 목록으로 옮겨졌다: '재생한 곡'에 넣지 않는다.
+    func chainSteppedAway() { library.leaveCurrent() }
 
     /// 파일로 넘어가기 직전에 듣던 곡으로 되돌아간다.
     func playInterrupted(_ song: RemoteChainMusic) {
@@ -422,6 +449,7 @@ final class AppleMusicHost: ObservableObject {
             self.lastIgnoredTitle = nil
             if Platform.isMacLike { self.noteMacPlaybackFlip(np) }
             let enriched = self.enrichNowPlaying(np)
+            self.library.passEarlierCopy(itemID: enriched.itemID, storeID: enriched.storeID)
             self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)
             self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
                                         title: enriched.title, artist: enriched.artist)
@@ -667,6 +695,7 @@ final class AppleMusicHost: ObservableObject {
             player.skipToBeginning()
             return
         }
+        if isFirstAfterFile, stepBackToFile?() == true { return }
         if library.playPreviousFromHistory() { return }
         music.prev()
     }
