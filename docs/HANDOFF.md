@@ -30,13 +30,13 @@ APPhone/     앱 본체: 시작/역할 선택/설정 화면(APPhoneApp, RoleView
 Support/     Info.plist, entitlements
 Config/      서명 설정
 Tests/       단위 테스트(APPhoneTests)
-scripts/     bump-build.sh, sync-check.sh
-docs/        검증-체크리스트.md, sync-base.txt, 이 문서
+scripts/     bump-build.sh
+docs/        검증-체크리스트.md, 이 문서
 project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 커밋한다)
 ```
 
 - **Info.plist 는 `project.yml` 에서 생성된다.** 값은 `project.yml` 에서 고친다(CI 가 생성본을 커밋한다). 직접 고친 값은 다음 생성 때 사라진다.
-- `Sources/` 는 AllPlayer, `RemoteKit/` 은 AllPlayerRemote 에서 가져온 코드다. **원본을 고치면 여기에도 반영한다**(기준 커밋은 `docs/sync-base.txt`, 확인은 `scripts/sync-check.sh`).
+- `Sources/` 는 AllPlayer, `RemoteKit/` 은 AllPlayerRemote 에서 가져온 코드다. **2026-12-25 부터 이 저장소가 원본이다.** 옛 저장소는 더 고치지 않으므로 서로 맞추지 않는다(점검용 `sync-check.sh`·`sync-base.txt` 는 지웠다). 아래 기록에 'AllPlayer 원본에도 필요'라고 적힌 것은 하지 않는다.
 - 프로토콜 파일은 두 벌이다: `Sources/Protocol/RemoteProtocol.swift`(엔진) ↔ `RemoteKit/FWProtocol.swift`(리모컨). 필드를 추가할 때는 **양쪽에, 옵셔널(`= nil`)로** 넣는다.
 - 엔진 쪽(`Sources/`)과 화면 쪽(`RemoteKit/`)은 서로의 타입을 모른다. 데이터는 UserDefaults 키(예: `apphone.localMode`, `apphone.local.filePort`, `apphone.deviceName`)와 프로토콜 메시지로만 오간다.
 - 같은 이름의 타입이 두 모듈에 있을 수 있다(예: `AppInfo`). APPhone 쪽에서는 `RemoteKit.AppInfo` 처럼 모듈을 붙여 쓴다.
@@ -210,7 +210,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 - **Apple Music → 파일 사이의 빈 소리(빌드 219, 넘기는 시각은 Mac 에서 확인, 미리 읽기 효과는 미확인)**: Mac 217 로그에서 13초가 비었다(끝 감지 3초 + 파일 여는 데 9초). 9초는 첫 4MB 읽기에 걸렸고 이후는 빨라, 쉬던 서버 디스크가 깨어나는 시간으로 본다(추정). 끝나기 25초 전에 다음 파일의 앞부분을 읽어 깨운다(`AudioPlayer.wake`). Mac 은 Music 앱에서 읽은 위치로 끝나는 시각에 맞춰 넘긴다(`scheduleMacHandoffIfNearEnd`; 지금 곡이 관리 대기열의 맨 끝일 때만). 218 은 '한 곡만 남았는가'로 봐서, 재생한 곡이 앞에 남아 있는 보통의 경우에 동작하지 않았다(Mac 218: 약 9초 공백).
 - **파일을 열지 못했을 때 '불러오는 중'에 갇힘(빌드 220, 기기 미확인)**: 서버에는 닿지만 공유 폴더가 없으면(외장 디스크가 빠짐) 읽기가 0.1초 안에 실패하고, 다른 서버로 다시 시도하는 요청이 '두 번 누름' 방지(0.6초)에 걸려 무시됐다. 실패 처리도 건너뛰기도 하지 않고 30분 넘게 멈춰 있었다(Mac 219 로그). 다시 시도하기 전에 `lastPlayRequest` 를 지운다. 단위 테스트 `Tests/LoadFailureTests.swift`(읽기가 곧바로 실패하는 가짜 SMB 서버 두 개): 220 에서는 통과, 두 줄을 빼면 3초 동안 불러오는 중에 갇혀 실패함을 확인했다.
 - **서버가 안 닿는 동안 저장된 폴더 목록이 줄어듦(미조사, Mac 220)**: SMB 서버에 닿지 않는 채로 앱이 떠 있는 동안 설정 ▸ 음악 소스의 Home 폴더 목록이 '폴더 3664개'에서 '폴더 1개 · 마지막 갱신 now' 로 바뀌었다. 자동 갱신이 실패한 읽기 결과로 목록을 덮어쓰는 것으로 보인다(추정).
-- **Mac 앱이 SMB 서버(NUC)를 못 찾음(2026-12-24, 원인 모름)**: 같은 Mac 의 셸에서는 172.30.1.27:445 에 닿는데(Network.framework `NWConnection` 으로도 Wi-Fi en1 에서 바로 ready) 앱은 다시 열어도 두 서버 모두 '닿지 않음'. 앱의 서버 정보 > Test Connection 은 `Network.NWError error 50 - Network is down`. 시스템 설정 > 로컬 네트워크에서 AP-Phone.app·Xcode.app 은 켜져 있다. 스위치 껐다 켜기·Mac 재시동은 아직 안 해 봤다. 서버 점검(`refreshSMBReachability`, 20초)은 앱이 앞에 있을 때(`scenePhase == .active`)만 돈다. 연구실 서버(`NohJaisungui-Mac-Studio.local.`)는 사무실 Mac 이라 집에서 안 닿는 게 정상. 그래서 빌드 219 의 'Apple Music → 파일 공백' 측정은 하지 못했다.
+- **Mac 앱이 SMB 서버(NUC)를 못 찾음(2026-12-24, 원인 모름)**: 같은 Mac 의 셸에서는 서버의 445 포트에 닿는데(Network.framework `NWConnection` 으로도 Wi-Fi en1 에서 바로 ready) 앱은 다시 열어도 두 서버 모두 '닿지 않음'. 앱의 서버 정보 > Test Connection 은 `Network.NWError error 50 - Network is down`. 시스템 설정 > 로컬 네트워크에서 AP-Phone.app·Xcode.app 은 켜져 있다. 스위치 껐다 켜기·Mac 재시동은 아직 안 해 봤다. 서버 점검(`refreshSMBReachability`, 20초)은 앱이 앞에 있을 때(`scenePhase == .active`)만 돈다. 연구실 서버는 사무실 Mac 이라 집에서 안 닿는 게 정상. 그래서 빌드 219 의 'Apple Music → 파일 공백' 측정은 하지 못했다. **사무실 Mac 에서 비교(222, 2026-12-25)**: 앱이 사무실 서버를 이름으로 찾아 연결했고 막힌 경로가 0건이라 이 증상은 재현되지 않았다(다만 그 서버는 같은 Mac 이라 다른 기기로의 연결까지 확인한 것은 아니다). 집 Mac 의 로컬 네트워크 권한이 실제로는 막힌 것으로 추정한다. 확인: 앱을 다시 켠 뒤 `/usr/bin/log show --last 3m --info --predicate 'process == "AP-Phone" AND subsystem == "com.apple.network"'` 에 `unsatisfied`·`prohibited` 가 있는지 본다.
 - **재생 대기열 패널을 열면 CPU 를 많이 쓰던 것, 아이폰 폴더 메뉴가 잘리던 것(빌드 222)**: 곡 정보·재생 위치가 1초마다 바뀌면 `AppModel` 을 보는 화면이 전부 다시 그려지는데, 그때마다 비싼 계산을 반복했다. ① `QueueView` 가 행마다 `managedRows`(남은 곡 전체)를 다시 만들어 300곡이면 1초에 9만 번 꼴 → 한 번 그릴 때 한 번만 계산(누르기·끌기 동작은 그때의 최신 대기열을 그대로 읽는다). ② `LibraryCollectionView` 가 '전체를 대기열에 넣기' 메뉴와 버튼 켜기를 위해 1초마다 곡 목록(2014곡)을 새로 만들던 것 → `entriesReady` 로 판단하고 목록은 누를 때만 만든다. ③ 같은 곡 정보도 매번 다시 알리던 것 → 내용이 같으면 `nowPlaying` 을 바꾸지 않는다. Mac(Debug, Xcode 실행, Apple Music 재생 중) 측정: 재생 화면+대기열 패널 약 40% → 5%, 보관함+대기열 패널 약 25% → 5%. 폴더 메뉴(`FilesViews`)는 앨범아트 항목 네 개를 '폴더 앨범아트' 하위 메뉴로 묶어 아이폰 화면에 들어가게 했다(전에는 아래가 잘리고, 열린 메뉴가 1초마다 다시 그려져 스크롤도 안 됐다 — 아이폰에서는 아직 미확인). 세 파일 모두 `RemoteKit/` 이라 AllPlayerRemote 원본에도 같은 수정이 필요하다(이 Mac 에는 원본 저장소가 없어 반영 못 함). 집에서도 Mac 앱은 Home 을 '닿지 않음'으로 보인다(셸에서는 172.30.1.27:445 연결됨).
 - **재생 대기열 위의 '처음부터 재생' 줄을 이전 곡 / 재생·일시정지 / 다음 곡으로 바꿈(빌드 222)**: Apple Music 대기열(`QueueView`, 곡 목록 없이 띄운 경우)과 외장하드 대기열(`FilesQueueView`) 모두 `QueueTransportRow` 를 쓴다. 미니 플레이어와 같은 `sendCommand(.prev/.next)`·`sendPlayPause()` 라 재생 중인 엔진으로 간다. 플레이리스트 화면에서 여는 대기열(곡 목록이 있는 경우)은 '처음부터 재생/셔플 재생'을 그대로 둔다. 외장하드 대기열은 곡이 없으면 세 버튼이 꺼진다.
 - **구형 iPad(iPadOS 17)에서 재생 대기열의 버튼·곡 행을 눌러도 아무 일도 없던 것(빌드 222, 구형 iPad Pro 10.5 에서 확인)**: 대기열 화면(`QueueView`, `FilesQueueView`)이 자기 `NavigationStack` 안에 있었는데, iPadOS 17 에서는 그 안의 SwiftUI 버튼·탭 제스처가 전혀 듣지 않았다(툴바 버튼·⋯ 메뉴·스크롤·끌기는 동작 — UIKit 쪽이라). 기기에 시험 빌드를 깔아 확인: 바깥에 둔 시험 버튼은 듣고 안쪽 것은 안 들음, 버튼을 탭 제스처로 바꾸거나 손잡이 끌기를 바꿔도 그대로. 이제 두 화면 모두 `NavigationStack` 없이 그리고 위 줄은 `QueueHeaderBar`(⋯ · 제목 · 선택 · 닫기)가 맡는다. 화면이 1초에 3번쯤 다시 그려지는 것(재생 위치·연결 상태)은 원인이 아니었다. 구형 iPad 진단 방법: `xcrun devicectl device process launch --device <UDID> --terminate-existing --console com.mrnoh99.apphone` 로 띄우면 `AppLog` 줄이 보인다.
@@ -254,7 +254,7 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 
 ## 9. 다음 후보 작업
 
-0. 스캔과 재생 넘기기는 자주 쓰지 않는다고 하셨으므로 더 다듬지 않는다(스캔 자동화·변경분만 갱신·리모트에서 본체 스캔은 하지 않기로 함). 이어 할 일은 기기 검증과, 아래 8번(프로토콜 원본 저장소 동기화).
+0. 스캔과 재생 넘기기는 자주 쓰지 않는다고 하셨으므로 더 다듬지 않는다(스캔 자동화·변경분만 갱신·리모트에서 본체 스캔은 하지 않기로 함). 이어 할 일은 기기 검증이다(체크리스트 맨 위의 '핵심 14개'부터).
 
 1. 기기 검증(위 목록) 후 `docs/검증-체크리스트.md` 갱신.
 2. (끝남, 빌드 206) 곡 메뉴 코드 통합.
@@ -262,4 +262,4 @@ project.yml  XcodeGen 정의(AP-Phone.xcodeproj 는 CI 봇이 다시 만들어 �
 4. Mac: 자동화(Music) 권한 거부 시 앱 화면에 안내 배너, 설치·권한 안내를 README 에 추가, Music 폴링 간격 조절.
 5. 연결·PIN·역할 전환의 상태 전이 단위 테스트 보강.
 6. (끝남, 빌드 209) PIN 거절 안내 문구.
-7. 프로토콜 15(`requestListingBundle`·`listingBundle`)를 FWPlayer(원본)·FWPlayerRemote 저장소의 프로토콜 파일에도 반영.
+7. (하지 않음) 옛 저장소의 프로토콜 파일 맞추기 — 이 저장소가 원본이 되었다.

@@ -26,7 +26,7 @@ Swift 패키지(SMBClient, SACD30nKit)는 Xcode 가 자동으로 받습니다.
 - `Tests/` — 순수 로직 단위 테스트(프레임 부호화, 대기열·순서 규칙, 드라이브·서버 대체, iCloud 합치기 규칙, 파일 위치 경로 계산). CI 의 `Unit tests` 잡이 시뮬레이터에서 실행합니다.
 - GitHub 의 macOS 러너가 부족해 CI 잡이 "cancelled" 로 끝나는 경우, `CI retry` 워크플로가 최대 2번 자동으로 다시 돌립니다(진짜 실패나 더 새로운 실행이 있으면 건너뜀).
 - CI 통과는 **빌드와 단위 테스트만** 뜻합니다. 실제 기기에서의 동작은 `docs/검증-체크리스트.md` 로 확인합니다.
-- `scripts/sync-check.sh` — 원본 저장소(AllPlayer, AllPlayerRemote)와 동기화가 어긋났는지 점검합니다.
+- 이 저장소가 원본입니다. 옛 저장소(AllPlayer, AllPlayerRemote)는 더 개발하지 않습니다.
 
 
 ## 역할 (단독 · 본체 · 리모트)
