@@ -918,8 +918,13 @@ final class AppleMusicHost: ObservableObject {
         }
         guard macLastWasPlaying, !np.isPlaying, chainPending?() == true, !inAppleMusicStartGrace,
               macIsLastInManagedQueue(np), Date().timeIntervalSince(lastUserPauseAt) > 3 else { return }
+        guard MacNowPlayingFetcher.stoppedNearEnd(MacNowPlayingFetcher.shared.lastPlayingPosition) else {
+            AppLog.shared.add("대기열", "Mac: 곡 도중에 멈춤 — 예약된 구간으로 넘어가지 않음")
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, self.music.current?.isPlaying != true, self.chainPending?() == true,
+                  !self.inAppleMusicStartGrace,
                   self.macIsLastInManagedQueue(np), Date().timeIntervalSince(self.lastUserPauseAt) > 3 else { return }
             self.appleMusicWasPlaying = false
             self.queueEndCheck?.cancel()

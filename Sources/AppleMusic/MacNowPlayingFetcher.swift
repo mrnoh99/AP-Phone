@@ -29,6 +29,32 @@ final class MacNowPlayingFetcher {
     struct MusicPosition { var elapsed: Double; var duration: Double; var isPlaying: Bool }
     private var cachedPosition: (MusicPosition, Date)?
     private var isFetchingPosition = false
+    /// 재생 중일 때 마지막으로 읽은 위치. 곡이 끝나 멈춘 것인지, 도중에 멈춘 것인지 가린다.
+    private(set) var lastPlayingPosition: MusicPosition?
+    /// Music 이 '정지'라고 연달아 답한 횟수(읽지 못한 것은 세지 않는다)
+    private var stoppedReads = 0
+    /// 곡 정보를 마지막으로 새로 읽은 시각
+    private var infoReadAt = Date.distantPast
+
+    /// 끝 근처에서 멈췄는가. 위치를 읽은 적이 없으면 알 수 없으므로 끝난 것으로 본다.
+    static func stoppedNearEnd(_ last: MusicPosition?) -> Bool {
+        guard let last, last.duration > 0 else { return true }
+        return last.duration - last.elapsed < 10
+    }
+
+    /// Music 이 완전히 멈추면 곡 정보를 더 읽을 수 없어 마지막 '재생 중' 정보가 그대로 남았다:
+    /// 앱은 계속 재생 중인 줄 알고 예약된 구간으로 넘어가지 않았다. 멈춤으로 바꿔 알린다.
+    private func noteStopped() {
+        stoppedReads += 1
+        // 다른 앱(Classical 등)의 곡 정보가 계속 들어오고 있으면 그쪽을 믿는다
+        guard stoppedReads >= 2, Date().timeIntervalSince(infoReadAt) > 1.5,
+              var info = cachedInfo, Self.hasTrackMetadata(info),
+              (info[SystemMediaRemote.InfoKey.playbackRate] as? NSNumber)?.doubleValue != 0 else { return }
+        info[SystemMediaRemote.InfoKey.playbackRate] = 0.0
+        cachedInfo = info
+        AppLog.shared.add("Mac", "Music 이 정지함 — 멈춘 것으로 표시")
+        onUpdated?()
+    }
 
     func currentPosition() -> MusicPosition? {
         guard let (pos, at) = cachedPosition, Date().timeIntervalSince(at) < 3 else { return nil }
@@ -51,8 +77,12 @@ final class MacNowPlayingFetcher {
             end tell
             return ""
             """
-            guard let out = Self.runAppleScript(script)?.stringValue, !out.isEmpty else {
-                DispatchQueue.main.async { self.cachedPosition = nil }
+            guard let out = Self.runAppleScript(script)?.stringValue else {
+                DispatchQueue.main.async { self.cachedPosition = nil; self.stoppedReads = 0 }
+                return
+            }
+            guard !out.isEmpty else {
+                DispatchQueue.main.async { self.cachedPosition = nil; self.noteStopped() }
                 return
             }
             let parts = out.split(separator: "\t").map(String.init)
@@ -60,7 +90,11 @@ final class MacNowPlayingFetcher {
             func num(_ t: String) -> Double? { Double(t.replacingOccurrences(of: ",", with: ".")) }
             guard parts.count >= 3, let e = num(parts[0]), let d = num(parts[1]), d > 0 else { return }
             let pos = MusicPosition(elapsed: e, duration: d, isPlaying: parts[2].lowercased() == "true")
-            DispatchQueue.main.async { self.cachedPosition = (pos, Date()) }
+            DispatchQueue.main.async {
+                self.cachedPosition = (pos, Date())
+                self.stoppedReads = 0
+                if pos.isPlaying { self.lastPlayingPosition = pos }
+            }
         }
         #endif
     }
@@ -91,6 +125,7 @@ final class MacNowPlayingFetcher {
                 Self.attachArtworkIfMissing(&info)
                 DispatchQueue.main.async {
                     if Self.hasTrackMetadata(info) {
+                        self.infoReadAt = Date()
                         self.cachedInfo = info
                         self.onUpdated?()
                     }

@@ -355,3 +355,23 @@ final class ShuffleMemoryTests: XCTestCase {
         XCTAssertTrue(ShuffleMemory.unheard(before: 0, in: queue, heard: []).isEmpty)
     }
 }
+
+/// Mac: Music 이 멈췄을 때 곡이 끝난 것인지 도중에 멈춘 것인지
+final class MacStopTests: XCTestCase {
+    private func at(_ elapsed: Double, of duration: Double) -> MacNowPlayingFetcher.MusicPosition {
+        .init(elapsed: elapsed, duration: duration, isPlaying: true)
+    }
+
+    func testStoppedAtTheEndCountsAsFinished() {
+        XCTAssertTrue(MacNowPlayingFetcher.stoppedNearEnd(at(256.9, of: 257.8)))
+    }
+
+    func testStoppedInTheMiddleIsNotFinished() {
+        XCTAssertFalse(MacNowPlayingFetcher.stoppedNearEnd(at(94, of: 257.8)))
+    }
+
+    func testUnknownPositionCountsAsFinished() {
+        XCTAssertTrue(MacNowPlayingFetcher.stoppedNearEnd(nil))
+        XCTAssertTrue(MacNowPlayingFetcher.stoppedNearEnd(at(0, of: 0)))
+    }
+}
