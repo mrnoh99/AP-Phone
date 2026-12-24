@@ -869,9 +869,10 @@ final class AppleMusicHost: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + max(remain - 0.1, 0.05), execute: work)
     }
 
+    /// 지금 곡이 관리 대기열의 맨 끝인 것이 분명한가. 대기열에는 이미 재생한 곡도 앞에 남아 있으므로 개수가 아니라 위치로 본다.
     private var macOnlyCurrentLeft: Bool {
-        guard library.managedQueue.count == 1, let last = library.managedQueue.first, let np = nowPlaying else { return false }
-        return last.title.lowercased() == np.title.lowercased()
+        guard let i = library.playingIndex else { return false }
+        return i + 1 == library.managedQueue.count
     }
 
     private func scheduleHandoffIfNearEnd(_ sp: MPMusicPlayerController) {

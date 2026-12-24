@@ -1,4 +1,7 @@
 import Foundation
+#if DEBUG && targetEnvironment(macCatalyst)
+import os
+#endif
 
 /// A small in-memory log of the events that explain why playback behaved the way it did
 /// (which path a track took, a stream that couldn't open, a read that was retried, a rate
@@ -6,6 +9,9 @@ import Foundation
 /// so a problem seen on a device can be understood without a debugger.
 final class DiagnosticsLog: @unchecked Sendable {
     static let shared = DiagnosticsLog()
+    #if DEBUG && targetEnvironment(macCatalyst)
+    private static let system = Logger(subsystem: "com.mrnoh99.apphone.diagnostics", category: "app")
+    #endif
 
     struct Entry {
         let date: Date
@@ -31,6 +37,11 @@ final class DiagnosticsLog: @unchecked Sendable {
 
     static func log(_ category: String, _ message: String) {
         shared.log(category, message)
+        #if DEBUG && targetEnvironment(macCatalyst)
+        // Xcode 로 실행한 Mac 앱만: 화면에서 복사하지 않고 터미널에서 읽을 수 있게 시스템 로그에도 남긴다
+        //   /usr/bin/log show --last 10m --predicate 'subsystem == "com.mrnoh99.apphone.diagnostics"'
+        system.notice("[\(category, privacy: .public)] \(message, privacy: .public)")
+        #endif
     }
 
     var count: Int {
