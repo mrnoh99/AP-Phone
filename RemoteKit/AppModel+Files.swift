@@ -33,8 +33,7 @@ extension AppModel {
         }
         if var pos = FWMapping.position(from: st) {
             if Date() < optimisticPlayUntil { pos.isPlaying = optimisticPlaying }
-            playback = pos
-            playbackReceivedAt = Date()
+            applyPlayback(pos)
         }
         awaitingPlayback = false
     }

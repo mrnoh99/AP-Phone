@@ -138,6 +138,13 @@ struct AddSMBServerView: View {
         } catch {
             statusIsError = true
             statusMessage = SMBFileSource.userFacingMessage(for: error)
+            // 서버까지 나가지도 못했으면 로컬 네트워크 권한 거부인지 시스템에 물어 더 정확히 알려 준다
+            if SMBFileSource.isLocalPathFailure(error) {
+                let c = makeConfig()
+                if await SMBFileSource.localNetworkDenied(host: c.host, port: c.port) {
+                    statusMessage = SMBFileSource.localNetworkDeniedMessage
+                }
+            }
         }
         isTesting = false
     }

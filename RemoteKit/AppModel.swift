@@ -77,6 +77,10 @@ final class AppModel: ObservableObject {
     /// 리모컨: 현재 곡 가사 (없으면 nil) / 조회 중 여부
     /// 슬립 타이머: 이 시각이 되면 재생을 멈춘다(nil 이면 꺼짐)
     @Published var sleepTimerEnd: Date?
+    /// Mac: Music 앱 자동화(Apple Events) 권한이 거부됨 — 화면 위에 안내 배너를 띄운다
+    @Published var macAutomationDenied = false
+    /// 사용자가 배너를 닫았다(앱을 다시 켤 때까지 다시 띄우지 않는다)
+    @Published var macAutomationBannerClosed = false
     private var sleepTimerTask: Task<Void, Never>?
 
     /// 지금부터 `minutes` 분 뒤에 재생을 멈춘다. nil 이면 타이머를 끈다.
@@ -181,6 +185,20 @@ final class AppModel: ObservableObject {
     @Published var appQueue: [QueueEntry] = []
     /// 이미 재생한 곡(오래된 것부터) — 대기열 화면에 함께 보여 준다
     @Published var appQueueHistory: [QueueEntry] = []
+    /// 대기열을 마지막으로 받은 시각 / 곡이 바뀐 것을 안 시각 / 마지막으로 보여 준 남은 곡 — `displayedUpcoming` 용
+    var queueReceivedAt = Date.distantPast
+    var trackChangedAt = Date.distantPast
+    private var lastUpcoming: [QueueEntry] = []
+
+    /// 화면에 보여 줄 남은 곡(지금 곡부터). 플레이어는 새 곡 정보를 바로 보내고 대기열은 1.2초쯤 뒤에 보내서, 그 사이에는
+    /// 새 곡이 아직 옛 대기열에 없어 목록이 비고 '재생한 곡'만 잠깐 보였다(⏮ 로 되돌아갈 때). 새 대기열이 올 때까지(최대 4초) 직전 목록을 둔다.
+    var displayedUpcoming: [QueueEntry] {
+        let up = QueueLogic.upcoming(appQueue, cur: queueCurrent)
+        if !up.isEmpty { lastUpcoming = up; return up }
+        if !lastUpcoming.isEmpty, queueReceivedAt < trackChangedAt,
+           Date().timeIntervalSince(trackChangedAt) < 4 { return lastUpcoming }
+        return up
+    }
     /// 리모컨: 곡 메뉴 "앨범으로 이동" 요청 — 보관함 화면이 이 값을 보고 해당 앨범으로 이동한다.
     @Published var pendingAlbumNav: LibraryCollectionRef?
     /// Now Playing 의 "앨범으로 이동" 중 라이브러리 ID 가 없는(스트리밍) 곡: '현재 앨범' 화면으로 이동
@@ -349,6 +367,7 @@ final class AppModel: ObservableObject {
         }
         multipeer.onThumbs = { [weak self] entries in self?.thumbs.receive(entries) }
         multipeer.onQueue = { [weak self] q in
+            self?.queueReceivedAt = Date()
             self?.appQueue = q.entries
             self?.appQueueHistory = q.history ?? []
         }
@@ -424,7 +443,11 @@ final class AppModel: ObservableObject {
                 np.artworkPreview = nil
                 if np.title != self.nowPlaying?.title { self.scheduleDirectPrefetch() }
                 // 곡 정보는 1초마다 온다. 같은 내용이면 다시 알리지 않는다(알리면 이 값을 보는 화면이 전부 다시 그려진다)
-                if self.nowPlaying != np { self.nowPlaying = np }
+                if self.nowPlaying != np {
+                    if let old = self.nowPlaying, !QueueLogic.Current(itemID: old.itemID, storeID: old.storeID)
+                        .isSame(as: QueueLogic.Current(itemID: np.itemID, storeID: np.storeID)) { self.trackChangedAt = Date() }
+                    self.nowPlaying = np
+                }
                 if !artPending || np.artworkJPEG != nil { self.updateAccent(from: np.artworkJPEG) }   // 대기 중엔 포인트 컬러가 흰색으로 깜빡이지 않게
                 self.updateLyrics(for: np)
                 if self.awaitingPlayback, np.title != self.awaitingFromTitle {
@@ -438,8 +461,7 @@ final class AppModel: ObservableObject {
                 guard let self, self.activeEngine == .appleMusic, !self.isInBackgroundUI else { return }
                 var pos = pos
                 if Date() < self.optimisticPlayUntil { pos.isPlaying = self.optimisticPlaying }
-                self.playback = pos
-                self.playbackReceivedAt = Date()
+                self.applyPlayback(pos)
             }
         }
         // 리모컨: 라이브러리 목록 수신
@@ -522,6 +544,14 @@ final class AppModel: ObservableObject {
             .sink { [weak self] reason in DispatchQueue.main.async { self?.showToast("⏸ \(reason)") } }
             .store(in: &cancellables)
         // 예정 목록은 이 폰가 소유한다: 이 폰가 보낸 목록을 그대로 화면에 반영한다
+        NotificationCenter.default.publisher(for: MacAutomationStatus.changed)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                let denied = (note.userInfo?["denied"] as? Bool) ?? false
+                MacAutomationStatus.denied = denied
+                if self?.macAutomationDenied != denied { self?.macAutomationDenied = denied }
+            }
+            .store(in: &cancellables)
         fw.$chain
             .sink { [weak self] items in
                 DispatchQueue.main.async { self?.pendingChain = items.map(PendingItem.init(item:)) }
@@ -735,6 +765,16 @@ final class AppModel: ObservableObject {
     }
 
     /// 리모컨에서 보간한 현재 경과 시간(초) — 재생 중이면 받은 시점부터 흐른 시간을 더함
+    /// 받은 진행 위치를 반영한다. 위치는 1초마다 오지만 화면은 받은 값에서 스스로 시간을 더해 그리므로(TimelineView),
+    /// 그렇게 짐작한 값과 거의 같으면 그대로 둔다. 매번 바꾸면 이 모델을 보는 화면이 전부 1초마다 다시 그려진다
+    /// (구형 iPad 에서 대기열 화면이 5초에 15번 다시 그려졌다).
+    func applyPlayback(_ pos: PlaybackPosition) {
+        if let p = playback, p.isPlaying == pos.isPlaying, abs(p.duration - pos.duration) < 0.5,
+           abs(currentElapsed() - pos.elapsed) < 1.5 { return }
+        playback = pos
+        playbackReceivedAt = Date()
+    }
+
     func currentElapsed() -> Double {
         guard let p = playback else { return 0 }
         let extra = p.isPlaying ? Date().timeIntervalSince(playbackReceivedAt) : 0

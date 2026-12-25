@@ -2179,7 +2179,14 @@ final class RemoteControlServer: ObservableObject {
             var entries = try await (forceRefresh ? source.refresh(path: path) : source.list(path: path))
             // Retry once from disk when a poisoned cache returns an empty folder that
             // the parent listing still advertises (common after a failed pre-scan).
-            if entries.isEmpty, !forceRefresh, await folderAdvertisedInParent(source: source, path: path) {
+            // 공유의 맨 위 폴더는 위 폴더가 없어 이 확인을 못 했다 — 비어 있다고 저장된 맨 위는 늘 서버에서 다시 읽는다
+            // (Mac 앱이 Home 서버에 다시 닿은 뒤에도 '비어 있는 폴더입니다'만 보였다).
+            let isShareRoot = path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).isEmpty
+            var retry = false
+            if entries.isEmpty, !forceRefresh {
+                retry = isShareRoot ? true : await folderAdvertisedInParent(source: source, path: path)
+            }
+            if retry {
                 entries = try await source.refresh(path: path)
             }
             let items = entries.compactMap { item -> RemoteFileItem? in

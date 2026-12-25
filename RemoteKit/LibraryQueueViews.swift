@@ -148,7 +148,7 @@ struct QueueView: View {
     /// 이 앱이 관리하는 대기열에서 '지금 곡부터' 남은 항목. 현재 곡을 못 찾으면 전체.
     private var managedRows: [QueueEntry] {
         // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
-        QueueLogic.upcoming(app.appQueue, cur: app.queueCurrent)
+        app.displayedUpcoming
     }
     /// 위쪽 줄: ⋯(플레이리스트로 저장·모두 지우기) · 제목 · 선택 · 닫기
     private var header: some View {
@@ -544,7 +544,30 @@ struct PlaylistPickerSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // NavigationStack 없이 그린다: 대기열 화면에서 열리는 창이라, iPadOS 17 에서 그 안의 버튼이 듣지 않던 것과 같은 일을 피한다.
+        VStack(spacing: 0) {
+            QueueHeaderBar(title: "플레이리스트에 추가", tint: app.themeAccent) {
+                Button("취소") { dismiss() }
+            } trailing: {
+                EmptyView()
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("플레이리스트 검색", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .autocorrectionDisabled()
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("검색어 지우기")
+                }
+            }
+            .padding(8)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 16).padding(.bottom, 8)
+            Divider()
             Group {
                 if app.libraryLists[.playlistTree] == nil {
                     VStack(spacing: 10) {
@@ -571,12 +594,7 @@ struct PlaylistPickerSheet: View {
                     .listStyle(.plain)
                 }
             }
-            .navigationTitle("플레이리스트에 추가")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $searchText, prompt: "플레이리스트 검색")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
-            }
+            .frame(maxHeight: .infinity)
         }
         .presentationDetents([.medium, .large])
     }
@@ -633,7 +651,18 @@ private struct SaveQueueSheet: View {
     private var total: Int { queueCount + (includeHistory ? historyCount : 0) }
 
     var body: some View {
-        NavigationStack {
+        // NavigationStack 없이 그린다(대기열 화면에서 열리는 창 — iPadOS 17 에서 그 안의 버튼이 듣지 않던 것과 같은 일을 피한다)
+        VStack(spacing: 0) {
+            QueueHeaderBar(title: "플레이리스트로 저장", tint: app.themeAccent) {
+                Button("취소") { dismiss() }
+            } trailing: {
+                Button("저장") {
+                    app.saveQueueAsPlaylist(name: name, includeHistory: includeHistory && historyCount > 0)
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+                .disabled(total == 0)
+            }
             Form {
                 Section("플레이리스트 이름") {
                     TextField("이름", text: $name)
@@ -643,18 +672,6 @@ private struct SaveQueueSheet: View {
                         .disabled(historyCount == 0)
                 } footer: {
                     Text("재생 중인 곡부터 남은 대기열 \(queueCount)곡을 저장합니다. 총 \(total)곡이 재생하는 기기 보관함에 새 플레이리스트로 만들어집니다.")
-                }
-            }
-            .navigationTitle("플레이리스트로 저장")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("저장") {
-                        app.saveQueueAsPlaylist(name: name, includeHistory: includeHistory && historyCount > 0)
-                        dismiss()
-                    }
-                    .disabled(total == 0)
                 }
             }
         }

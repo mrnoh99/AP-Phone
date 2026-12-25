@@ -1484,7 +1484,19 @@ private struct SaveFilesQueueSheet: View {
     private var chosen: [FWRemoteTrack] { includePlayed ? tracks : Array(tracks[min(current, tracks.count)...]) }
 
     var body: some View {
-        NavigationStack {
+        // NavigationStack 없이 그린다(대기열 화면에서 열리는 창 — iPadOS 17 에서 그 안의 버튼이 듣지 않던 것과 같은 일을 피한다)
+        VStack(spacing: 0) {
+            QueueHeaderBar(title: "플레이리스트로 저장", tint: .accentColor) {
+                Button("취소") { dismiss() }
+            } trailing: {
+                Button("저장") {
+                    let q = chosen.compactMap { FWMapping.queueTrack(from: $0) }
+                    fw.createPlaylist(name: name, tracks: q)
+                    dismiss()
+                }
+                .fontWeight(.semibold)
+                .disabled(chosen.isEmpty)
+            }
             Form {
                 Section("플레이리스트 이름") { TextField("이름", text: $name) }
                 Section {
@@ -1492,19 +1504,6 @@ private struct SaveFilesQueueSheet: View {
                         .disabled(current == 0)
                 } footer: {
                     Text("재생 중인 곡부터 남은 대기열을 저장합니다. 총 \(chosen.count)곡이 재생하는 기기에 새 플레이리스트로 만들어집니다.")
-                }
-            }
-            .navigationTitle("플레이리스트로 저장")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("취소") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("저장") {
-                        let q = chosen.compactMap { FWMapping.queueTrack(from: $0) }
-                        fw.createPlaylist(name: name, tracks: q)
-                        dismiss()
-                    }
-                    .disabled(chosen.isEmpty)
                 }
             }
         }

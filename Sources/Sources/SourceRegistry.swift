@@ -204,13 +204,28 @@ final class SourceRegistry: ObservableObject {
             for server in smb {
                 group.addTask {
                     // 응답 없는 서버의 접속 시도는 취소해도 바로 끝나지 않는다 — 5초가 지나면 기다리지 않고 '안 닿음'으로 본다.
-                    (server.id, await Self.firstResult(timeout: 5) { (try? await server.testConnection()) != nil })
+                    if await Self.firstResult(timeout: 5, { (try? await server.testConnection()) != nil }) { return (server.id, true) }
+                    // SMB 시험이 실패해도 서버의 포트에 닿으면 '닿음'으로 본다: '닿지 않음'은 네트워크에 서버가 없다는 뜻이다.
+                    // (Mac 앱이 같은 Wi-Fi 의 Home 서버를 계속 '닿지 않음'으로 보였는데 설정의 Test Connection 은 성공했다.
+                    //  로그인 등 다른 문제는 폴더를 열 때 그 오류로 나온다)
+                    let path = await SMBFileSource.probe(host: server.config.host, port: server.config.port)
+                    if path == .reachable {
+                        DiagnosticsLog.log("source", "SMB \(server.config.host): 연결 시험은 실패했지만 서버 포트에는 닿음")
+                    }
+                    return (server.id, path == .reachable)
                 }
             }
             for await (id, ok) in group where !ok { down.insert(id) }
         }
         if down != unreachableSMB {
             DiagnosticsLog.log("source", "SMB 도달 불가: \(down.isEmpty ? "없음" : down.sorted().joined(separator: ", "))")
+            // 닿지 않는 까닭이 로컬 네트워크 권한 거부인지 기록해 둔다(Mac 앱이 같은 Wi-Fi 의 서버를 못 찾던 때 원인을 몰랐다)
+            for server in smb where down.contains(server.id) {
+                if await SMBFileSource.localNetworkDenied(host: server.config.host, port: server.config.port) {
+                    DiagnosticsLog.log("source", "SMB \(server.config.host): 로컬 네트워크 권한 거부로 막힘")
+                    AppLog.shared.add("SMB", SMBFileSource.localNetworkDeniedMessage)
+                }
+            }
             unreachableSMB = down
         }
     }

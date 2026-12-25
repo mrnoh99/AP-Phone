@@ -497,11 +497,60 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
     /// Verifies that the configured credentials and share are reachable.
     func testConnection() async throws {
         #if canImport(SMBClient)
+        // 들고 있던 연결이 네트워크가 끊겼을 때 죽었으면 계속 실패한다 — 한 번 버리고 새 연결로 다시 해 본다.
+        // (Mac 앱이 설정의 Test Connection 은 성공하는데 20초마다 하는 서버 점검은 계속 '닿지 않음'이었다)
+        do {
+            _ = try await listConnection.listDirectory(path: "")
+            return
+        } catch {
+            DiagnosticsLog.log("smb", "connection test to \(config.host) failed, retrying on a new connection: \(smbDescribe(error))")
+            await listConnection.invalidate()
+        }
         _ = try await listConnection.listDirectory(path: "")
         #else
         throw FileSourceError.smbUnavailable
         #endif
     }
+
+    /// 'Network is down'(50)·'No route to host'(65) 처럼 서버까지 나가지도 못한 실패인지.
+    /// 같은 Wi-Fi 인데 이렇게 나오면 대개 로컬 네트워크 권한이 막힌 것이다(Mac 앱이 집 서버를 '닿지 않음'으로 보이던 때 50 이 났다).
+    static func isLocalPathFailure(_ error: Error) -> Bool {
+        if case .posix(let code)? = error as? NWError { return code == .ENETDOWN || code == .EHOSTUNREACH }
+        return false
+    }
+
+    enum PathProbe: Equatable { case reachable, localNetworkDenied, unreachable }
+
+    /// 서버의 SMB 포트에 TCP 로 닿는지 시스템에 물어본다(최대 3초). 막혔으면 그 까닭이 로컬 네트워크 권한 거부인지도 알려 준다.
+    static func probe(host: String, port: Int) async -> PathProbe {
+        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return .unreachable }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock(); private var done = false
+            func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+        }
+        let once = Once()
+        return await withCheckedContinuation { (cont: CheckedContinuation<PathProbe, Never>) in
+            func finish(_ v: PathProbe) { if once.take() { conn.cancel(); cont.resume(returning: v) } }
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready: finish(.reachable)
+                case .waiting, .failed:
+                    finish(conn.currentPath?.unsatisfiedReason == .localNetworkDenied ? .localNetworkDenied : .unreachable)
+                default: break
+                }
+            }
+            conn.start(queue: .global(qos: .utility))
+            DispatchQueue.global().asyncAfter(deadline: .now() + 3) { finish(.unreachable) }
+        }
+    }
+
+    /// 이 서버로 가는 길이 '로컬 네트워크 권한 거부'로 막혔는지(최대 3초). 모르면 false.
+    static func localNetworkDenied(host: String, port: Int) async -> Bool {
+        await probe(host: host, port: port) == .localNetworkDenied
+    }
+
+    static let localNetworkDeniedMessage = "로컬 네트워크 권한이 막혀 서버에 닿지 못합니다. 시스템 설정 › 개인정보 보호 및 보안 › 로컬 네트워크에서 AllPlayer(AP-Phone)를 껐다가 다시 켠 뒤 앱을 다시 실행하세요. 켜져 있어도 앱을 새로 빌드하면 막힐 수 있습니다."
 
     /// Maps SMB protocol errors to clearer guidance in the add-server form.
     static func userFacingMessage(for error: Error) -> String {
@@ -534,6 +583,9 @@ private func smbClientUserFacingMessage(for error: Error) -> String {
         default:
             break
         }
+    }
+    if SMBFileSource.isLocalPathFailure(error) {
+        return "서버까지 가는 길이 없습니다(\(error.localizedDescription)). 같은 Wi-Fi 인지 확인하세요. 같은 Wi-Fi 인데도 이러면 로컬 네트워크 권한이 막힌 것일 수 있습니다(설정 › 개인정보 보호 › 로컬 네트워크)."
     }
     return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
 }

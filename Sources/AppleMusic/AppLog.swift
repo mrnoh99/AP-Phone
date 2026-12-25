@@ -32,6 +32,16 @@ final class AppLog: ObservableObject {
 
 /// Mac(Catalyst) 플레이어의 Music 앱 자동화(Apple Events) 권한 상태 — 진단 화면에서 안내용.
 enum MacAutomationStatus {
-    /// -1743(Not authorized to send Apple events) 이 마지막으로 났는지
-    static var denied = false
+    /// -1743(Not authorized to send Apple events) 이 마지막으로 났는지.
+    /// 화면(RemoteKit)은 다른 모듈이라 이 값을 직접 못 본다 — 바뀌면 알림으로 알린다(RemoteKit 의 AppModel 이 받아 배너를 띄운다).
+    static var denied = false {
+        didSet {
+            guard denied != oldValue else { return }
+            let now = denied
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: changed, object: nil, userInfo: ["denied": now])
+            }
+        }
+    }
+    static let changed = Notification.Name("apphone.macAutomationDenied")
 }
