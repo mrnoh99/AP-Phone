@@ -799,16 +799,35 @@ struct LibraryCollectionView: View {
         .environment(\.editMode, $editMode)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // 위쪽 줄은 모든 화면이 같은 모양: ‹(뒤로) · 제목 · [대기열] ⋯ — ⋯ 는 늘 오른쪽 끝, 나머지 동작은 ⋯ 안에
             ToolbarItem(placement: .topBarTrailing) {
                 HStack(spacing: 14) {
-                    if canReorder {
-                        Menu {
+                    Button { showQueue = true } label: { Image(systemName: "list.bullet") }
+                        .accessibilityLabel("재생 대기열")
+                        .disabled(!net.isConnected || !hasItems)
+                    Menu {
+                        let canPlace = net.isConnected && entriesReady
+                        Button { app.placeEntries(loadedEntries() ?? [], .now, label: ref.title) } label: {
+                            Label("전체 지금 재생", systemImage: "play.fill")
+                        }.disabled(!canPlace)
+                        Button { app.placeEntries(loadedEntries() ?? [], .next, label: ref.title) } label: {
+                            Label("전체 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
+                        }.disabled(!canPlace)
+                        Button { app.placeEntries(loadedEntries() ?? [], .later, label: ref.title) } label: {
+                            Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
+                        }.disabled(!canPlace)
+                        if app.fw.isConnected {
+                            Button { showFileFirst = true } label: {
+                                Label("파일 우선으로 재생…", systemImage: "externaldrive.badge.checkmark")
+                            }.disabled(!canPlace)
+                        }
+                        if canReorder && hasItems {
+                            Divider()
                             // 정렬: 원래(재생목록) 순서 / 제목 / 아티스트 / 최근 추가 / 역순
                             Picker("정렬", selection: Binding(get: { sort }, set: { setSort($0) })) {
                                 Text("원래 순서").tag(LibrarySort?.none)
                                 ForEach(LibrarySort.detailOptions) { Text($0.label(for: ref.category)).tag(Optional($0)) }
                             }
-                            Divider()
                             Button {
                                 withAnimation { editMode = editMode == .active ? .inactive : .active }
                             } label: {
@@ -820,32 +839,9 @@ struct LibraryCollectionView: View {
                                     Label("원래 순서로", systemImage: "arrow.counterclockwise")
                                 }
                             }
-                        } label: { Image(systemName: "ellipsis.circle") }
-                            .accessibilityLabel("정렬")
-                            .disabled(!hasItems)
-                    }
-                    Menu {
-                        Button { app.placeEntries(loadedEntries() ?? [], .now, label: ref.title) } label: {
-                            Label("전체 지금 재생", systemImage: "play.fill")
                         }
-                        Button { app.placeEntries(loadedEntries() ?? [], .next, label: ref.title) } label: {
-                            Label("전체 다음에 재생", systemImage: "text.line.first.and.arrowtriangle.forward")
-                        }
-                        Button { app.placeEntries(loadedEntries() ?? [], .later, label: ref.title) } label: {
-                            Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
-                        }
-                        if app.fw.isConnected {
-                            Divider()
-                            Button { showFileFirst = true } label: {
-                                Label("파일 우선으로 재생…", systemImage: "externaldrive.badge.checkmark")
-                            }
-                        }
-                    } label: { Image(systemName: "text.badge.plus") }
-                        .accessibilityLabel("전체를 대기열에 넣기")
-                        .disabled(!net.isConnected || !entriesReady)
-                    Button { showQueue = true } label: { Image(systemName: "list.bullet") }
-                        .accessibilityLabel("재생 대기열")
-                        .disabled(!net.isConnected || !hasItems)
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .accessibilityLabel("더 보기")
                 }
             }
         }

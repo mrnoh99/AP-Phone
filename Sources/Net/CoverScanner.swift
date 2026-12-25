@@ -60,7 +60,7 @@ final class CoverScanner {
                     found = self.artwork.prepareCover(data: data)
                 }
                 var searchedOnline = false
-                if found == nil { found = await self.artwork.onlineCover(album: name); searchedOnline = true }
+                if found == nil { found = await self.artwork.onlineCover(folder: folder); searchedOnline = true }
                 if let found {
                     self.candidates[folder] = found.full
                     pending.append(CoverCandidate(folder: folder, name: name,

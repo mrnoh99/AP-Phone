@@ -206,9 +206,11 @@ final class ArtworkStore: ObservableObject {
 
     /// A 600 px cover from the online sources by album name (marked JPEG for writing to a share,
     /// plus a small preview), or nil when nothing matches.
-    func onlineCover(album: String) async -> (full: Data, preview: Data)? {
-        var data = await MusicKitCatalog.artwork(artist: nil, album: album, maxDimension: 600, session: session)
-        if data == nil { data = await AlbumArtwork.online(artist: nil, album: album, session: session) }
+    /// 폴더 이름으로 찾는다: "CD1" 같은 폴더는 위 폴더 이름을, "아티스트 - 앨범" 은 둘로 나눠 쓴다(`AlbumMatch.query`).
+    func onlineCover(folder: String) async -> (full: Data, preview: Data)? {
+        let q = AlbumMatch.query(forFolder: folder)
+        var data = await MusicKitCatalog.artwork(artist: q.artist, album: q.album, maxDimension: 600, session: session)
+        if data == nil { data = await AlbumArtwork.online(artist: q.artist, album: q.album, session: session) }
         guard let data, let image = UIImage(data: data) else { return nil }
         let scaled = image.fwDownscaled(to: 600)
         guard let full = scaled.jpegData(compressionQuality: 0.9),
@@ -351,14 +353,16 @@ final class ArtworkStore: ObservableObject {
         if let jpeg = await thumbnailJPEG(track: track, directURL: directURL, remote: remote, maxDimension: maxDimension) {
             return (jpeg, .notShare)
         }
-        // Remote tracks carry no tags: search by the folder name ("Artist - Album") instead.
+        // Remote tracks carry no tags: search by the folder name ("Artist - Album", "CD1" → 위 폴더) instead.
         let folder = (track.path as NSString).deletingLastPathComponent
         let folderName = (folder as NSString).lastPathComponent
-        let album = track.album ?? (folderName.isEmpty ? track.title : folderName)
+        let fromFolder = AlbumMatch.query(forFolder: folder)
+        let album = track.album ?? (folderName.isEmpty ? track.title : fromFolder.album)
+        let artist = track.artist ?? (track.album == nil ? fromFolder.artist : nil)
         let key = Self.key(for: track)
         inFlight.insert(key)
-        var data = await MusicKitCatalog.artwork(artist: track.artist, album: album, maxDimension: 600, session: session)
-        if data == nil { data = await AlbumArtwork.online(artist: track.artist, album: album, session: session) }
+        var data = await MusicKitCatalog.artwork(artist: artist, album: album, maxDimension: 600, session: session)
+        if data == nil { data = await AlbumArtwork.online(artist: artist, album: album, session: session) }
         finish(key: key, data: data, maxDimension: 600)
         guard let image = cachedImage(key) else { return nil }
         var write = FolderWrite.notShare
@@ -742,12 +746,17 @@ enum AlbumArtwork {
         guard let album, !album.isEmpty else { return nil }
         var term = album
         if let artist, !artist.isEmpty { term += " " + artist }
-        guard let url = ITunesSearch.albumSearchURL(term: term) else { return nil }
+        guard let url = ITunesSearch.albumSearchURL(term: term, limit: 10) else { return nil }
         guard let (data, _) = try? await session.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = json["results"] as? [[String: Any]],
-              var artStr = results.first?["artworkUrl100"] as? String
+              let results = json["results"] as? [[String: Any]]
         else { return nil }
+        // 첫 결과를 그대로 쓰지 않는다: 제목·아티스트가 맞는 앨범만(없으면 틀린 그림 대신 그림 없이 둔다)
+        guard let match = ITunesSearch.bestAlbum(results, album: album, artist: artist),
+              var artStr = match["artworkUrl100"] as? String else {
+            DiagnosticsLog.log("catalog", "iTunes cover: no matching album for \"\(term)\" (\(results.count) results)")
+            return nil
+        }
         // Ask iTunes for a larger render than the 100×100 thumbnail it returns.
         artStr = artStr.replacingOccurrences(of: "100x100bb", with: "600x600bb")
         guard let artURL = URL(string: artStr),

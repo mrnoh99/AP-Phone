@@ -56,3 +56,50 @@ final class MacArtworkMemoTests: XCTestCase {
         XCTAssertNil(MacArtworkMemo.key(for: info("")))
     }
 }
+
+/// 온라인 앨범아트 검색에서 찾던 앨범이 맞는 결과만 고르는 규칙(틀린 표지가 들어오던 것)
+final class AlbumMatchTests: XCTestCase {
+    private struct C { let title: String; let artist: String }
+    private func pick(_ cs: [C], album: String, artist: String?) -> C? {
+        AlbumMatch.best(cs, album: album, artist: artist, title: { $0.title }, artistName: { $0.artist })
+    }
+
+    func testSkipsFirstResultWhenItIsAnotherAlbum() {
+        let cs = [C(title: "Greatest Hits", artist: "Queen"),
+                  C(title: "A Night at the Opera", artist: "Queen")]
+        XCTAssertEqual(pick(cs, album: "A Night At The Opera (2011 Remaster)", artist: "Queen")?.title, "A Night at the Opera")
+    }
+
+    func testRejectsWhenNothingMatches() {
+        let cs = [C(title: "Kind of Blue", artist: "Miles Davis")]
+        XCTAssertNil(pick(cs, album: "Abbey Road", artist: "The Beatles"))
+    }
+
+    func testRequiresTheArtistWhenKnown() {
+        let cs = [C(title: "Symphony No. 5", artist: "Leonard Bernstein"),
+                  C(title: "Beethoven: Symphony No. 5", artist: "Herbert von Karajan & Berliner Philharmoniker")]
+        XCTAssertEqual(pick(cs, album: "Symphony No. 5", artist: "Berliner Philharmoniker, Karajan")?.artist,
+                       "Herbert von Karajan & Berliner Philharmoniker")
+    }
+
+    func testIgnoresAccentsAndCase() {
+        let cs = [C(title: "DVOŘÁK: NEW WORLD SYMPHONY", artist: "István Kertész")]
+        XCTAssertNotNil(pick(cs, album: "Dvorak: New World Symphony", artist: "Istvan Kertesz"))
+    }
+
+    func testWithoutArtistTheTitleMustBeClose() {
+        let cs = [C(title: "Live in Tokyo 1975", artist: "Someone")]
+        XCTAssertNil(pick(cs, album: "Tokyo", artist: nil))
+        XCTAssertNotNil(pick([C(title: "Blue Train", artist: "John Coltrane")], album: "Blue Train", artist: nil))
+    }
+
+    func testFolderQueryUsesParentForDiscFolders() {
+        XCTAssertEqual(AlbumMatch.query(forFolder: "Music/Pink Floyd - The Wall/CD1").album, "The Wall")
+        XCTAssertEqual(AlbumMatch.query(forFolder: "Music/Pink Floyd - The Wall/Disc 2").artist, "Pink Floyd")
+        XCTAssertEqual(AlbumMatch.query(forFolder: "Music/1977 - Aja").album, "Aja")
+        XCTAssertNil(AlbumMatch.query(forFolder: "Music/1977 - Aja").artist)
+        XCTAssertEqual(AlbumMatch.query(forFolder: "Music/Kind of Blue").album, "Kind of Blue")
+        XCTAssertTrue(AlbumMatch.isDiscFolder("CD 3"))
+        XCTAssertFalse(AlbumMatch.isDiscFolder("CDs of 1999"))
+    }
+}

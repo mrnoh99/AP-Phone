@@ -107,7 +107,7 @@ final class CatalogArtworkFetcher {
         let scored = albums.map { alb -> (Album, Int) in
             (alb, score(candidateTitle: alb.title, candidateArtist: alb.artistName, t: al, a: a))
         }
-        return scored.max(by: { $0.1 < $1.1 })?.0 ?? albums.first
+        return Self.acceptable(scored)
     }
 
     private static func itunesAlbum(title: String, artist: String, album: String) async -> AlbumResult? {
@@ -207,7 +207,7 @@ final class CatalogArtworkFetcher {
         let scored = songs.map { song -> (Song, Int) in
             (song, score(candidateTitle: song.title, candidateArtist: song.artistName, t: t, a: a))
         }
-        return scored.max(by: { $0.1 < $1.1 })?.0 ?? songs.first
+        return Self.acceptable(scored)
     }
 
     // MARK: - iTunes Search API (인증 불필요 폴백)
@@ -259,15 +259,22 @@ final class CatalogArtworkFetcher {
         let scored = tracks.map { track -> (ITunesTrack, Int) in
             (track, score(candidateTitle: track.trackName ?? "", candidateArtist: track.artistName ?? "", t: t, a: a))
         }
-        return scored.max(by: { $0.1 < $1.1 })?.0 ?? tracks.first
+        return Self.acceptable(scored)
     }
 
     // MARK: - 매칭 점수 (공통)
 
+    /// 점수가 가장 높은 후보. 제목이 같거나(3점), 제목 일부와 아티스트가 함께 맞아야(2점 이상) 쓴다.
+    /// 전에는 아무것도 맞지 않아도 첫 결과를 써서 엉뚱한 곡의 앨범아트가 들어왔다.
+    private static func acceptable<T>(_ scored: [(T, Int)]) -> T? {
+        guard let top = scored.max(by: { $0.1 < $1.1 }), top.1 >= 2 else { return nil }
+        return top.0
+    }
+
     private static func score(candidateTitle: String, candidateArtist: String, t: String, a: String) -> Int {
         var s = 0
         let ct = candidateTitle.lowercased()
-        if ct == t { s += 3 } else if !ct.isEmpty, ct.contains(t) || t.contains(ct) { s += 1 }
+        if ct == t { s += 3 } else if !ct.isEmpty, ct.contains(t) || t.contains(ct) { s += 1 } else { return 0 }   // 제목이 전혀 다르면 아티스트가 같아도 다른 곡
         let ca = candidateArtist.lowercased()
         if ca == a { s += 2 } else if !a.isEmpty, ca.contains(a) || a.contains(ca) { s += 1 }
         return s

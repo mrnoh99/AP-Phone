@@ -1126,9 +1126,14 @@ struct FilesQueueView: View {
         switch repeatMode { case 1: return "전체 반복"; case 2: return "한 곡 반복"; default: return "반복 안 함" }
     }
 
-    /// 위쪽 줄: ⋯(플레이리스트로 저장·모두 지우기) · 제목 · 선택 · 닫기
+    /// 위쪽 줄은 모든 화면이 같은 모양: 닫기 · 제목 · 선택 ⋯ (⋯ 는 늘 오른쪽 끝: 플레이리스트로 저장·모두 지우기)
     private var header: some View {
         QueueHeaderBar(title: "재생 대기열", tint: app.themeAccent) {
+            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
+        } trailing: {
+            if !(queue.isEmpty && app.pendingChain.isEmpty) {
+                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
+            }
             if !queue.isEmpty {
                 // Apple Music 대기열 화면과 같은 메뉴: 플레이리스트로 저장 · 모두 지우기
                 Menu {
@@ -1142,11 +1147,6 @@ struct FilesQueueView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-        } trailing: {
-            if !(queue.isEmpty && app.pendingChain.isEmpty) {
-                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
-            }
-            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
         }
     }
 

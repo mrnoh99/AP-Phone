@@ -105,11 +105,13 @@ enum MusicKitCatalog {
 
         let term = searchTerm(artist: artist, album: album)
         var request = MusicCatalogSearchRequest(term: term, types: [Album.self])
-        request.limit = 1
+        request.limit = 10
         do {
             let response = try await request.response()
-            guard let match = response.albums.first else {
-                DiagnosticsLog.log("catalog", "MusicKit: no catalog match for \"\(term)\"")
+            // 첫 결과를 그대로 쓰지 않는다: 제목·아티스트가 맞는 앨범만 고른다(틀린 표지가 들어오던 원인)
+            guard let match = AlbumMatch.best(Array(response.albums), album: album, artist: artist,
+                                              title: { $0.title }, artistName: { $0.artistName }) else {
+                DiagnosticsLog.log("catalog", "MusicKit: no matching album for \"\(term)\" (\(response.albums.count) results)")
                 return nil
             }
             DiagnosticsLog.log("catalog", "MusicKit: matched \"\(match.title)\" — \(match.artistName)")
@@ -208,13 +210,16 @@ enum ITunesCatalog {
     static func album(artist: String?, album: String?) async -> MusicKitCatalog.AlbumInfo? {
         guard let album, !album.isEmpty else { return nil }
         let term = MusicKitCatalog.searchTerm(artist: artist, album: album)
-        guard let url = ITunesSearch.albumSearchURL(term: term) else { return nil }
+        guard let url = ITunesSearch.albumSearchURL(term: term, limit: 10) else { return nil }
 
         guard let (data, _) = try? await URLSession.shared.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = json["results"] as? [[String: Any]],
-              let first = results.first else {
+              let results = json["results"] as? [[String: Any]] else {
             DiagnosticsLog.log("catalog", "iTunes: request failed for \"\(term)\"")
+            return nil
+        }
+        guard let first = ITunesSearch.bestAlbum(results, album: album, artist: artist) else {
+            DiagnosticsLog.log("catalog", "iTunes: no matching album for \"\(term)\" (\(results.count) results)")
             return nil
         }
 

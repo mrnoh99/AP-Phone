@@ -150,9 +150,14 @@ struct QueueView: View {
         // 현재 곡이 기록된 큐에 없으면(다른 곡을 재생 중) 낡은 큐 전체를 보여주지 않는다
         app.displayedUpcoming
     }
-    /// 위쪽 줄: ⋯(플레이리스트로 저장·모두 지우기) · 제목 · 선택 · 닫기
+    /// 위쪽 줄은 모든 화면이 같은 모양: 닫기 · 제목 · 선택 ⋯ (⋯ 는 늘 오른쪽 끝: 플레이리스트로 저장·모두 지우기)
     private var header: some View {
         QueueHeaderBar(title: title, tint: app.themeAccent) {
+            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
+        } trailing: {
+            if managedRows.count > 1 || !app.pendingChain.isEmpty {
+                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
+            }
             if !managedRows.isEmpty || !app.appQueueHistory.isEmpty {
                 Menu {
                     Button { showSave = true } label: {
@@ -167,11 +172,6 @@ struct QueueView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-        } trailing: {
-            if managedRows.count > 1 || !app.pendingChain.isEmpty {
-                Button(selecting ? "선택 끝" : "선택") { selecting.toggle(); selected = [] }
-            }
-            if !embedded { Button("닫기") { if let onClose { onClose() } else { dismiss() } } }
         }
     }
 
