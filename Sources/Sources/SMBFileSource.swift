@@ -519,6 +519,15 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         return false
     }
 
+    /// 서버가 SMB 로 답은 했는지(로그인 실패·공유 없음 등). 이런 실패는 서버에 닿은 것이지만 '쓸 수 없음'이다.
+    static func isServerAnswer(_ error: Error) -> Bool {
+        #if canImport(SMBClient)
+        return error is ErrorResponse
+        #else
+        return false
+        #endif
+    }
+
     enum PathProbe: Equatable { case reachable, localNetworkDenied, unreachable }
 
     /// 서버의 SMB 포트에 TCP 로 닿는지 시스템에 물어본다(최대 3초). 막혔으면 그 까닭이 로컬 네트워크 권한 거부인지도 알려 준다.

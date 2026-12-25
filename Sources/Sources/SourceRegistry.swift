@@ -204,10 +204,21 @@ final class SourceRegistry: ObservableObject {
             for server in smb {
                 group.addTask {
                     // 응답 없는 서버의 접속 시도는 취소해도 바로 끝나지 않는다 — 5초가 지나면 기다리지 않고 '안 닿음'으로 본다.
-                    if await Self.firstResult(timeout: 5, { (try? await server.testConnection()) != nil }) { return (server.id, true) }
-                    // SMB 시험이 실패해도 서버의 포트에 닿으면 '닿음'으로 본다: '닿지 않음'은 네트워크에 서버가 없다는 뜻이다.
-                    // (Mac 앱이 같은 Wi-Fi 의 Home 서버를 계속 '닿지 않음'으로 보였는데 설정의 Test Connection 은 성공했다.
-                    //  로그인 등 다른 문제는 폴더를 열 때 그 오류로 나온다)
+                    final class Answered: @unchecked Sendable {
+                        private let lock = NSLock(); private var on = false
+                        func set() { lock.lock(); on = true; lock.unlock() }
+                        var isSet: Bool { lock.lock(); defer { lock.unlock() }; return on }
+                    }
+                    let refused = Answered()
+                    let ok = await Self.firstResult(timeout: 5) {
+                        do { try await server.testConnection(); return true }
+                        catch { if SMBFileSource.isServerAnswer(error) { refused.set() }; return false }
+                    }
+                    if ok { return (server.id, true) }
+                    // 서버가 SMB 로 거절했으면(공유 없음·로그인 실패 — 외장 디스크가 빠진 경우 등) '닿지 않음'으로 두어 다른 서버의 같은 곡으로 대신한다
+                    if refused.isSet { return (server.id, false) }
+                    // 답이 없거나 연결 단계에서 실패했어도 서버의 포트에 닿으면 '닿음'으로 본다.
+                    // (Mac 앱이 같은 Wi-Fi 의 Home 서버를 계속 '닿지 않음'으로 보였는데 설정의 Test Connection 은 성공했다)
                     let path = await SMBFileSource.probe(host: server.config.host, port: server.config.port)
                     if path == .reachable {
                         DiagnosticsLog.log("source", "SMB \(server.config.host): 연결 시험은 실패했지만 서버 포트에는 닿음")
