@@ -14,7 +14,10 @@ enum ITunesSearch {
     /// The URL that searches albums for `term`, best match first.
     static func albumSearchURL(term: String, limit: Int = 1) -> URL? {
         guard let encoded = term.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) else { return nil }
-        return URL(string: "https://itunes.apple.com/search?media=music&entity=album&limit=\(limit)&term=\(encoded)")
+        // 기기 지역의 스토어에서 찾는다: 지역이 없으면 미국 스토어라 한국 가수 이름이 영어("IU")로 와서 태그("아이유")와 맞지 않았다
+        let country = Locale.current.region?.identifier.lowercased().addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        let store = country.map { "&country=\($0)" } ?? ""
+        return URL(string: "https://itunes.apple.com/search?media=music&entity=album&limit=\(limit)\(store)&term=\(encoded)")
     }
 
     /// 검색 결과(JSON 의 results) 가운데 찾던 앨범과 제목·아티스트가 맞는 것
@@ -66,7 +69,8 @@ enum AlbumMatch {
         var pick: (item: T, score: Double)?
         for c in candidates {
             let score = titleScore(wanted: album, candidate: title(c))
-            if knownArtist {
+            // 두 이름이 다른 글자(한글 ↔ 로마자)로 적혀 있으면 비교할 수 없다: 아티스트를 모를 때처럼 제목만 엄격히 본다
+            if knownArtist, sameScript(artist!, artistName(c)) {
                 guard score >= 0.6, artistMatches(wanted: artist!, candidate: artistName(c)) else { continue }
             } else {
                 guard score >= 0.85 else { continue }
@@ -74,6 +78,17 @@ enum AlbumMatch {
             if score > (pick?.score ?? -1) { pick = (c, score) }
         }
         return pick?.item
+    }
+
+    /// 두 이름이 같은 글자로 적혔는지(라틴 문자만 쓰는지가 같은지). 이름이 비면 같다고 본다.
+    static func sameScript(_ a: String, _ b: String) -> Bool {
+        func latinOnly(_ s: String) -> Bool? {
+            let letters = s.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+            guard !letters.isEmpty else { return nil }
+            return letters.allSatisfy { $0.value < 0x0250 }   // 기본 라틴 + 라틴 확장(악센트 포함)
+        }
+        guard let la = latinOnly(a), let lb = latinOnly(b) else { return true }
+        return la == lb
     }
 
     /// 폴더로 검색할 앨범 이름과 아티스트. "CD1"·"Disc 2" 같은 폴더는 한 단계 위 폴더 이름을 쓰고,

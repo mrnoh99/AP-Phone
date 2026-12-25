@@ -93,6 +93,15 @@ final class AlbumMatchTests: XCTestCase {
         XCTAssertNotNil(pick([C(title: "Blue Train", artist: "John Coltrane")], album: "Blue Train", artist: nil))
     }
 
+    func testArtistInAnotherScriptFallsBackToTitle() {
+        // 태그는 한글, 스토어는 로마자: 아티스트로 막지 않고 제목이 같으면 쓴다
+        XCTAssertNotNil(pick([C(title: "Palette", artist: "IU")], album: "Palette", artist: "아이유"))
+        // 제목이 다르면 여전히 쓰지 않는다
+        XCTAssertNil(pick([C(title: "Lilac", artist: "IU")], album: "Palette", artist: "아이유"))
+        // 같은 글자면 아티스트가 달라야 막는다
+        XCTAssertNil(pick([C(title: "Palette", artist: "Someone Else")], album: "Palette", artist: "IU"))
+    }
+
     func testFolderQueryUsesParentForDiscFolders() {
         XCTAssertEqual(AlbumMatch.query(forFolder: "Music/Pink Floyd - The Wall/CD1").album, "The Wall")
         XCTAssertEqual(AlbumMatch.query(forFolder: "Music/Pink Floyd - The Wall/Disc 2").artist, "Pink Floyd")

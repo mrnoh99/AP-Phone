@@ -540,7 +540,7 @@ final class SMBFileSource: FileSource, PrewarmableFileSource {
         }
         let once = Once()
         return await withCheckedContinuation { (cont: CheckedContinuation<PathProbe, Never>) in
-            func finish(_ v: PathProbe) { if once.take() { conn.cancel(); cont.resume(returning: v) } }
+            let finish: @Sendable (PathProbe) -> Void = { v in if once.take() { conn.cancel(); cont.resume(returning: v) } }
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready: finish(.reachable)
