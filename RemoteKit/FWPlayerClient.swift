@@ -60,8 +60,12 @@ final class FWPlayerClient: ObservableObject {
     @Published private(set) var state: FWPlaybackState?
     /// 이 폰가 소유한 '이어서 재생 예정' 목록(이 폰가 보낸 것을 그대로 보여 준다)
     @Published private(set) var chain: [FWRemoteChainItem] = []
-    /// 재생 대기열 곡 id → 준비 비율(100 받아 둠, 0~99 받는 중, -1 아직 안 받음). 본체 프로토콜 25 이상
-    @Published private(set) var queueReady: [String: Int] = [:]
+    /// 재생 위치. 위치는 계속 바뀌므로 `state` 와 달리 화면에 변경을 알리지 않는다(`state.currentTime` 은 낡은 값일 수 있다).
+    private(set) var currentTime: TimeInterval = 0
+    /// `state` 는 그대로인데 상태 메시지가 온 때(재생 위치만 바뀌었거나 똑같은 상태)
+    let positionTick = PassthroughSubject<Void, Never>()
+    /// 대기열 곡의 준비 비율. 받는 동안 자주 바뀌므로 따로 두어, 그 글씨만 다시 그린다.
+    let readiness = FWQueueReadiness()
     /// 파일 찾기(`matchFiles`) 답을 기다리는 곳(요청 tag → 이어받기)
     private var matchWaiters: [String: CheckedContinuation<FWRemoteFileMatches?, Never>] = [:]
     /// FWPlayer 가 재생 오류를 알려 올 때(화면에 토스트로 보여 주려고 AppModel 이 건다)
@@ -661,6 +665,7 @@ final class FWPlayerClient: ObservableObject {
         cacheOwner = nil
         cacheDevice = nil
         state = nil
+        currentTime = 0
         chain = []
         library = nil
         listings = [:]
@@ -705,6 +710,23 @@ final class FWPlayerClient: ObservableObject {
     }
 
     // MARK: - 받은 메시지
+
+    /// `state` 는 재생 위치 말고 달라진 것이 있을 때만 바꾼다. 같은 값이라도 넣으면 화면이 다시 그려져,
+    /// 열어 둔 메뉴의 스크롤이 맨 위로 돌아간다(본체는 멈춰 있어도 2초마다 상태를 보낸다).
+    func applyState(_ new: FWPlaybackState) {
+        currentTime = new.currentTime
+        var comparable = new
+        if let old = state { comparable.currentTime = old.currentTime }
+        if comparable == state {
+            // 백그라운드에서는 위치도 알리지 않는다: 화면을 다시 계산하면 CPU 를 쓰고,
+            // iOS 가 백그라운드 CPU 한도 초과로 앱을 종료할 수 있다(AllPlayer 에서 실제로 겪은 문제).
+            if !isBackgroundUI { positionTick.send() }
+        } else {
+            logPlayerChanges(old: state, new: new)
+            state = new
+        }
+        Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() }
+    }
 
     private func handle(_ message: FWRemoteMessage) {
         lastMessageDate = Date()
@@ -777,7 +799,7 @@ final class FWPlayerClient: ObservableObject {
         case .queueChange(let change):
             switch queueMirror.apply(change) {
             case .kept: break
-            case .completed(let s): state = s
+            case .completed(let s): currentTime = s.currentTime; state = s
             case .broken: resync("대기열")
             }
         case .libraryChange(let change):
@@ -791,17 +813,7 @@ final class FWPlayerClient: ObservableObject {
             if change.info != nil { Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() } }
         case .state(let received):
             guard status == .connected || status == .authenticating else { return }
-            let s = queueMirror.fill(received, shown: state)
-            // 백그라운드: 재생 위치만 바뀐 상태 갱신은 버린다. 값을 바꾸면 화면이 2초마다 다시 계산돼 CPU 를 쓰고,
-            // iOS 가 백그라운드 CPU 한도 초과로 앱을 종료할 수 있다(AllPlayer 에서 실제로 겪은 문제).
-            if isBackgroundUI, var a = state {
-                var b = s
-                a.currentTime = 0; b.currentTime = 0
-                if a == b { return }
-            }
-            logPlayerChanges(old: state, new: s)
-            state = s
-            Task { @MainActor [weak self] in self?.requestListingBundlesIfNeeded() }
+            applyState(queueMirror.fill(received, shown: state))
         case .library(let lib):
             guard status == .connected else { return }
             library = lib
@@ -854,7 +866,7 @@ final class FWPlayerClient: ObservableObject {
             matchWaiters.removeValue(forKey: m.tag)?.resume(returning: m)
         case .queueReady(let list):
             guard status == .connected else { return }
-            queueReady = Dictionary(list.map { ($0.id, $0.percent) }, uniquingKeysWith: { _, b in b })
+            readiness.update(Dictionary(list.map { ($0.id, $0.percent) }, uniquingKeysWith: { _, b in b }))
         case .thumbnails(let list):
             guard status == .connected else { return }
             if thumbByTrack.count > 600 { thumbByTrack.removeAll(); thumbRequested.removeAll() }
@@ -1390,4 +1402,13 @@ struct FWCoverScanState {
     var failed = 0
     var message: String?
     var candidates: [FWCoverFound] = []
+}
+
+/// 재생 대기열 곡 id → 준비 비율(100 받아 둠, 0~99 받는 중, -1 아직 안 받음). 본체 프로토콜 25 이상
+final class FWQueueReadiness: ObservableObject {
+    @Published private(set) var percents: [String: Int] = [:]
+
+    func update(_ new: [String: Int]) {
+        if new != percents { percents = new }
+    }
 }

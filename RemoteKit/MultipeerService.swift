@@ -26,9 +26,10 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 같은 LAN 의 직접 TCP 연결 (Network.framework). 가능하면 우선 사용하고 Multipeer 는 폴백.
     private let lan = LANTransport()
     /// 리모컨: 마지막 왕복 지연(ms). 플레이어의 메인 스레드 처리 시간까지 포함한다.
-    @Published var rttMs: Double?
+    /// 2초마다 바뀌고 진단 화면만 읽는다. 화면에 알리면 `net` 을 보는 화면이 모두 다시 그려져 열어 둔 메뉴가 튄다.
+    var rttMs: Double?
     /// 지연·트래픽 요약(메뉴 표시용)
-    @Published var netSummaryLines: [String] = []
+    var netSummaryLines: [String] = []
 
     private var discoveredMatches = Set<MCPeerID>()
     /// 초대를 보냈거나 핸드셰이크 중인 피어 (중복 초대·탐색 재시작으로 인한 크래시 방지)

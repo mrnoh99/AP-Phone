@@ -533,6 +533,9 @@ final class AppModel: ObservableObject {
         fw.$state
             .sink { [weak self] _ in DispatchQueue.main.async { self?.fwStateChanged(); self?.stampPlayed() } }
             .store(in: &cancellables)
+        fw.positionTick
+            .sink { [weak self] in DispatchQueue.main.async { self?.fwStateChanged() } }
+            .store(in: &cancellables)
         $appQueueHistory
             .sink { [weak self] _ in DispatchQueue.main.async { self?.stampPlayed() } }
             .store(in: &cancellables)
@@ -642,7 +645,7 @@ final class AppModel: ObservableObject {
         // 내장 가사는 곡 정보보다 늦게 실려 올 수 있으므로 같은 곡이어도 반영한다.
         if let embedded = np.lyrics?.trimmingCharacters(in: .whitespacesAndNewlines), !embedded.isEmpty {
             lyricsKey = key
-            lyricsLoading = false
+            if lyricsLoading { lyricsLoading = false }   // 같은 값이라도 넣으면 화면이 다시 그려진다
             let synced = LyricsService.parseLRC(embedded)
             let l = Lyrics(plain: synced.isEmpty ? embedded : nil,
                            synced: synced.isEmpty ? nil : synced,

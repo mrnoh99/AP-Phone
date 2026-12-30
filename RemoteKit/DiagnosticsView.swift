@@ -18,8 +18,15 @@ struct DiagnosticsView: View {
                     row("사용 중인 경로", net.transportName.isEmpty ? "-" : net.transportName)
                     row("LAN 직접 연결", net.lanStatus.isEmpty ? "-" : net.lanStatus)
                     row("Multipeer", net.statusDetail)
-                    if let ms = net.rttMs { row("지연", String(format: "%.0f ms", ms)) }
-                    ForEach(net.netSummaryLines, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                    if net.isConnected {
+                        // 지연·송수신량은 화면에 알리지 않는 값이라 2초마다 스스로 읽는다
+                        TimelineView(.periodic(from: .now, by: 2)) { _ in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let ms = net.rttMs { row("지연", String(format: "%.0f ms", ms)) }
+                                ForEach(net.netSummaryLines, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }
+                    }
                     if !net.connectedPeerNames.isEmpty { row("상대 기기", net.connectedPeerNames.joined(separator: ", ")) }
                 }
 

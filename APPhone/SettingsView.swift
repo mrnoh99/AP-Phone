@@ -7,10 +7,12 @@ struct SettingsView: View {
     let server: RemoteControlServer
     let peers: MultipeerService
     let playlists: PlaylistManager
+    /// 지켜보지 않는다: 재생 위치가 바뀔 때마다 화면이 다시 그려져 열어 둔 선택 메뉴가 튄다
+    let player: AudioPlayer
     let onPINChanged: (String) -> Void
     var onLiveSwitch: ((AppRole) -> Void)? = nil
     @EnvironmentObject private var cloud: CloudSync
-    @EnvironmentObject private var player: AudioPlayer
+    @State private var bitPerfect = false
     @EnvironmentObject private var registry: SourceRegistry
     @Environment(\.dismiss) private var dismiss
     @State private var showingFolderPicker = false
@@ -89,6 +91,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("완료") { dismiss() } } }
         }
+        .onReceive(player.$bitPerfectMode) { bitPerfect = $0 }
         .alert("이름 바꾸기", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("예: 사무실 드라이브", text: $renameText)
             Button("취소", role: .cancel) { renaming = nil }
@@ -140,7 +143,7 @@ struct SettingsView: View {
         var parts: [String] = []
         if qualityFirst { parts.append("음질 우선") }
         if normMode != "off" { parts.append(normMode == "album" ? "음량 앨범 기준" : "음량 곡 기준") }
-        if player.bitPerfectMode { parts.append("비트퍼펙트") }
+        if bitPerfect { parts.append("비트퍼펙트") }
         return parts.isEmpty ? "기본" : parts.joined(separator: " · ")
     }
     private var sourceSummary: String {
@@ -186,14 +189,7 @@ struct SettingsView: View {
                         Toggle("태그가 없으면 직접 재기", isOn: $normMeasure)
                         HelpText(short: "곡·앨범마다 다른 음량을 맞춥니다", long: "파일 태그의 ReplayGain 값으로 곡·앨범마다 다른 음량을 맞춥니다. 큰 음악은 줄이고 작은 클래식은 여유만큼 올립니다(전체가 그만큼 작아지니 앰프를 한 번 올려 두세요). 클래식은 '앨범 기준'을 권장합니다. 비트 퍼펙트 모드에서는 신호를 바꾸지 않고 재생 화면에 음량 차이만 안내합니다. 태그가 없는 파일은 받아 둔(또는 이 기기에 있는) 곡만 재생 중에 직접 재서 저장해 두고, 곧바로 적용하며 다음부터는 처음부터 적용됩니다. 직접 잰 값은 곡 기준입니다. DSD 는 그대로입니다.")
                     }
-                    Toggle(isOn: $player.bitPerfectMode) {
-                        Label("비트퍼펙트 모드", systemImage: "waveform")
-                    }
-                    HelpText(short: "DAC 로 신호를 그대로 보냄(앱 볼륨 무시)", long: "볼륨을 100%로 고정해 DAC 로 신호를 그대로 보냅니다. 리모컨 볼륨 변경은 무시되므로 듣는 크기는 DAC·앰프에서 맞추고, 아이폰 볼륨은 최대로 두세요.")
-                    Toggle(isOn: $player.liveDSD) {
-                        Label("DSD 바로 재생", systemImage: "bolt.fill")
-                    }
-                    HelpText(short: "변환하면서 바로 재생", long: "DSD 를 전부 변환할 때까지 기다리지 않고 변환하면서 바로 재생합니다. 시작하지 못하면 예전 방식으로 재생합니다.")
+                    PlayerToggles(player: player)
                 }
 
     }
@@ -432,6 +428,22 @@ private struct ScanStatusRow: View {
     }
 }
 
+
+/// 플레이어를 지켜보는 것은 이 두 스위치뿐 — 재생 중 다시 그려지는 범위를 여기로 좁힌다
+private struct PlayerToggles: View {
+    @ObservedObject var player: AudioPlayer
+
+    var body: some View {
+        Toggle(isOn: $player.bitPerfectMode) {
+            Label("비트퍼펙트 모드", systemImage: "waveform")
+        }
+        HelpText(short: "DAC 로 신호를 그대로 보냄(앱 볼륨 무시)", long: "볼륨을 100%로 고정해 DAC 로 신호를 그대로 보냅니다. 리모컨 볼륨 변경은 무시되므로 듣는 크기는 DAC·앰프에서 맞추고, 아이폰 볼륨은 최대로 두세요.")
+        Toggle(isOn: $player.liveDSD) {
+            Label("DSD 바로 재생", systemImage: "bolt.fill")
+        }
+        HelpText(short: "변환하면서 바로 재생", long: "DSD 를 전부 변환할 때까지 기다리지 않고 변환하면서 바로 재생합니다. 시작하지 못하면 예전 방식으로 재생합니다.")
+    }
+}
 
 /// 설정 첫 화면의 한 줄: 색 아이콘 + 제목 + 현재 상태 한 줄.
 private struct SettingsRow: View {

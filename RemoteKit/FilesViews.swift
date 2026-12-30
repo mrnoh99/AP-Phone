@@ -662,6 +662,8 @@ private struct FileSongRow: View {
     let track: FWRemoteQueueTrack?
     let title: String
     var subtitle: String? = nil
+    /// 대기열 행에서만: 부제 뒤에 이 곡의 준비 상태를 붙인다
+    var readyID: String? = nil
     var duration: Double? = nil
     var art: Data? = nil
     var isCurrent = false
@@ -690,9 +692,10 @@ private struct FileSongRow: View {
                 Haptics.light()
                 onTap()
             } label: {
-                LibraryRow(title: title, subtitle: subtitle, duration: duration,
-                           leading: shownArt.map { LibraryRow.Leading.art($0) } ?? .icon("music.note"),
-                           highlight: isCurrent ? app.themeAccent : nil, playing: isCurrent)
+                FileSongLabel(readiness: fw.readiness, readyID: readyID,
+                              row: LibraryRow(title: title, subtitle: subtitle, duration: duration,
+                                              leading: shownArt.map { LibraryRow.Leading.art($0) } ?? .icon("music.note"),
+                                              highlight: isCurrent ? app.themeAccent : nil, playing: isCurrent))
                     .opacity(dim ? 0.6 : 1)
             }
             .buttonStyle(.plain)
@@ -767,6 +770,28 @@ private struct FileSongRow: View {
                 } label: { Label("앨범아트", systemImage: "photo") }
             }
         }
+    }
+}
+
+/// 곡 행의 글씨. 준비 비율이 바뀌면 여기만 다시 그려, 열어 둔 메뉴가 다시 만들어지지 않게 한다.
+private struct FileSongLabel: View {
+    @ObservedObject var readiness: FWQueueReadiness
+    let readyID: String?
+    var row: LibraryRow
+
+    var body: some View {
+        var out = row
+        if let text = readyText {
+            out.subtitle = [row.subtitle, text].compactMap { $0 }.joined(separator: " · ")
+        }
+        return out
+    }
+
+    private var readyText: String? {
+        guard let readyID, let p = readiness.percents[readyID] else { return nil }
+        if p >= 100 { return "준비 100%" }
+        if p < 0 { return "스트리밍(아직 안 받음)" }
+        return "받는 중 \(p)%"
     }
 }
 
@@ -1320,20 +1345,12 @@ struct FilesQueueView: View {
     }
 
     /// 현재 곡 + 남은 곡. 현재 곡은 앨범아트 위에 스피커 배지, ≡ 자리는 비워 ⋯ 위치를 맞춘다.
-    /// 대기열 곡의 준비 상태(작은 글씨 부제). 본체가 알려 준 곡만 보인다.
-    private func readyText(_ t: FWRemoteTrack) -> String? {
-        guard let p = fw.queueReady[t.id] else { return nil }
-        if p >= 100 { return "준비 100%" }
-        if p < 0 { return "스트리밍(아직 안 받음)" }
-        return "받는 중 \(p)%"
-    }
-
     private func upcomingRow(_ t: FWRemoteTrack, index: Int) -> some View {
         let isCurrent = hasCurrent && index == cur
         let qt = FWMapping.queueTrack(from: t)
         let isLast = index == queue.count - 1
         return HStack(spacing: 0) {
-            FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: [t.artistLine ?? t.album, isCurrent ? nil : readyText(t)].compactMap { $0 }.joined(separator: " · "),
+            FileSongRow(app: app, fw: fw, track: qt, title: t.title, subtitle: t.artistLine ?? t.album, readyID: isCurrent ? nil : t.id,
                         duration: t.duration, art: artwork(for: t, isCurrent: isCurrent), isCurrent: isCurrent,
                         edit: SongRowEdit(
                             moveUp: { fw.moveQueue(from: index, id: t.id, to: index - 1) },
@@ -1694,9 +1711,12 @@ struct NewSongsBanner: View {
                     NavigationLink(value: FilesRoute.folder(sourceID: f.sourceID, path: f.path, title: f.title)) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("✨ 새 곡 \(n.count)곡 · \(f.title)").font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text((fw.predownload != nil ? "받는 중 · " : "받아 둠 · ")
-                                 + RelativeDateTimeFormatter().localizedString(for: n.at, relativeTo: Date()))
-                                .font(.caption).foregroundStyle(.secondary)
+                            // 상태 갱신에 기대지 않고 1분마다 스스로 고쳐 쓴다
+                            TimelineView(.periodic(from: .now, by: 60)) { _ in
+                                Text((fw.predownload != nil ? "받는 중 · " : "받아 둠 · ")
+                                     + RelativeDateTimeFormatter().localizedString(for: n.at, relativeTo: Date()))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -1744,9 +1764,13 @@ struct PredownloadBanner: View {
                 } else if let n = p.pending, n > 0 {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("미리 받기가 멈췄습니다 · \(n)곡 남음").font(.subheadline.weight(.semibold))
-                        if let at = p.retryAt, at > Date().timeIntervalSince1970 {
-                            let m = max(1, Int((at - Date().timeIntervalSince1970) / 60))
-                            Text("약 \(m)분 뒤 본체가 자동으로 다시 시도합니다").font(.caption).foregroundStyle(.secondary)
+                        if let at = p.retryAt {
+                            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                                if at > Date().timeIntervalSince1970 {
+                                    let m = max(1, Int((at - Date().timeIntervalSince1970) / 60))
+                                    Text("약 \(m)분 뒤 본체가 자동으로 다시 시도합니다").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                         HStack {
                             Button("이어받기") { fw.resumePredownload() }.buttonStyle(.borderedProminent)

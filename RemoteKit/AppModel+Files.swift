@@ -31,11 +31,13 @@ extension AppModel {
             updateAccent(from: np.artworkJPEG)
             updateLyrics(for: np)
         }
-        if var pos = FWMapping.position(from: st) {
+        var latest = st
+        latest.currentTime = fw.currentTime
+        if var pos = FWMapping.position(from: latest) {
             if Date() < optimisticPlayUntil { pos.isPlaying = optimisticPlaying }
             applyPlayback(pos)
         }
-        awaitingPlayback = false
+        if awaitingPlayback { awaitingPlayback = false }
     }
 
     /// 지금 조종 중인 엔진과 연결돼 있는지(버튼 활성 여부). 파일 재생 중이면 FWPlayer, 아니면 이 폰 PhoneToPad.

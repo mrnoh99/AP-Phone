@@ -22,6 +22,6 @@ extension AppModel {
             guard let sid = t.sourceID, let path = t.path else { return nil }
             refs.append(DirectTrackRef(sourceID: sid, path: path, title: t.title))
         }
-        return PlaybackHandoff(tracks: refs, index: idx, time: st.currentTime, pauseRemote: { [weak self] in self?.fw.pause() })
+        return PlaybackHandoff(tracks: refs, index: idx, time: fw.currentTime, pauseRemote: { [weak self] in self?.fw.pause() })
     }
 }
