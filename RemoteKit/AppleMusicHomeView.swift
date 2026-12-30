@@ -1,5 +1,6 @@
 import SwiftUI
 import MusicKit
+import Combine
 
 /// 홈/새로운 음악/검색 공용 브라우즈 모드
 enum AppleMusicBrowseMode {
@@ -26,6 +27,8 @@ struct AppleMusicHomeView: View {
     @State private var showDiag = false
     @State private var showHostSwitch = false
     @State private var showSettings = false
+    /// 이 기기에 붙은 다른 리모트 이름(바뀔 때 알림을 받아 메뉴를 새로 만든다)
+    @State private var remotes: [String] = []
     @State private var homeSections: [HomeSection] = []
     @State private var searchSections: [HomeSection] = []
     @State private var loading = false
@@ -147,7 +150,6 @@ struct AppleMusicHomeView: View {
                     Menu {
                         // 1) 자신 이외에 연결된 기기 이름  2) 자신의 이름(설정에서 입력한 이름)
                         if LocalLoopback.isOn {
-                            let remotes = RemoteKitHooks.connectedRemotes?() ?? []
                             Text(remotes.isEmpty ? "연결된 기기: 없음" : "연결된 기기: \(remotes.joined(separator: ", "))")
                         } else if net.isConnected, !net.connectedPeerNames.isEmpty {
                             Text("연결된 기기: \(net.connectedPeerNames.joined(separator: ", "))")
@@ -177,6 +179,7 @@ struct AppleMusicHomeView: View {
             }
         }
         .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
+        .onReceive(RemoteKitHooks.connectedRemotes ?? Empty().eraseToAnyPublisher()) { remotes = $0 }
         // 다른 탭에서 곡을 재생하고 홈으로 돌아오면 '최근 재생'이 갱신되도록 (이미 표시 중인 내용은 지우지 않고 갱신)
         .onAppear { reloadIfStale() }
         // 앱을 오래 켜 둔 채 돌아왔을 때도 오래된 내용이면 새로 불러온다

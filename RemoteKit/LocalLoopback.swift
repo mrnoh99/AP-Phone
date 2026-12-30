@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 
@@ -28,7 +29,7 @@ public enum RemoteKitHooks {
     public static var manageSources: (() -> AnyView)?
     /// 파일 탭 설정 버튼의 문구(리모트에서는 "역할 · 연결 설정")
     /// 본체: 지금 연결된 리모트들의 이름(안테나 메뉴에 표시). 단독이면 비어 있다.
-    public static var connectedRemotes: (() -> [String])?
+    public static var connectedRemotes: AnyPublisher<[String], Never>?
     /// 리모트: 본체를 거치지 않고 이 기기가 NAS 폴더 목록·표지를 직접 읽게 하는 연결(앱이 설정, 없으면 늘 본체에 물어본다)
     public static var directBrowser: DirectBrowsing?
     /// 리모트: 지금 본체가 재생 중인 대기열·곡·위치(이 기기로 재생을 넘겨받을 때 쓴다). 연결돼 있지 않으면 nil
