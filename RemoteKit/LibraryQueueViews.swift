@@ -483,7 +483,7 @@ struct TrackActions: View {
         SongMenu(playback: playback, edit: edit, favorite: favorite, place: place) {
             AddToPlaylistButton(action: onAddToPlaylist)
         } more: {
-            EmptyView()
+            OriginalSongToggle(app: app, entry: app.queueEntry(item))
         }
     }
 

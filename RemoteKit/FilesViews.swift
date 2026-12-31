@@ -753,6 +753,7 @@ private struct FileSongRow: View {
             }
         } more: {
             if let track {
+                PlayOriginalButton(app: app, track: track)
                 if canPredownload {
                     Button { fw.predownload(tracks: [track]) } label: { Label("이 곡 미리 받아 두기", systemImage: "arrow.down.circle") }
                 }

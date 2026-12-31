@@ -67,15 +67,18 @@ extension AppModel {
               res.results.count == entries.count else { return (plain, 0, "본체가 12초 안에 답하지 않음") }
         guard res.indexedFolders > 0 else { return (plain, 0, "저장된 폴더 목록이 없음 — 본체의 설정 > 음악 소스에서 ↻(다시 스캔)") }
         var files = 0
+        var substituted: [(candidate: FWRemoteMatchCandidate, original: QueueEntry)] = []
         let mem = UserDefaults.standard.dictionary(forKey: "apphone.qualityChoices") as? [String: String] ?? [:]
         let items = zip(entries, res.results).map { e, r -> PendingItem in
             guard let c = FileFirstChoices.resolve(title: e.title, artist: e.artist, result: r, memory: mem) else { return PendingItem(entry: e) }
             files += 1
+            substituted.append((c, e))
             var p = PendingItem(file: FWRemoteQueueTrack(sourceID: c.sourceID, path: c.path,
                                                          title: (c.name as NSString).deletingPathExtension))
             p.fallback = e
             return p
         }
+        FileFirstChoices.noteSubstitutions(substituted)
         return (items, files, nil)
     }
 
@@ -92,6 +95,54 @@ extension AppModel {
         showToast("음질 우선: 파일 \(r.files)곡 · Apple Music \(entries.count - r.files)곡")
         playMixedNow(r.items, shuffle: shuffle)
         return true
+    }
+}
+
+extension AppModel {
+    /// 파일로 바뀌어 재생되는 곡 대신 원곡을 지금 재생하고, 앞으로도 이 곡은 원곡으로 둔다.
+    func playAppleMusicOriginal(_ entry: QueueEntry) {
+        FileFirstChoices.setPinned(true, title: entry.title, artist: entry.artist)
+        playEntriesNow([entry], qualityFirst: false)
+        showToast("Apple Music 원곡으로 재생 — 앞으로도 원곡: " + entry.title)
+    }
+}
+
+/// Apple Music 곡 메뉴: 음질 우선이 파일을 잘못 찾는 곡은 늘 원곡으로 재생하게 고정한다.
+struct OriginalSongToggle: View {
+    let app: AppModel
+    let entry: QueueEntry
+    /// 고정이 바뀌면 메뉴 글씨도 바뀌게
+    @AppStorage(FileFirstChoices.pinRevisionKey) private var revision = 0
+
+    var body: some View {
+        let _ = revision
+        if app.qualityFirstOn {
+            let pinned = FileFirstChoices.isPinned(title: entry.title, artist: entry.artist)
+            Button {
+                Haptics.selection()
+                FileFirstChoices.setPinned(!pinned, title: entry.title, artist: entry.artist)
+                app.showToast((pinned ? "같은 곡 파일이 있으면 파일로 재생: " : "앞으로 Apple Music 원곡으로 재생: ") + entry.title)
+            } label: {
+                Label(pinned ? "파일 우선 다시 허용" : "항상 Apple Music 원곡으로", systemImage: pinned ? "externaldrive" : "applelogo")
+            }
+        }
+    }
+}
+
+/// 파일 곡 메뉴: Apple Music 곡 대신 재생된 파일이면 원곡으로 바꿔 듣는다.
+struct PlayOriginalButton: View {
+    let app: AppModel
+    let track: FWRemoteQueueTrack
+    /// 원곡을 재생하기 전에 할 일(예정 목록에서 그 파일을 빼기 등)
+    var before: () -> Void = {}
+
+    var body: some View {
+        if let entry = FileFirstChoices.original(sourceID: track.sourceID, path: track.path) {
+            Button {
+                before()
+                app.playAppleMusicOriginal(entry)
+            } label: { Label("Apple Music 원곡으로 바꿔 듣기", systemImage: "applelogo") }
+        }
     }
 }
 
@@ -253,6 +304,7 @@ struct FileFirstSheet: View {
             }
             return PendingItem(entry: r.entry)
         }
+        FileFirstChoices.noteSubstitutions(rows.compactMap { r in chosen[r.id].map { ($0, r.entry) } })
         app.playMixedNow(items)
         dismiss()
     }

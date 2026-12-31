@@ -275,6 +275,9 @@ struct RemoteControlView: View {
                 Button { showLyrics = true } label: { Label("가사", systemImage: "quote.bubble") }
                 if app.activeEngine == .files {
                     Button { app.openCurrentFolder() } label: { Label("폴더로 이동", systemImage: "folder") }
+                    if let t = app.fw.currentTrack.flatMap(FWMapping.queueTrack(from:)) {
+                        PlayOriginalButton(app: app, track: t)
+                    }
                 } else {
                     Button { app.openCurrentAlbum() } label: { Label("앨범으로 이동", systemImage: "square.stack") }
                 }

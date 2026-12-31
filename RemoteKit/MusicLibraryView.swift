@@ -707,6 +707,8 @@ struct LibraryCollectionView: View {
     @State private var searchText = ""
     @State private var showQueue = false
     @State private var showFileFirst = false
+    /// 이 목록은 음질 우선이어도 파일로 바꾸지 않는다(목록마다 기억)
+    @State private var originalOnly: Bool
     @State private var editMode: EditMode = .inactive
     /// 이 목록에서 고른 정렬 (nil = 원래 순서). 목록마다 기억한다.
     @State private var sort: LibrarySort?
@@ -717,6 +719,7 @@ struct LibraryCollectionView: View {
         self.ref = ref
         let raw = UserDefaults.standard.string(forKey: "collectionSort.\(ref.category.rawValue):\(ref.id)") ?? ""
         self._sort = State(initialValue: LibrarySort(rawValue: raw))
+        self._originalOnly = State(initialValue: FileFirstChoices.isListPinned("\(ref.category.rawValue):\(ref.id)"))
     }
 
     private var request: LibraryRequest { LibraryRequest(category: ref.category, collectionID: ref.id, sort: sort) }
@@ -750,9 +753,15 @@ struct LibraryCollectionView: View {
 
     private func play(itemID: String? = nil, shuffle: Bool? = nil) {
         // 음질 우선 자동 모드: 같은 곡 파일이 있으면 파일로 섞어 재생(없거나 실패하면 아래 원래 방식)
+        guard !originalOnly else { playOriginal(itemID: itemID, shuffle: shuffle); return }
         app.playCollection(loadedEntries() ?? [], from: itemID, shuffle: shuffle) {
             playOriginal(itemID: itemID, shuffle: shuffle)
         }
+    }
+
+    /// "전체 지금 재생": 원곡 고정 목록이면 파일을 찾지 않는다
+    private func playAllNow() {
+        app.playEntriesNow(loadedEntries() ?? [], qualityFirst: !originalOnly)
     }
 
     private func playOriginal(itemID: String? = nil, shuffle: Bool? = nil) {
@@ -807,7 +816,7 @@ struct LibraryCollectionView: View {
                         .disabled(!net.isConnected || !hasItems)
                     Menu {
                         let canPlace = net.isConnected && entriesReady
-                        Button { app.placeEntries(loadedEntries() ?? [], .now, label: ref.title) } label: {
+                        Button { playAllNow() } label: {
                             Label("전체 지금 재생", systemImage: "play.fill")
                         }.disabled(!canPlace)
                         Button { app.placeEntries(loadedEntries() ?? [], .next, label: ref.title) } label: {
@@ -816,6 +825,14 @@ struct LibraryCollectionView: View {
                         Button { app.placeEntries(loadedEntries() ?? [], .later, label: ref.title) } label: {
                             Label("전체 대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                         }.disabled(!canPlace)
+                        if app.qualityFirstOn {
+                            Toggle(isOn: Binding(get: { originalOnly }, set: { on in
+                                originalOnly = on
+                                FileFirstChoices.setListPinned(on, id: orderKey)
+                            })) {
+                                Label("이 목록은 Apple Music 원곡으로", systemImage: "applelogo")
+                            }
+                        }
                         if app.fw.isConnected {
                             Button { showFileFirst = true } label: {
                                 Label("파일 우선으로 재생…", systemImage: "externaldrive.badge.checkmark")

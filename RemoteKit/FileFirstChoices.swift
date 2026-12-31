@@ -53,6 +53,55 @@ enum FileFirstChoices {
     static func forgetAll() { UserDefaults.standard.removeObject(forKey: memoryKey) }
     static var rememberedCount: Int { memory().count }
 
+    // MARK: Apple Music 원곡 고정(파일을 잘못 찾는 곡·플레이리스트)
+
+    /// 메뉴가 고정 상태를 다시 읽게 하는 번호
+    static let pinRevisionKey = "apphone.qualityPinRevision"
+    private static let listKey = "apphone.qualityOriginalLists"
+    private static let substitutionKey = "apphone.qualitySubstitutions"
+
+    static func isPinned(title: String, artist: String?) -> Bool { memory()[key(title: title, artist: artist)] == appleMusic }
+
+    /// on 이면 이 곡은 늘 Apple Music 원곡, off 면 다시 자동으로 찾는다.
+    static func setPinned(_ on: Bool, title: String, artist: String?) {
+        var m = memory()
+        m[key(title: title, artist: artist)] = on ? appleMusic : nil
+        UserDefaults.standard.set(m, forKey: memoryKey)
+        bumpPinRevision()
+    }
+
+    static func isListPinned(_ id: String) -> Bool { UserDefaults.standard.stringArray(forKey: listKey)?.contains(id) == true }
+
+    static func setListPinned(_ on: Bool, id: String) {
+        var lists = Set(UserDefaults.standard.stringArray(forKey: listKey) ?? [])
+        if on { lists.insert(id) } else { lists.remove(id) }
+        UserDefaults.standard.set(Array(lists), forKey: listKey)
+    }
+
+    private static func bumpPinRevision() {
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: pinRevisionKey) + 1, forKey: pinRevisionKey)
+    }
+
+    /// 파일로 바꿔 재생한 곡의 원래 Apple Music 곡을 적어 둔다(재생 중에 원곡으로 되돌릴 수 있게).
+    static func noteSubstitutions(_ list: [(candidate: FWRemoteMatchCandidate, original: QueueEntry)]) {
+        guard !list.isEmpty else { return }
+        var m = substitutions()
+        if m.count > 3000 { m.removeAll() }
+        for item in list {
+            m[item.candidate.sourceID + "\n" + item.candidate.path] = try? JSONEncoder().encode(item.original)
+        }
+        UserDefaults.standard.set(m, forKey: substitutionKey)
+    }
+
+    /// 이 파일이 대신하고 있는 Apple Music 곡. 바꿔 재생한 적이 없으면 nil.
+    static func original(sourceID: String, path: String) -> QueueEntry? {
+        substitutions()[sourceID + "\n" + path].flatMap { try? JSONDecoder().decode(QueueEntry.self, from: $0) }
+    }
+
+    private static func substitutions() -> [String: Data] {
+        UserDefaults.standard.dictionary(forKey: substitutionKey) as? [String: Data] ?? [:]
+    }
+
     /// 이 곡에 쓸 파일 후보. nil 이면 Apple Music.
     static func resolve(title: String, artist: String?, result: FWRemoteMatchResult, prefer: String? = nil,
                         memory mem: [String: String]? = nil) -> FWRemoteMatchCandidate? {

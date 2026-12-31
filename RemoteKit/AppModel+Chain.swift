@@ -264,7 +264,11 @@ private struct PendingRow: View {
                     }
                 }
             } more: {
-                EmptyView()
+                if let f = item.file {
+                    PlayOriginalButton(app: app, track: f) { app.removePending(ids: [item.id]) }
+                } else if let e = item.entry {
+                    OriginalSongToggle(app: app, entry: e)
+                }
             }
         } label: {
             Image(systemName: "ellipsis")
